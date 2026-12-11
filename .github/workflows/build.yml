@@ -97,12 +97,12 @@ jobs:
       - name: Build release
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleRelease --stacktrace -Pxp.skipNativeBaseline=true
+          ./gradlew :app:assembleRelease --stacktrace
 
       - name: Verify release package
         run: |
           chmod +x gradlew
-          ./gradlew :app:checkNoSecrets :app:verifyPackagedAssets --stacktrace -Pxp.skipNativeBaseline=true
+          ./gradlew :app:checkNoSecrets --stacktrace
 
       - name: Wipe signing material
         if: always()

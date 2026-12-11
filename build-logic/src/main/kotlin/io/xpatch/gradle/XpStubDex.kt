@@ -2,82 +2,8 @@ package io.xpatch.gradle
 
 import java.io.File
 import java.security.MessageDigest
-import java.util.Properties
 
 object XpStubDex {
-
-    private val versionPattern = Regex("""(\d+(?:\.\d+)*)""")
-
-    private fun isWindows(): Boolean =
-        System.getProperty("os.name").orEmpty().lowercase().contains("windows")
-
-    fun versionKey(name: String): List<Int> =
-        versionPattern.find(name)?.value
-            ?.split('.')
-            ?.mapNotNull { it.toIntOrNull() }
-            ?: emptyList()
-
-    fun compareVersion(a: String, b: String): Int {
-        val left = versionKey(a)
-        val right = versionKey(b)
-        for (index in 0 until maxOf(left.size, right.size)) {
-            val l = left.getOrElse(index) { 0 }
-            val r = right.getOrElse(index) { 0 }
-            if (l != r) return l.compareTo(r)
-        }
-        return 0
-    }
-
-    fun localProperty(file: File, key: String): String? {
-        if (!file.isFile) return null
-        return try {
-            val properties = Properties()
-            file.inputStream().use { properties.load(it) }
-            properties.getProperty(key)?.trim()?.takeIf { it.isNotEmpty() }
-        } catch (error: Exception) {
-            null
-        }
-    }
-
-    fun resolveAndroidJar(sdkDir: File?, compileSdk: Int): File? {
-        if (sdkDir == null) return null
-        val platforms = File(sdkDir, "platforms")
-        if (!platforms.isDirectory) return null
-        val jars = platforms.listFiles { file -> file.isDirectory }
-            ?.sortedWith(Comparator<File> { a, b -> compareVersion(b.name, a.name) })
-            ?.map { File(it, "android.jar") }
-            ?.filter { it.isFile }
-            .orEmpty()
-        return jars.firstOrNull { versionKey(it.parentFile.name).firstOrNull() == compileSdk }
-            ?: jars.firstOrNull()
-    }
-
-    fun resolveD8(sdkDir: File?, buildToolsVersion: String): File? {
-        if (sdkDir == null) return null
-        val root = File(sdkDir, "build-tools")
-        if (!root.isDirectory) return null
-        val executable = if (isWindows()) "d8.bat" else "d8"
-        File(File(root, buildToolsVersion), executable).takeIf { it.isFile }?.let { return it }
-        return root.listFiles { file -> file.isDirectory }
-            ?.sortedWith(Comparator<File> { a, b -> compareVersion(b.name, a.name) })
-            ?.asSequence()
-            ?.map { File(it, executable) }
-            ?.firstOrNull { it.isFile }
-    }
-
-    fun resolveJdkTool(tool: String): File? {
-        val executable = if (isWindows()) "$tool.exe" else tool
-        val candidates = mutableListOf<File>()
-        val javaHome = System.getProperty("java.home")?.takeIf { it.isNotBlank() }
-        if (javaHome != null) {
-            candidates += File(javaHome, "bin/$executable")
-            File(javaHome).parentFile?.let { candidates += File(it, "bin/$executable") }
-        }
-        System.getenv("JAVA_HOME")?.takeIf { it.isNotBlank() }
-            ?.let { candidates += File(it, "bin/$executable") }
-        return candidates.firstOrNull { it.isFile }
-    }
-
     fun hex(bytes: ByteArray): String = bytes.joinToString("") { "%02x".format(it.toInt() and 0xff) }
 
     fun sha256(file: File): String {
@@ -132,29 +58,6 @@ object XpStubDex {
             }
             .sorted()
             .toList()
-
-    fun missingDescriptors(dex: File, sourcesRoot: File): List<String> {
-        val bytes = dex.readBytes()
-        return expectedDescriptors(sourcesRoot).filter { descriptor ->
-            !containsBytes(bytes, descriptor.toByteArray(Charsets.UTF_8))
-        }
-    }
-
-    private fun containsBytes(haystack: ByteArray, needle: ByteArray): Boolean {
-        if (needle.isEmpty() || haystack.size < needle.size) return false
-        val last = haystack.size - needle.size
-        var start = 0
-        while (start <= last) {
-            if (haystack[start] == needle[0]) {
-                var offset = 1
-                while (offset < needle.size && haystack[start + offset] == needle[offset]) offset++
-                if (offset == needle.size) return true
-            }
-            start++
-        }
-        return false
-    }
-
     fun tail(text: String, limit: Int = 1600): String =
         if (text.length <= limit) text else "…" + text.takeLast(limit)
 }

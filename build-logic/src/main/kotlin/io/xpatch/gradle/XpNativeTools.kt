@@ -12,7 +12,7 @@ object XpNativeTools {
             val dir = File(configured)
             if (dir.isDirectory) return dir
         }
-        XpStubDex.localProperty(project.rootProject.file("local.properties"), "xp.devRoot")?.let { configured ->
+        XpBuildTools.localProperty(project.rootProject.file("local.properties"), "xp.devRoot")?.let { configured ->
             val dir = File(configured)
             if (dir.isDirectory) return dir
         }
@@ -23,13 +23,10 @@ object XpNativeTools {
         return null
     }
 
-    fun isWindows(): Boolean =
-        System.getProperty("os.name").orEmpty().lowercase().contains("windows")
-
-    fun executableName(name: String): String = if (isWindows()) "$name.exe" else name
+    fun executableName(name: String): String = if (XpBuildTools.isWindows()) "$name.exe" else name
 
     fun llvmBinDir(ndkDir: File): File =
-        File(ndkDir, if (isWindows()) "toolchains/llvm/prebuilt/windows-x86_64/bin" else "toolchains/llvm/prebuilt/linux-x86_64/bin")
+        File(ndkDir, if (XpBuildTools.isWindows()) "toolchains/llvm/prebuilt/windows-x86_64/bin" else "toolchains/llvm/prebuilt/linux-x86_64/bin")
 
     fun llvmTool(ndkDir: File, name: String): File = File(llvmBinDir(ndkDir), executableName(name))
 
@@ -38,13 +35,13 @@ object XpNativeTools {
     fun property(project: Project, name: String): String? =
         project.providers.gradleProperty(name).orNull?.trim()?.takeIf { it.isNotEmpty() }
 
-    fun propertyBoolean(project: Project, name: String): Boolean =
-        property(project, name)?.lowercase()?.let { it == "true" || it == "on" || it == "1" || it == "yes" } ?: false
+    fun propertyBoolean(project: Project, name: String, default: Boolean = false): Boolean =
+        property(project, name)?.lowercase()?.let { it == "true" || it == "on" || it == "1" || it == "yes" } ?: default
 
     fun highestVersionDir(root: File?): File? {
         if (root == null || !root.isDirectory) return null
         return root.listFiles { file -> file.isDirectory }
-            ?.sortedWith(Comparator { a, b -> XpStubDex.compareVersion(b.name, a.name) })
+            ?.sortedWith(Comparator { a, b -> XpBuildTools.compareVersion(b.name, a.name) })
             ?.firstOrNull()
     }
 

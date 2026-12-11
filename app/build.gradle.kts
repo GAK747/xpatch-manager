@@ -2,8 +2,8 @@
 import java.util.Properties
 
 plugins {
-    id("com.android.application")
-    id("org.jetbrains.kotlin.plugin.compose")
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.compose)
     id("io.xpatch.build")
 }
 
@@ -87,28 +87,30 @@ android {
     }
 }
 
-android.sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/xp-assets").get().asFile)
+android.sourceSets.getByName("main").assets.directories.add(
+    layout.buildDirectory.dir("generated/xp-assets").get().asFile.absolutePath,
+)
 
 dependencies {
-    implementation("androidx.core:core-ktx:1.19.1")
-    implementation("androidx.activity:activity-compose:1.12.4")
-    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.11.0")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.0")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.0")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.11.0")
-    implementation("androidx.compose.ui:ui:1.12.1")
-    implementation("androidx.compose.foundation:foundation:1.12.1")
-    implementation("androidx.compose.runtime:runtime:1.12.1")
-    implementation("androidx.compose.animation:animation:1.12.1")
-    implementation("androidx.compose.material:material-icons-extended:1.7.8")
-    implementation("androidx.graphics:graphics-shapes:1.0.1")
-    implementation("com.android.tools.build:apksig:8.7.2")
-    implementation("io.github.kyant0:backdrop:2.0.1")
-    implementation("dev.rikka.shizuku:api:13.1.5")
-    implementation("dev.rikka.shizuku:provider:13.1.5")
-    implementation("top.yukonga.miuix.kmp:miuix-ui:0.9.5-rc05")
-    implementation("top.yukonga.miuix.kmp:miuix-preference:0.9.5-rc05")
-    testImplementation("junit:junit:4.13.2")
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.androidx.lifecycle.viewmodel.ktx)
+    implementation(libs.androidx.compose.ui)
+    implementation(libs.androidx.compose.foundation)
+    implementation(libs.androidx.compose.runtime)
+    implementation(libs.androidx.compose.animation)
+    implementation(libs.androidx.compose.material.icons.extended)
+    implementation(libs.androidx.graphics.shapes)
+    implementation(libs.apksig)
+    implementation(libs.backdrop)
+    implementation(libs.shizuku.api)
+    implementation(libs.shizuku.provider)
+    implementation(libs.miuix.ui)
+    implementation(libs.miuix.preference)
+    testImplementation(libs.junit)
 }
 
 configurations.all {

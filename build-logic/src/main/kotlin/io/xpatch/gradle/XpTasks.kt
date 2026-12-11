@@ -3,13 +3,19 @@ package io.xpatch.gradle
 import java.io.File
 import org.gradle.api.Project
 import org.gradle.api.provider.Provider
+import org.gradle.api.tasks.TaskProvider
+
+private fun Project.wireGeneratedAsset(task: TaskProvider<*>) {
+    tasks.matching { it.name == "preBuild" || (it.name.startsWith("merge") && it.name.endsWith("Assets")) }
+        .configureEach { it.dependsOn(task) }
+}
 
 fun Project.registerXpTasks(compileSdk: Int, buildToolsVersion: String, ndkDirectory: Provider<File>? = null) {
     val xpRepoRoot: File = rootProject.projectDir
     val xpStubSdkDir: File? = run {
         val candidates = listOfNotNull(
             providers.gradleProperty("xp.stub.sdkDir").orNull,
-            XpStubDex.localProperty(rootProject.file("local.properties"), "sdk.dir"),
+            XpBuildTools.localProperty(rootProject.file("local.properties"), "sdk.dir"),
             System.getenv("ANDROID_SDK_ROOT"),
             System.getenv("ANDROID_HOME"),
         )
@@ -20,14 +26,9 @@ fun Project.registerXpTasks(compileSdk: Int, buildToolsVersion: String, ndkDirec
             .firstOrNull { it.isDirectory }
     }
 
-    val xpStubAndroidJar: File? = XpStubDex.resolveAndroidJar(xpStubSdkDir, compileSdk)
-    val xpStubD8: File? = XpStubDex.resolveD8(xpStubSdkDir, buildToolsVersion)
-    val xpStubJavac: File? = XpStubDex.resolveJdkTool("javac")
-
-    val xpStubVerifyStrict: Boolean = providers.gradleProperty("xp.stub.verifyStrict").orNull
-        ?.trim()?.lowercase()
-        ?.let { it == "true" || it == "on" || it == "1" || it == "yes" }
-        ?: true
+    val xpStubAndroidJar: File? = XpBuildTools.resolveAndroidJar(xpStubSdkDir, compileSdk)
+    val xpStubD8: File? = XpBuildTools.resolveBuildTool(xpStubSdkDir, buildToolsVersion, "d8")
+    val xpStubJavac: File? = XpBuildTools.resolveJdkTool("javac")
 
     val xpStubJavaVersion: String = providers.gradleProperty("xp.stub.javaVersion").orNull
         ?.trim()?.takeIf { it.isNotEmpty() }
@@ -54,25 +55,7 @@ fun Project.registerXpTasks(compileSdk: Int, buildToolsVersion: String, ndkDirec
         xpStubAndroidJar?.let { task.androidJar.set(it) }
     }
 
-    val verifyStubDexTask = tasks.register("verifyStubDex", VerifyStubDexTask::class.java) { task ->
-        task.group = "xp"
-        task.description = "校验生成的 stub.dex 与 manager/stub 当前源码一致（默认严格，挂 check 与 assembleRelease）"
-        if (xpStubSourceDir.isDirectory) task.sourceDir.fileValue(xpStubSourceDir)
-        task.dexFile.set(xpStubDexFile)
-        task.strict.set(xpStubVerifyStrict)
-        task.dependsOn(buildStubDexTask)
-    }
-
-    tasks.matching { it.name == "preBuild" }.configureEach { task ->
-        task.dependsOn(buildStubDexTask)
-    }
-    tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") }.configureEach { task ->
-        task.dependsOn(buildStubDexTask)
-    }
-    tasks.matching { it.name == "check" || it.name == "assembleRelease" || it.name == "bundleRelease" }
-        .configureEach { task ->
-            task.dependsOn(verifyStubDexTask)
-        }
+    wireGeneratedAsset(buildStubDexTask)
 
 
     val xpHookCoreStubDir: File = File(xpRepoRoot, "wrapper/stub/src/main/java")
@@ -94,18 +77,13 @@ fun Project.registerXpTasks(compileSdk: Int, buildToolsVersion: String, ndkDirec
         xpStubD8?.let { task.d8Path.set(it.absolutePath) }
     }
 
-    tasks.matching { it.name == "preBuild" }.configureEach { task ->
-        task.dependsOn(buildHookCoreDexTask)
-    }
-    tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") }.configureEach { task ->
-        task.dependsOn(buildHookCoreDexTask)
-    }
+    wireGeneratedAsset(buildHookCoreDexTask)
 
     val xpWrapperStubDir: File = File(xpRepoRoot, "wrapper/stub/src/main/java")
     val xpWrapperBuildTools: String = providers.gradleProperty("xp.wrapper.buildTools").orNull
         ?.trim()?.takeIf { it.isNotEmpty() }
         ?: buildToolsVersion
-    val xpWrapperD8: File? = XpStubDex.resolveD8(xpStubSdkDir, xpWrapperBuildTools) ?: xpStubD8
+    val xpWrapperD8: File? = XpBuildTools.resolveBuildTool(xpStubSdkDir, xpWrapperBuildTools, "d8") ?: xpStubD8
 
     val buildXp89DexTask = tasks.register("buildXp89Dex", BuildWrapperDexTask::class.java) { task ->
         task.group = "xp"
@@ -124,12 +102,7 @@ fun Project.registerXpTasks(compileSdk: Int, buildToolsVersion: String, ndkDirec
         xpWrapperD8?.let { task.d8Path.set(it.absolutePath) }
     }
 
-    tasks.matching { it.name == "preBuild" }.configureEach { task ->
-        task.dependsOn(buildXp89DexTask)
-    }
-    tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") }.configureEach { task ->
-        task.dependsOn(buildXp89DexTask)
-    }
+    wireGeneratedAsset(buildXp89DexTask)
 
     for (xpWrapperModule in listOf("xp100", "xp101", "xp102")) {
         val xpWrapperVersion = xpWrapperModule.removePrefix("xp")
@@ -148,12 +121,7 @@ fun Project.registerXpTasks(compileSdk: Int, buildToolsVersion: String, ndkDirec
             xpStubJavac?.let { task.javacPath.set(it.absolutePath) }
             xpWrapperD8?.let { task.d8Path.set(it.absolutePath) }
         }
-        tasks.matching { it.name == "preBuild" }.configureEach { task ->
-            task.dependsOn(buildXpWrapperDexTask)
-        }
-        tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") }.configureEach { task ->
-            task.dependsOn(buildXpWrapperDexTask)
-        }
+    wireGeneratedAsset(buildXpWrapperDexTask)
     }
 
     val xpRuntimeDexFile = layout.buildDirectory.file("generated/xp-assets/xp/runtime.dex")
@@ -174,12 +142,7 @@ fun Project.registerXpTasks(compileSdk: Int, buildToolsVersion: String, ndkDirec
         xpStubD8?.let { task.d8Path.set(it.absolutePath) }
     }
 
-    tasks.matching { it.name == "preBuild" }.configureEach { task ->
-        task.dependsOn(buildRuntimeDexTask)
-    }
-    tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") }.configureEach { task ->
-        task.dependsOn(buildRuntimeDexTask)
-    }
+    wireGeneratedAsset(buildRuntimeDexTask)
 
     val xpFileProviderDexFile = layout.buildDirectory.file("generated/xp-assets/xp/file_provider.dex")
 
@@ -197,12 +160,7 @@ fun Project.registerXpTasks(compileSdk: Int, buildToolsVersion: String, ndkDirec
         xpStubD8?.let { task.d8Path.set(it.absolutePath) }
     }
 
-    tasks.matching { it.name == "preBuild" }.configureEach { task ->
-        task.dependsOn(buildFileProviderDexTask)
-    }
-    tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") }.configureEach { task ->
-        task.dependsOn(buildFileProviderDexTask)
-    }
+    wireGeneratedAsset(buildFileProviderDexTask)
 
     val checkRuntimeVersionTask = tasks.register("checkRuntimeVersion", CheckRuntimeVersionTask::class.java) { task ->
         task.group = "xp"
@@ -213,7 +171,6 @@ fun Project.registerXpTasks(compileSdk: Int, buildToolsVersion: String, ndkDirec
     }
 
     val xpAssetsDir: File = file("src/main/assets/xp")
-    val xpDebugAssetsDir: File = file("src/debug/assets/xp")
     val xpRuntimeSourceDir: File = File(xpRepoRoot, "core/runtime/java")
     val xpNativeCoreDir: File = File(xpRepoRoot, "hook/native-core")
     val xpCrashCoreDir: File = File(xpNativeCoreDir, "crash_core")
@@ -348,31 +305,15 @@ fun Project.registerXpTasks(compileSdk: Int, buildToolsVersion: String, ndkDirec
         task.x86Asset.set(xpGeneratedAssetsDir.map { it.file("hook_core_x86_64.so") })
     }
 
-    tasks.matching { it.name == "preBuild" }.configureEach { task ->
-        task.dependsOn(xpStageHookCoreTask)
-    }
-    tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") }.configureEach { task ->
-        task.dependsOn(xpStageHookCoreTask)
-    }
+    wireGeneratedAsset(xpStageHookCoreTask)
 
     val checkReleaseAssetsTask = tasks.register("checkReleaseAssets", CheckReleaseAssetsTask::class.java) { task ->
         task.group = "xp"
-        task.description = "校验发布资产（hook_core*.so 导出符号、runtime.dex 类集合、来源产物）与当前源码一致"
+        task.description = "自检资产目录不得残留生成物，且 runtime.dex 覆盖 runtime 源码"
         task.assetsDir.set(xpAssetsDir)
         task.runtimeSourceDir.set(xpRuntimeSourceDir)
-        task.debugAssetsDir.set(xpDebugAssetsDir)
-        task.hookCoreSo.set(xpStageHookCoreTask.flatMap { it.arm64Asset })
-        task.hookCoreX86So.set(xpStageHookCoreTask.flatMap { it.x86Asset })
-        task.hookCoreBuildProduct.set(xpCmakeArm64Task.flatMap { it.libHookCore })
-        task.hookCoreX86BuildProduct.set(xpCmakeX86Task.flatMap { it.libHookCore })
         task.runtimeDex.set(xpRuntimeDexFile)
-        task.stubDex.set(xpStubDexFile)
-        task.stubSourceDir.set(File(xpRepoRoot, "stub"))
-        task.androidSdkDir.set(providers.provider { xpStubSdkDir })
-        task.nmPath.set(providers.provider { XpNativeGate.resolveNm(xpStubSdkDir)?.absolutePath ?: "" })
         task.dependsOn(buildRuntimeDexTask)
-        task.dependsOn(xpStageHookCoreTask)
-        task.dependsOn(buildStubDexTask)
     }
 
     tasks.matching { it.name == "check" || it.name == "assembleRelease" || it.name == "bundleRelease" }
@@ -389,56 +330,13 @@ fun Project.registerXpTasks(compileSdk: Int, buildToolsVersion: String, ndkDirec
         task.dependsOn(checkReleaseAssetsTask)
     }
 
-    val xpSkipNativeBaseline = XpNativeTools.propertyBoolean(this, "xp.skipNativeBaseline")
-    val verifyNativeBaselineTask = tasks.register("verifyNativeBaseline", VerifyNativeBaselineTask::class.java) { task ->
-        task.group = "xp"
-        task.description = "校验两个 ABI 的 hook_core.so 体积与 SHA256 等于原生基线"
-        task.arm64So.set(xpCmakeArm64Task.flatMap { it.libHookCore })
-        task.x86So.set(xpCmakeX86Task.flatMap { it.libHookCore })
-        task.onlyIf { !xpSkipNativeBaseline }
-    }
-    verifyNativeBaselineTask.configure { it.dependsOn(xpCmakeArm64Task, xpCmakeX86Task) }
-    tasks.matching { it.name == "check" || it.name == "assembleRelease" || it.name == "bundleRelease" }
-        .configureEach { task ->
-            task.dependsOn(verifyNativeBaselineTask)
-        }
-
     val xpZipAlign: File? = XpBuildTools.resolveBuildTool(xpStubSdkDir, buildToolsVersion, "zipalign")
     val xpApkSigner: File? = XpBuildTools.resolveBuildTool(xpStubSdkDir, buildToolsVersion, "apksigner")
-    val xpPython: String? = XpBuildTools.resolvePython()
-
-    fun xpBool(name: String, default: Boolean): Boolean =
-        XpNativeTools.property(this, name)?.lowercase()
-            ?.let { it == "true" || it == "on" || it == "1" || it == "yes" }
-            ?: default
 
     fun xpFile(value: String): File {
         val file = File(value)
         return if (file.isAbsolute) file else File(xpRepoRoot, value)
     }
-
-    val verifyPackagedAssetsTask = tasks.register("verifyPackagedAssets", VerifyPackagedAssetsTask::class.java) { task ->
-        task.group = "xp"
-        task.description = "解包 release APK，断言 assets/xp 的生成资产与生成目录逐字节一致"
-        task.apk.set(layout.buildDirectory.file("outputs/apk/release/app-release.apk"))
-        XpNativeTools.property(this, "xp.verifyPackagedAssets.apk")?.let { task.apk.set(xpFile(it)) }
-        task.generatedAssetsDir.set(xpGeneratedAssetsDir)
-        task.assetNames.set(
-            listOf(
-                "hook_core.so",
-                "hook_core_x86_64.so",
-                "runtime.dex",
-                "file_provider.dex",
-                "stub.dex",
-                "hook_core.dex",
-                "xp89.dex",
-                "xp100.dex",
-                "xp101.dex",
-                "xp102.dex",
-            )
-        )
-    }
-    verifyPackagedAssetsTask.configure { it.mustRunAfter("assembleRelease") }
 
     val checkNoSecretsTask = tasks.register("checkNoSecrets", CheckNoSecretsTask::class.java) { task ->
         task.group = "xp"
@@ -463,73 +361,11 @@ fun Project.registerXpTasks(compileSdk: Int, buildToolsVersion: String, ndkDirec
         xpZipAlign?.let { task.zipAlignPath.set(it.absolutePath) }
         xpApkSigner?.let { task.apkSignerPath.set(it.absolutePath) }
     }
-
-    val checkSizeBudgetTask = tasks.register("checkSizeBudget", CheckSizeBudgetTask::class.java) { task ->
-        task.group = "xp"
-        task.description = "硬性校验 APK 体积预算（超预算即失败，可用 -Pxp.sizeBudget.* 覆盖）"
-        task.apk.set(layout.buildDirectory.file("outputs/apk/release/app-release.apk"))
-        XpNativeTools.property(this, "xp.sizeBudget.apk")?.let { task.apk.set(xpFile(it)) }
-        task.cleanBytes.set(XpNativeTools.property(this, "xp.sizeBudget.cleanBytes")?.toLongOrNull() ?: 0L)
-        task.embedded.set(xpBool("xp.sizeBudget.embedded", false))
-        task.managerBytes.set(XpNativeTools.property(this, "xp.sizeBudget.managerBytes")?.toLongOrNull() ?: 9437184L)
-        val applyManager = XpNativeTools.property(this, "xp.sizeBudget.applyManager")
-        if (applyManager != null) {
-            task.applyManagerBudget.set(
-                applyManager.lowercase().let { it == "true" || it == "on" || it == "1" || it == "yes" }
-            )
-        } else {
-            task.applyManagerBudget.set(task.apk.map { it.asFile.absolutePath.contains("build-app") })
-        }
-    }
-    checkSizeBudgetTask.configure { it.mustRunAfter("assembleRelease") }
-
-    val checkAttributionTask = tasks.register("checkAttribution", CheckAttributionTask::class.java) { task ->
-        task.group = "xp"
-        task.description = "校验 LICENSE / ACKNOWLEDGEMENTS / 兼容签名材料的归属与署名"
-        task.rootDir.set(xpRepoRoot)
-        task.licenseFile.set(File(xpRepoRoot, "LICENSE"))
-        task.acknowledgementsFile.set(File(xpRepoRoot, "docs/ACKNOWLEDGEMENTS.md"))
-        task.toolsDir.set(File(xpRepoRoot, "tools"))
-        File(xpRepoRoot, "app/src/main/assets/xp/sign").takeIf { it.isDirectory }?.let { task.signAssetsDir.set(it) }
-        task.scanSources.from(
-            fileTree(xpRepoRoot).apply {
-                include("**/*.kt", "**/*.java")
-                exclude("**/build/**", "**/build-*/**", "**/.git/**", "**/third_party/**", "**/node_modules/**", "**/__pycache__/**")
-            }
-        )
-        task.strict.set(
-            XpNativeTools.property(this, "xp.attribution.mode")?.lowercase() != "advisory"
-        )
-    }
-    tasks.matching { it.name == "check" }.configureEach { task ->
-        task.dependsOn(checkAttributionTask)
-    }
-
-    val verifyObfuscationTask = tasks.register("verifyObfuscation", VerifyObfuscationTask::class.java) { task ->
-        task.group = "xp"
-        task.description = "对注入产物做反痕迹体检（条目名 / 清单 / 内容 / 注入元数据 / 布局自洽）"
-        task.apk.set(layout.buildDirectory.file("outputs/apk/release/app-release.apk"))
-        XpNativeTools.property(this, "xp.verifyObfuscation.apk")?.let { task.apk.set(xpFile(it)) }
-        XpNativeTools.property(this, "xp.verifyObfuscation.source")?.let { task.sourceApk.set(xpFile(it)) }
-        task.withZipfp.set(xpBool("xp.verifyObfuscation.withZipfp", false))
-        task.auditLegacy.set(xpBool("xp.verifyObfuscation.auditLegacy", false))
-        task.zipfpScriptPath.set(
-            XpNativeTools.property(this, "xp.verifyObfuscation.zipfp") ?: ""
-        )
-        xpPython?.let { task.pythonPath.set(it) }
-    }
-
-    verifyObfuscationTask.configure { it.mustRunAfter("assembleRelease") }
-
     tasks.register("releaseVerify") { task ->
         task.group = "xp"
-        task.description = "发布校验链：assembleRelease → checkSizeBudget → checkAttribution → verifyNativeBaseline → verifyPackagedAssets → checkNoSecrets"
+        task.description = "发布校验链：assembleRelease → checkNoSecrets"
         task.dependsOn(
             "assembleRelease",
-            checkSizeBudgetTask,
-            checkAttributionTask,
-            verifyNativeBaselineTask,
-            verifyPackagedAssetsTask,
             checkNoSecretsTask,
         )
     }

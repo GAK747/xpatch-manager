@@ -14,10 +14,6 @@ local.properties
 .vscode/
 .gradle/
 .kotlin/
-build-logic/.gradle/
-build-logic/.kotlin/
-build-logic/build/
-app/build/
 
 # 二进制产物默认不入库，由源码构建产生
 *.dex
@@ -36,6 +32,3 @@ review/
 
 # 工作区约束文件只留在本地
 AGENTS.md
-
-# 实验性构建输出目录
-app/build-alt/

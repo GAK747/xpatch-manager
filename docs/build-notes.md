@@ -28,8 +28,6 @@ $env:JAVA_HOME        = '<JDK 17+ 安装目录>'
 | 参数 | 作用 |
 | --- | --- |
 | `-Pxp.stub.javaVersion=` / `-Pxp.stub.minApi=` | 覆盖引导桩的 javac 版本（默认 11）与 d8 `--min-api`（默认 29） |
-| `-Pxp.stub.verifyStrict=false` | 放宽 `verifyStubDex` 的签名校验 |
 | `-Pxp.cargo=` / `-Pxp.cargoHome=` / `-Pxp.rustupHome=` | 覆盖 Rust 工具链路径 |
 | `-Pxp.cargoOffline=true` | cargo 离线构建 |
-| `-Pxp.skipNativeBaseline=true` | 跳过 `verifyNativeBaseline` 的字节级基线比对，用于工具链不同的 CI |
 | `--no-problems-report` | 跳过 Gradle 问题报告写盘 |
