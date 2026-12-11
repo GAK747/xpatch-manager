@@ -8,6 +8,7 @@ import java.util.Collections;
 import java.util.List;
 
 import io.xpatch.hook.XpHook;
+import io.github.libxposed.api.error.HookFailedError;
 
 public class L101BImpl implements XposedInterface.HookBuilder {
     private int priority = 50;
@@ -54,6 +55,9 @@ public class L101BImpl implements XposedInterface.HookBuilder {
                 }
             }
         });
+        if (unhook == null) {
+            throw new HookFailedError("Hook failed for: " + origin);
+        }
         return new XposedInterface.HookHandle() {
             private boolean unhooked;
 

@@ -25,6 +25,7 @@ object Downloader {
         val ordered = if (urls.size > 1) orderBySpeed(urls, userAgent) else urls
         for (url in ordered) {
             control.checkpoint()
+            target.delete()
             val ok = runCatching { downloadFrom(url, target, control, userAgent, onProgress) }.getOrDefault(false)
             if (ok) return true
             if (control.cancelled) return false
@@ -60,9 +61,9 @@ object Downloader {
             connection.instanceFollowRedirects = true
             connection.setRequestProperty("User-Agent", userAgent)
             connection.setRequestProperty("Range", "bytes=0-65535")
+            val start = System.currentTimeMillis()
             connection.connect()
             if (connection.responseCode !in 200..299) return Long.MAX_VALUE
-            val start = System.currentTimeMillis()
             val buffer = ByteArray(16 * 1024)
             var total = 0
             connection.inputStream.use { input ->
@@ -85,7 +86,6 @@ object Downloader {
         userAgent: String,
         onProgress: (Progress) -> Unit,
     ): Boolean {
-        val existing = if (target.isFile) target.length() else 0L
         val connection = URL(url).openConnection() as HttpURLConnection
         try {
             connection.connectTimeout = CONNECT_TIMEOUT_MS
@@ -93,19 +93,13 @@ object Downloader {
             connection.instanceFollowRedirects = true
             connection.setRequestProperty("User-Agent", userAgent)
             connection.setRequestProperty("Accept-Encoding", "identity")
-            if (existing > 0L) {
-                connection.setRequestProperty("Range", "bytes=$existing-")
-            }
             connection.connect()
             val code = connection.responseCode
             if (code !in 200..299) return false
 
-            val resuming = code == 206 && existing > 0L
-            val startAt = if (resuming) existing else 0L
-            val contentLength = connection.contentLengthLong
-            val total = if (resuming && contentLength > 0) startAt + contentLength else contentLength
+            val total = connection.contentLengthLong
 
-            var written = startAt
+            var written = 0L
             var windowStart = System.currentTimeMillis()
             var windowBytes = 0L
             var reportBytes = written
@@ -114,7 +108,7 @@ object Downloader {
 
             target.parentFile?.mkdirs()
             connection.inputStream.use { input ->
-                java.io.FileOutputStream(target, resuming).use { output ->
+                java.io.FileOutputStream(target, false).use { output ->
                     val buffer = ByteArray(BUFFER_BYTES)
                     while (true) {
                         control.checkpoint()

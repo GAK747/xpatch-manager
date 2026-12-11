@@ -17,8 +17,6 @@ public class AppEnv {
     public static volatile ApplicationInfo baseApp = null;
     public static volatile String buildNonce = null;
     public static volatile int core_ver = 1;
-    public static volatile boolean fileProvider = false;
-    public static volatile byte[] fileProviderDex;
     public static volatile ClassLoader hook_core_cl = null;
     public static volatile boolean nativeLoadedByHookCore = false;
     public static volatile List<RemoteModule> modules = null;

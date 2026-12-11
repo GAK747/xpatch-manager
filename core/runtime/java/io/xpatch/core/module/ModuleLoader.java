@@ -8,9 +8,7 @@ import android.os.Process;
 import android.text.TextUtils;
 import android.util.ArrayMap;
 import android.util.Log;
-import dalvik.system.DexFile;
 import dalvik.system.InMemoryDexClassLoader;
-import dalvik.system.PathClassLoader;
 import io.xpatch.core.XpLayout;
 import io.xpatch.hook.AppEnv;
 import io.xpatch.hook.XpHelper;
@@ -19,8 +17,6 @@ import io.xpatch.utils.DataUtils;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
-import java.lang.reflect.Constructor;
-import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
@@ -180,43 +176,6 @@ public class ModuleLoader {
             map.put(str, selfEntryBytes);
             return selfEntryBytes;
         }
-    }
-
-    private static DexFile newInMemoryDexFile(byte[] bArr, ClassLoader classLoader) throws Exception {
-        Constructor<?> constructor;
-        Constructor<?>[] declaredConstructors = DexFile.class.getDeclaredConstructors();
-        int length = declaredConstructors.length;
-        int i = 0;
-        while (true) {
-            if (i >= length) {
-                constructor = null;
-                break;
-            }
-            constructor = declaredConstructors[i];
-            Class<?>[] parameterTypes = constructor.getParameterTypes();
-            if (parameterTypes.length == 3 && parameterTypes[0] == ByteBuffer[].class && parameterTypes[1] == ClassLoader.class) {
-                break;
-            }
-            i++;
-        }
-        if (constructor == null) {
-            throw new IllegalStateException("找不到 DexFile(ByteBuffer[], ClassLoader, ...) 构造方法");
-        }
-        constructor.setAccessible(true);
-        return (DexFile) constructor.newInstance(new ByteBuffer[]{ByteBuffer.wrap(bArr)}, classLoader, null);
-    }
-
-    private static Field findField(Class<?> cls, String str) throws NoSuchFieldException {
-        while (cls != null) {
-            try {
-                Field declaredField = cls.getDeclaredField(str);
-                declaredField.setAccessible(true);
-                return declaredField;
-            } catch (NoSuchFieldException ignored) {
-                cls = cls.getSuperclass();
-            }
-        }
-        throw new NoSuchFieldException(str);
     }
 
     private static ClassLoader createModuleClassLoader(String str, String[] wrapperNames) throws Exception {

@@ -13,7 +13,6 @@ enum class Logical(val key: String, val ext: String) {
     DEX100("dex100", "bin"),
     DEX101("dex101", "bin"),
     DEX102("dex102", "bin"),
-    FILE_PROVIDER("file_provider", "bin"),
     SOURCE("source", "dat"),
     SOURCE_MANIFEST("source_manifest", "dat"),
     PKG("pkg", "dat"),
@@ -24,7 +23,6 @@ data class InjectLayout(
     val entries: Map<Logical, String>,
     val bootDex: String,
     val factoryDashed: String,
-    val providerDashed: String?,
     val hex8: String,
     val runtimeClass: String = RUNTIME_CLASS,
     val seed: Long = 0L,
@@ -45,7 +43,6 @@ data class InjectLayout(
         for ((logical, name) in entries) json.put("res_" + logical.key, name)
         json.put("res_boot_dex", bootDex)
         json.put("res_factory", factoryDashed)
-        providerDashed?.takeIf { it.isNotBlank() }?.let { json.put("res_provider", it) }
         json.put("res_runtime_class", runtimeClass)
         json.put("res_hex8", hex8)
         json.put("res_enc", 0)
@@ -73,7 +70,6 @@ data class InjectLayout(
             bootDex: String,
             includeSource: Boolean,
             factoryDashed: String,
-            providerDashed: String?,
             seed: Long,
         ): InjectLayout {
             val random = SecureRandom()
@@ -109,7 +105,6 @@ data class InjectLayout(
                     entries = names,
                     bootDex = bootDex,
                     factoryDashed = factoryDashed,
-                    providerDashed = providerDashed,
                     hex8 = hex8,
                     seed = seed,
                 )
@@ -136,7 +131,6 @@ data class InjectLayout(
                 bootDex = json.optString("res_boot_dex"),
                 factoryDashed = json.optString("res_factory").takeIf { it.isNotBlank() }
                     ?: StubRewriter.DEFAULT_FACTORY,
-                providerDashed = json.optString("res_provider").takeIf { it.isNotBlank() },
                 hex8 = json.optString("res_hex8").takeIf { it.isNotBlank() } ?: "00000000",
                 runtimeClass = json.optString("res_runtime_class").takeIf { it.isNotBlank() }
                     ?: RUNTIME_CLASS,

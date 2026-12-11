@@ -221,9 +221,15 @@ class PatchService(private val context: Context) {
         unsigned.delete()
 
         onProgress(95)
-        val delivered = File(outputDir().apply { mkdirs() }, "$label-$packageName.apk")
+        val sourceKey = source.absolutePath + "|" + source.length() + "|" + source.lastModified()
+        val fingerprint = PatchFingerprint.of(sourceKey, options).take(8)
+        val delivered = File(
+            outputDir().apply { mkdirs() },
+            "${safeFileName(label)}-$packageName-$fingerprint.apk",
+        )
         val copied = runCatching { signed.copyTo(delivered, overwrite = true) }
         if (copied.isSuccess) {
+            signed.delete()
             log.milestone("完成。输出 APK：${delivered.absolutePath}")
         } else {
             log.step("产物另存失败，保留缓存：${signed.absolutePath}")
@@ -239,6 +245,13 @@ class PatchService(private val context: Context) {
             forceOverwrite = options.forceOverwrite,
             installUsers = options.installUsers,
         )
+    }
+
+    private fun safeFileName(value: String): String {
+        val cleaned = value.map { char ->
+            if (char in "\\/:*?\"<>|" || char.isISOControl()) '_' else char
+        }.joinToString("").trim().trimEnd('.')
+        return cleaned.ifBlank { "app" }.take(64)
     }
 
     fun install(outcome: Outcome): Int =

@@ -7,17 +7,14 @@ import java.util.zip.Adler32
 object StubRewriter {
 
     const val DEFAULT_FACTORY = "io.xpatch.stub.AppEntry"
-    const val DEFAULT_PROVIDER = "io.xpatch.stub.XpProvider"
 
     private const val FACTORY_INTERNAL = "io/xpatch/stub/AppEntry"
-    private const val PROVIDER_INTERNAL = "io/xpatch/stub/XpProvider"
 
     private val STUB_PREFIX = "io/xpatch/stub/".toByteArray(Charsets.US_ASCII)
 
     data class Result(
         val bytes: ByteArray,
         val factoryDashed: String,
-        val providerDashed: String,
         val renamed: Boolean,
         val reason: String?,
     ) {
@@ -26,7 +23,6 @@ object StubRewriter {
             if (other !is Result) return false
             return bytes.contentEquals(other.bytes) &&
                 factoryDashed == other.factoryDashed &&
-                providerDashed == other.providerDashed &&
                 renamed == other.renamed &&
                 reason == other.reason
         }
@@ -34,7 +30,6 @@ object StubRewriter {
         override fun hashCode(): Int {
             var result = bytes.contentHashCode()
             result = 31 * result + factoryDashed.hashCode()
-            result = 31 * result + providerDashed.hashCode()
             result = 31 * result + renamed.hashCode()
             result = 31 * result + (reason?.hashCode() ?: 0)
             return result
@@ -44,7 +39,6 @@ object StubRewriter {
     fun skipped(dex: ByteArray, reason: String?): Result = Result(
         bytes = dex,
         factoryDashed = DEFAULT_FACTORY,
-        providerDashed = DEFAULT_PROVIDER,
         renamed = false,
         reason = reason,
     )
@@ -53,9 +47,7 @@ object StubRewriter {
         dex: ByteArray,
         seed: Long,
         appEntryInternal: String = FACTORY_INTERNAL,
-        providerInternal: String = PROVIDER_INTERNAL,
         preferredFactory: String? = null,
-        preferredProvider: String? = null,
     ): Result {
         if (dex.size < HEADER_SIZE) return skipped(dex, "dex 头部不完整")
         if (!isDexMagic(dex)) return skipped(dex, "不是 dex 文件")
@@ -71,14 +63,9 @@ object StubRewriter {
         }
 
         val factoryDescriptor = "L$appEntryInternal;"
-        val providerDescriptor = "L$providerInternal;"
         val factoryHits = countOccurrences(dex, factoryDescriptor.toByteArray(Charsets.US_ASCII))
         if (factoryHits != 1) {
             return skipped(dex, "$appEntryInternal 在 dex 里出现 $factoryHits 次（需要恰好 1 次）")
-        }
-        val providerHits = countOccurrences(dex, providerDescriptor.toByteArray(Charsets.US_ASCII))
-        if (providerHits != 1) {
-            return skipped(dex, "$providerInternal 在 dex 里出现 $providerHits 次（需要恰好 1 次）")
         }
 
         val table = parseTable(dex, stringIdsSize, stringIdsOffset) ?: return skipped(dex, "字符串表结构损坏")
@@ -86,53 +73,34 @@ object StubRewriter {
 
         val factoryIndex = table.texts.indexOf(factoryDescriptor)
         if (factoryIndex < 0) return skipped(dex, "$appEntryInternal 不在字符串表里")
-        val providerIndex = table.texts.indexOf(providerDescriptor)
-        if (providerIndex < 0) return skipped(dex, "$providerInternal 不在字符串表里")
         if (table.ends[factoryIndex] - table.starts[factoryIndex] != factoryDescriptor.length) {
             return skipped(dex, "$appEntryInternal 不是纯 ASCII 描述符")
-        }
-        if (table.ends[providerIndex] - table.starts[providerIndex] != providerDescriptor.length) {
-            return skipped(dex, "$providerInternal 不是纯 ASCII 描述符")
         }
 
         val factoryPrev = if (factoryIndex > 0) table.texts[factoryIndex - 1] else null
         val factoryNext = if (factoryIndex + 1 < table.size) table.texts[factoryIndex + 1] else null
-        val providerPrev = if (providerIndex > 0) table.texts[providerIndex - 1] else null
-        val providerNext = if (providerIndex + 1 < table.size) table.texts[providerIndex + 1] else null
         if (factoryPrev == null && factoryNext == null) return skipped(dex, "描述符位于字符串表首尾，没有有序窗口")
-        if (providerPrev == null && providerNext == null) return skipped(dex, "描述符位于字符串表首尾，没有有序窗口")
 
         val random = Random(seed)
         var attempt = 0
         val preferredFactoryName = preferredFactory?.let { innerNameOf(it, factoryDescriptor.length - 2) }
-        val preferredProviderName = preferredProvider?.let { innerNameOf(it, providerDescriptor.length - 2) }
-        var usePreferred = preferredFactoryName != null && preferredProviderName != null
+        var usePreferred = preferredFactoryName != null
         while (attempt < MAX_NAME_ATTEMPTS) {
             attempt++
             val factoryName: String?
-            val providerName: String?
             if (usePreferred) {
                 factoryName = preferredFactoryName
-                providerName = preferredProviderName
                 usePreferred = false
             } else {
                 factoryName = randomInnerName(random, factoryDescriptor.length - 2, firstCharHint(factoryPrev, factoryNext))
-                providerName = randomInnerName(random, providerDescriptor.length - 2, firstCharHint(providerPrev, providerNext))
             }
-            if (factoryName == null || providerName == null) continue
-            if (factoryName == appEntryInternal || providerName == providerInternal) continue
-            if (factoryName == providerName) continue
+            if (factoryName == null) continue
+            if (factoryName == appEntryInternal) continue
             val patchedFactory = "L$factoryName;"
-            val patchedProvider = "L$providerName;"
             if (factoryPrev != null && factoryPrev.compareTo(patchedFactory) >= 0) continue
             if (factoryNext != null && factoryNext.compareTo(patchedFactory) <= 0) continue
-            if (providerPrev != null && providerPrev.compareTo(patchedProvider) >= 0) continue
-            if (providerNext != null && providerNext.compareTo(patchedProvider) <= 0) continue
-            if (factoryIndex < providerIndex && patchedFactory.compareTo(patchedProvider) >= 0) continue
-            if (providerIndex < factoryIndex && patchedProvider.compareTo(patchedFactory) >= 0) continue
             val patchedTexts = table.texts.copyOf()
             patchedTexts[factoryIndex] = patchedFactory
-            patchedTexts[providerIndex] = patchedProvider
             if (!isSorted(patchedTexts)) continue
 
             val candidate = dex.copyOf()
@@ -140,25 +108,18 @@ object StubRewriter {
                 patchedFactory.toByteArray(Charsets.US_ASCII), 0, candidate,
                 table.starts[factoryIndex], patchedFactory.length,
             )
-            System.arraycopy(
-                patchedProvider.toByteArray(Charsets.US_ASCII), 0, candidate,
-                table.starts[providerIndex], patchedProvider.length,
-            )
             if (countOccurrences(candidate, STUB_PREFIX) != 0) continue
             if (countOccurrences(candidate, patchedFactory.toByteArray(Charsets.US_ASCII)) != 1) continue
-            if (countOccurrences(candidate, patchedProvider.toByteArray(Charsets.US_ASCII)) != 1) continue
             refreshHeader(candidate)
             return Result(
                 bytes = candidate,
                 factoryDashed = factoryName.replace('/', '.'),
-                providerDashed = providerName.replace('/', '.'),
                 renamed = true,
                 reason = null,
             )
         }
         return skipped(dex, "连续 $MAX_NAME_ATTEMPTS 次没摇出可用类名（有序窗口太窄）")
     }
-
     private fun refreshHeader(dex: ByteArray) {
         val signature = MessageDigest.getInstance("SHA-1").apply {
             update(dex, HASH_OFFSET, dex.size - HASH_OFFSET)

@@ -18,6 +18,7 @@ import io.xpatch.hook.AppEnv;
 import io.xpatch.hook.XpHook;
 import io.github.libxposed.api.annotations.AfterInvocation;
 import io.github.libxposed.api.annotations.BeforeInvocation;
+import io.github.libxposed.api.errors.HookFailedError;
 import io.github.libxposed.api.utils.DexParser;
 
 public class XposedInterfaceImpl implements XposedInterface{
@@ -200,6 +201,10 @@ public class XposedInterfaceImpl implements XposedInterface{
             }
         });
 
+        if (xpUnhook == null) {
+            throw new HookFailedError("Hook failed for: " + origin);
+        }
+
         return new MethodUnhooker<>() {
             @Override
             public Method getOrigin() {
@@ -289,6 +294,10 @@ public class XposedInterfaceImpl implements XposedInterface{
                 }
             }
         });
+
+        if (xpUnhook == null) {
+            throw new HookFailedError("Hook failed for: " + origin);
+        }
 
         return new MethodUnhooker<>() {
             @Override

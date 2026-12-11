@@ -24,39 +24,12 @@ class AxmlEditor(private val source: ByteArray) {
         val element: Element,
         val name: String?,
         val authorities: String?,
-        val exported: Int?,
-        val exportedRaw: Int?,
-        val exportedType: Int?,
     )
 
     private data class ProviderScan(val sameName: ProviderNode?, val sameAuthority: ProviderNode?)
 
     fun readApplicationAttribute(attrName: String): String? =
         readAttribute("application", attrName)
-
-    fun childElementNames(parentName: String): List<String> {
-        val pool = StringPool.parse(source)
-        val parent = findElement(pool, parentName) ?: return emptyList()
-        val names = ArrayList<String>()
-        eachChildElement(parent) { start ->
-            val nameIndex = u32(start + 20)
-            if (nameIndex in 0 until pool.count) names.add(pool.strings[nameIndex])
-        }
-        return names
-    }
-
-    fun findChildElements(parentName: String, childName: String, attrName: String, attrValue: String): List<Int> {
-        val pool = StringPool.parse(source)
-        val parent = findElement(pool, parentName) ?: return emptyList()
-        val found = ArrayList<Int>()
-        eachChildElement(parent) { start ->
-            val nameIndex = u32(start + 20)
-            if (nameIndex in 0 until pool.count && pool.strings[nameIndex] == childName) {
-                if (stringAttribute(pool, elementAt(start), attrName) == attrValue) found.add(start)
-            }
-        }
-        return found
-    }
 
     fun childAttributeValues(parentName: String, childName: String, attrName: String): List<String> {
         val pool = StringPool.parse(source)
@@ -308,7 +281,6 @@ class AxmlEditor(private val source: ByteArray) {
                 ?: pool.append(attrName)
             val injected = injectAttribute(
                 pool,
-                elementName,
                 element,
                 AttrSpec(nameIndex, valueIndex),
                 TYPE_STRING,
@@ -339,7 +311,6 @@ class AxmlEditor(private val source: ByteArray) {
                 ?: pool.append(attrName)
             val injected = injectAttribute(
                 pool,
-                elementName,
                 element,
                 AttrSpec(nameIndex, -1),
                 TYPE_INT_DEC,
@@ -360,23 +331,6 @@ class AxmlEditor(private val source: ByteArray) {
         bb.putInt(offsetInBody + 16, value)
 
         return ensureAttrResourceId(assemble(pool.build(), body), u32(attr.offset + 4), androidResIdOf(attrName))
-    }
-
-    fun addProvider(className: String, authority: String): ByteArray {
-        val scan = scanProviders(className, authority)
-        scan.sameName?.let { node ->
-            val exportedHealthy = (node.exported ?: 0) == 0 &&
-                (node.exportedRaw == null || node.exportedRaw == RAW_VALUE_NONE) &&
-                (node.exportedType == null || node.exportedType == TYPE_INT_BOOLEAN)
-            val healthy = u32(node.element.start + 16) == ELEMENT_NS_NONE &&
-                i32(node.element.start + 8) != 0 &&
-                node.authorities == authority &&
-                exportedHealthy
-            if (healthy) return source
-            return reuseProvider(node, authority)
-        }
-        if (scan.sameAuthority != null) return source
-        return insertProvider(className, authority)
     }
 
     fun hasProvider(className: String, authority: String): Boolean {
@@ -572,92 +526,6 @@ class AxmlEditor(private val source: ByteArray) {
         return found
     }
 
-    private fun insertProvider(className: String, authority: String): ByteArray {
-        val pool = StringPool.parse(source)
-        val application = findElement(pool, "application") ?: error("manifest 中没有 <application>")
-        val androidNs = stringIndex(pool, ANDROID_NS)
-        val provider = stringIndex(pool, "provider")
-        val nameAttr = stringIndex(pool, ATTR_NAME)
-        val authoritiesAttr = stringIndex(pool, ATTR_AUTHORITIES)
-        val exportedAttr = stringIndex(pool, ATTR_EXPORTED)
-        val classIndex = stringIndex(pool, className)
-        val authorityIndex = stringIndex(pool, authority)
-
-        val oldBodyStart = 8 + pool.chunkSize
-        val hasMap = u16(oldBodyStart) == CHUNK_RESOURCE_MAP
-        val oldMapSize = if (hasMap) i32(oldBodyStart + 4) else 0
-        val oldIds = ArrayList<Int>()
-        if (hasMap) {
-            var pos = oldBodyStart + 8
-            while (pos < oldBodyStart + oldMapSize) {
-                oldIds.add(i32(pos))
-                pos += 4
-            }
-        }
-        val newPool = pool.build()
-        val mapCount = maxOf(oldIds.size, pool.count)
-        val ids = IntArray(mapCount)
-        oldIds.forEachIndexed { index, value -> if (index < ids.size) ids[index] = value }
-        ids[nameAttr] = RES_ID_NAME
-        ids[authoritiesAttr] = RES_ID_AUTHORITIES
-        ids[exportedAttr] = RES_ID_EXPORTED
-
-        val map = ByteBuffer.allocate(8 + ids.size * 4).order(ByteOrder.LITTLE_ENDIAN)
-        map.putShort(0, CHUNK_RESOURCE_MAP.toShort())
-        map.putShort(2, 8)
-        map.putInt(4, 8 + ids.size * 4)
-        ids.forEachIndexed { index, value -> map.putInt(8 + index * 4, value) }
-
-        val restStart = oldBodyStart + oldMapSize
-        val rest = source.copyOfRange(restStart, source.size)
-        val body = ByteArray(map.capacity() + rest.size)
-        System.arraycopy(map.array(), 0, body, 0, map.capacity())
-        System.arraycopy(rest, 0, body, map.capacity(), rest.size)
-
-        val appOffset = application.start - restStart + map.capacity()
-        require(application.attrSize == ATTRIBUTE_SIZE) { "不支持的属性布局（attributeSize=${application.attrSize}）" }
-        val insertAt = appOffset + application.headerSize + application.attrStart +
-            application.attrCount * application.attrSize
-        val attrCount = 3
-        val startSize = 36 + attrCount * ATTRIBUTE_SIZE
-        val start = ByteBuffer.allocate(startSize).order(ByteOrder.LITTLE_ENDIAN)
-        start.putShort(0, CHUNK_START_ELEMENT.toShort())
-        start.putShort(2, 16)
-        start.putInt(4, startSize)
-        start.putInt(8, 1)
-        start.putInt(12, -1)
-        start.putInt(16, -1)
-        start.putInt(20, provider)
-        start.putShort(24, 20)
-        start.putShort(26, ATTRIBUTE_SIZE.toShort())
-        start.putShort(28, attrCount.toShort())
-        start.putShort(30, 0)
-        start.putShort(32, 0)
-        start.putShort(34, 0)
-        putStringAttribute(start, 36, androidNs, nameAttr, classIndex)
-        putIntAttribute(start, 56, androidNs, exportedAttr, RAW_VALUE_NONE, 0, TYPE_INT_BOOLEAN)
-        putStringAttribute(start, 76, androidNs, authoritiesAttr, authorityIndex)
-
-        val end = ByteBuffer.allocate(24).order(ByteOrder.LITTLE_ENDIAN)
-        end.putShort(0, CHUNK_END_ELEMENT.toShort())
-        end.putShort(2, 16)
-        end.putInt(4, 24)
-        end.putInt(8, 0)
-        end.putInt(12, -1)
-        end.putInt(16, -1)
-        end.putInt(20, provider)
-
-        val result = ByteArray(8 + newPool.size + body.size + startSize + 24)
-        System.arraycopy(source, 0, result, 0, 8)
-        System.arraycopy(newPool, 0, result, 8, newPool.size)
-        System.arraycopy(body, 0, result, 8 + newPool.size, insertAt)
-        System.arraycopy(start.array(), 0, result, 8 + newPool.size + insertAt, startSize)
-        System.arraycopy(end.array(), 0, result, 8 + newPool.size + insertAt + startSize, 24)
-        System.arraycopy(body, insertAt, result, 8 + newPool.size + insertAt + startSize + 24, body.size - insertAt)
-        putInt(result, 4, result.size)
-        return result
-    }
-
     private fun insertUsesPermission(permission: String): ByteArray {
         val pool = StringPool.parse(source)
         val application = findElement(pool, "application") ?: error("manifest 中没有 <application>")
@@ -735,91 +603,6 @@ class AxmlEditor(private val source: ByteArray) {
         return result
     }
 
-    private fun reuseProvider(node: ProviderNode, authority: String): ByteArray {
-        val pool = StringPool.parse(source)
-        val element = node.element
-        val authoritiesAttr = findAttribute(pool, element, ATTR_AUTHORITIES)
-        val exportedAttr = findAttribute(pool, element, ATTR_EXPORTED)
-        val authorityIndex = stringIndex(pool, authority)
-        val appendAuthorities = authoritiesAttr == null
-        val androidNs = if (appendAuthorities) stringIndex(pool, ANDROID_NS) else -1
-        val authoritiesName = if (appendAuthorities) stringIndex(pool, ATTR_AUTHORITIES) else -1
-        val newPool = pool.build()
-
-        val bodyStart = 8 + pool.chunkSize
-        val body = source.copyOfRange(bodyStart, source.size)
-        val elementInBody = element.start - bodyStart
-        val bb = ByteBuffer.wrap(body).order(ByteOrder.LITTLE_ENDIAN)
-
-        if (u32(element.start + 16) != ELEMENT_NS_NONE) bb.putInt(elementInBody + 16, ELEMENT_NS_NONE)
-        if (i32(element.start + 8) == 0) bb.putInt(elementInBody + 8, 1)
-        exportedAttr?.let { attr ->
-            val at = attr.offset - bodyStart
-            val dirty = bb.getInt(at + 16) != 0 ||
-                bb.getInt(at + 8) != RAW_VALUE_NONE ||
-                (body[at + 15].toInt() and 0xFF) != TYPE_INT_BOOLEAN
-            if (dirty) {
-                bb.putInt(at + 8, RAW_VALUE_NONE)
-                bb.put(at + 14, 0)
-                bb.put(at + 15, TYPE_INT_BOOLEAN.toByte())
-                bb.putInt(at + 16, 0)
-            }
-        }
-        if (!appendAuthorities) {
-            val at = requireNotNull(authoritiesAttr).offset - bodyStart
-            bb.putInt(at + 8, authorityIndex)
-            bb.put(at + 14, 0)
-            bb.put(at + 15, TYPE_STRING.toByte())
-            bb.putInt(at + 16, authorityIndex)
-        }
-        val grown = if (!appendAuthorities) {
-            body
-        } else {
-            appendAttribute(
-                body = body,
-                elementInBody = elementInBody,
-                element = element,
-                ns = androidNs,
-                name = authoritiesName,
-                valueIndex = authorityIndex,
-                type = TYPE_STRING,
-            )
-        }
-        return assemble(newPool, grown)
-    }
-
-    private fun appendAttribute(
-        body: ByteArray,
-        elementInBody: Int,
-        element: Element,
-        ns: Int,
-        name: Int,
-        valueIndex: Int,
-        type: Int,
-    ): ByteArray {
-        require(element.attrSize == ATTRIBUTE_SIZE) { "不支持的属性布局（attributeSize=${element.attrSize}）" }
-        val insertAt = elementInBody + element.headerSize + element.attrStart +
-            element.attrCount * element.attrSize
-        val extra = ByteBuffer.allocate(ATTRIBUTE_SIZE).order(ByteOrder.LITTLE_ENDIAN)
-        extra.putInt(0, ns)
-        extra.putInt(4, name)
-        extra.putInt(8, valueIndex)
-        extra.putShort(12, TYPED_VALUE_SIZE.toShort())
-        extra.put(14, 0)
-        extra.put(15, type.toByte())
-        extra.putInt(16, valueIndex)
-
-        val grown = ByteArray(body.size + ATTRIBUTE_SIZE)
-        System.arraycopy(body, 0, grown, 0, insertAt)
-        System.arraycopy(extra.array(), 0, grown, insertAt, ATTRIBUTE_SIZE)
-        System.arraycopy(body, insertAt, grown, insertAt + ATTRIBUTE_SIZE, body.size - insertAt)
-
-        val bb = ByteBuffer.wrap(grown).order(ByteOrder.LITTLE_ENDIAN)
-        bb.putShort(elementInBody + 28, (element.attrCount + 1).toShort())
-        bb.putInt(elementInBody + 4, i32In(body, elementInBody + 4) + ATTRIBUTE_SIZE)
-        return grown
-    }
-
     private fun scanProviders(className: String, authority: String): ProviderScan {
         val pool = StringPool.parse(source)
         val application = findElement(pool, "application") ?: return ProviderScan(null, null)
@@ -860,14 +643,10 @@ class AxmlEditor(private val source: ByteArray) {
 
     private fun providerNode(pool: StringPool, start: Int): ProviderNode {
         val element = elementAt(start)
-        val exportedAttr = findAttribute(pool, element, ATTR_EXPORTED)
         return ProviderNode(
             element = element,
             name = stringAttribute(pool, element, ATTR_NAME),
             authorities = stringAttribute(pool, element, ATTR_AUTHORITIES),
-            exported = intAttribute(pool, element, ATTR_EXPORTED),
-            exportedRaw = exportedAttr?.let { u32(it.offset + 8) },
-            exportedType = exportedAttr?.let { source[it.offset + 15].toInt() and 0xFF },
         )
     }
 
@@ -877,13 +656,6 @@ class AxmlEditor(private val source: ByteArray) {
         if ((source[attr.offset + 15].toInt() and 0xFF) != TYPE_STRING) return null
         val index = u32(attr.offset + 16)
         return if (index in 0 until pool.count) pool.strings[index] else null
-    }
-
-    private fun intAttribute(pool: StringPool, element: Element, attrName: String): Int? {
-        val attr = findAttribute(pool, element, attrName) ?: return null
-        if (attr.offset + ATTRIBUTE_SIZE > source.size) return null
-        val type = source[attr.offset + 15].toInt() and 0xFF
-        return if (type in TYPE_FIRST_INT..TYPE_LAST_INT) u32(attr.offset + 16) else null
     }
 
     private fun elementAt(start: Int): Element = Element(
@@ -975,7 +747,6 @@ class AxmlEditor(private val source: ByteArray) {
 
     private fun injectAttribute(
         pool: StringPool,
-        elementName: String,
         element: Element,
         spec: AttrSpec,
         type: Int,
@@ -1078,7 +849,6 @@ class AxmlEditor(private val source: ByteArray) {
     private fun i32(offset: Int): Int = buf.getInt(offset)
 
     private companion object {
-        private const val CHUNK_AXML_FILE = 0x0003
         private const val CHUNK_STRING_POOL = 0x0001
         private const val CHUNK_START_ELEMENT = 0x0102
         private const val CHUNK_END_ELEMENT = 0x0103

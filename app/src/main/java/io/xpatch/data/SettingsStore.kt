@@ -316,7 +316,7 @@ class SettingsStore(context: Context) {
                 else -> PICKER_SORT_DEFAULT
             }
 
-        private fun normalizedSigMode(raw: String): String {
+        fun normalizedSigMode(raw: String): String {
             val value = raw.trim().lowercase()
             return if (value in SIG_MODES) value else SIG_MODE_DEFAULT
         }

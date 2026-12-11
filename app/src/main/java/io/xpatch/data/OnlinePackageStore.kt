@@ -131,7 +131,7 @@ class OnlinePackageStore(private val context: Context) {
             }.getOrDefault("")
             parseHistory(extra, app).forEach { merged.putIfAbsent(it.versionCode, it) }
         }
-        merged.values.toList().sortedByDescending { it.version }
+        merged.values.toList().sortedByDescending { it.versionCode.toLongOrNull() ?: 0L }
     }
 
     suspend fun detail(app: OnlineApp, item: OnlineVersion): OnlineVersion = withContext(Dispatchers.IO) {
@@ -207,6 +207,7 @@ class OnlinePackageStore(private val context: Context) {
         }
         if (!ok) throw DownloadError("下载失败：" + app.name + " v" + version.version)
         if (resolved.sizeBytes > 0L && target.length() != resolved.sizeBytes) {
+            target.delete()
             throw DownloadError("安装包大小与页面标注不一致，已停止")
         }
         val expectedMd5 = resolved.md5.trim().lowercase(Locale.US)

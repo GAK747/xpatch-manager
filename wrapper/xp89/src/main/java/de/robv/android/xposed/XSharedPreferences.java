@@ -39,7 +39,7 @@ public final class XSharedPreferences implements SharedPreferences {
 
     public XSharedPreferences(String packageName, String prefFileName) {
         try {
-            localPath = AppEnv.baseApp.dataDir + "/sp/" + AppEnv.packageName + "/"+ prefFileName;
+            localPath = AppEnv.baseApp.dataDir + "/sp/" + packageName + "/"+ prefFileName;
             localFile = new JSONObject(FileUtils.readString(localPath));
         }catch (Exception e){
             localFile = new JSONObject();

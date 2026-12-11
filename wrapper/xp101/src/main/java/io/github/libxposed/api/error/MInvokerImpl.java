@@ -24,6 +24,9 @@ public class MInvokerImpl implements XposedInterface.Invoker<MInvokerImpl, Metho
 
     @Override
     public Object invoke(Object thisObject, Object... args) throws InvocationTargetException, IllegalArgumentException, IllegalAccessException {
+        if (type instanceof Type.Chain) {
+            return XpHook.invoke0(executable, ((Type.Chain) type).maxPriority(), thisObject, args);
+        }
         return XpHook.invoke0(executable, thisObject, args);
     }
 

@@ -23,6 +23,9 @@ public class CInvokerImpl<T> implements XposedInterface.CtorInvoker<T> {
 
 	@Override
 	public Object invoke(Object thisObject, Object... args) throws InvocationTargetException, IllegalArgumentException, IllegalAccessException {
+		if (type instanceof Type.Chain) {
+			return XpHook.invoke0(constructor, ((Type.Chain) type).maxPriority(), thisObject, args);
+		}
 		return XpHook.invoke0(constructor, thisObject, args);
 	}
 

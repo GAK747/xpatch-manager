@@ -9,7 +9,6 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.RandomAccessFile
 import java.security.KeyFactory
-import java.security.KeyStore
 import java.security.PrivateKey
 import java.security.Security
 import java.security.cert.CertificateFactory
@@ -148,7 +147,7 @@ class ApkSigner(private val context: Context) {
                 val file = profile.customFile?.let { File(it) }
                     ?: error("自定义签名配置缺少密钥文件")
 
-                val keyStore = loadKeyStore(file, profile.password)
+                val keyStore = SignatureStore.loadKeyStore(file, profile.password)
                     ?: error("无法读取密钥库，请检查格式与口令")
 
                 val alias = keyStore.aliases().toList().firstOrNull()
@@ -159,24 +158,6 @@ class ApkSigner(private val context: Context) {
                 key to cert
             }
         }
-    }
-
-    private fun loadKeyStore(file: File, password: String): KeyStore? {
-        val types = listOf("PKCS12", "BKS", "JKS")
-        val providers = listOf("BC", "BC", null)
-
-        for (i in types.indices) {
-            val type = types[i]
-            val provider = providers.getOrElse(i) { null }
-            val result = runCatching {
-                val store = if (provider != null) KeyStore.getInstance(type, provider)
-                else KeyStore.getInstance(type)
-                file.inputStream().use { store.load(it, password.toCharArray()) }
-                store
-            }
-            if (result.isSuccess) return result.getOrNull()
-        }
-        return null
     }
 
     private companion object {

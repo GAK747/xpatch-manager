@@ -4,7 +4,6 @@ import android.app.Application;
 import android.app.LoadedApk;
 import android.content.Context;
 import android.content.Intent;
-import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.Signature;
@@ -14,8 +13,6 @@ import android.os.Looper;
 import android.os.Process;
 import android.util.Log;
 import android.widget.Toast;
-import dalvik.system.BaseDexClassLoader;
-import dalvik.system.DexFile;
 import io.xpatch.core.module.ModuleLoader;
 import io.xpatch.core.module.RemoteModule;
 import io.xpatch.core.module.RemoteModuleProvider;
@@ -29,7 +26,6 @@ import io.xpatch.core.signbypass.SignBypass;
 import io.xpatch.core.signbypass.SignatureFacade;
 import io.xpatch.core.signbypass.SigningDetailsData;
 import io.xpatch.hook.AppEnv;
-import io.xpatch.hook.XpHelper;
 import io.xpatch.hook.XpHook;
 import io.xpatch.utils.AppUtils;
 import io.xpatch.utils.DataUtils;
@@ -39,8 +35,6 @@ import java.io.FileOutputStream;
 import java.io.FileReader;
 import java.io.IOException;
 import java.io.InputStream;
-import java.lang.reflect.Array;
-import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.nio.ByteBuffer;
@@ -159,15 +153,6 @@ public class XpInit {
             @Override
             public void run() throws Throwable {
                 installSignBypass();
-            }
-        });
-        runStep("injectFileProviderDex", failed, new Step() {
-            @Override
-            public void run() throws Throwable {
-                if (!AppEnv.fileProvider) {
-                    return;
-                }
-                injectFileProviderDexFile();
             }
         });
         runStep("createAppContext", failed, new Step() {
@@ -509,96 +494,7 @@ public class XpInit {
         } catch (Throwable th) {
             XpHook.log0(TAG, "预载 wrapper dex 失败（提前）：" + Log.getStackTraceString(th));
         }
-        if (!AppEnv.fileProvider) {
-            return;
-        }
-        try {
-            String fileProviderEntry = XpLayout.get("file_provider");
-            ZipFile zipFile = new ZipFile(AppEnv.selfApk);
-            ZipEntry entry = zipFile.getEntry(fileProviderEntry);
-            if (entry == null) {
-                java.util.Enumeration<? extends ZipEntry> entries = zipFile.entries();
-                while (entries.hasMoreElements()) {
-                    ZipEntry candidate = entries.nextElement();
-                    if (fileProviderEntry.equals(candidate.getName())) {
-                        entry = candidate;
-                        break;
-                    }
-                }
-            }
-            if (entry != null && entry.getSize() > 0) {
-                AppEnv.fileProviderDex = DataUtils.readAllBytes(zipFile.getInputStream(entry));
-                XpHook.log0(TAG, "已预读 file provider dex：" + AppEnv.fileProviderDex.length + " B");
-            }
-            zipFile.close();
-        } catch (Throwable th) {
-            XpHook.log0(TAG, "预读 file provider dex 失败：" + Log.getStackTraceString(th));
-        }
     }
-
-    private static void injectFileProviderDexFile() throws Exception {
-        Constructor<?> constructor;
-        if (AppEnv.fileProvider) {
-            byte[] allBytes = AppEnv.fileProviderDex;
-            String fileProviderEntry = XpLayout.get("file_provider");
-            if (allBytes == null) {
-                ZipFile zipFile = new ZipFile(AppEnv.selfApk);
-                ZipEntry entry = zipFile.getEntry(fileProviderEntry);
-                if (entry == null) {
-                    java.util.Enumeration<? extends ZipEntry> entries = zipFile.entries();
-                    while (entries.hasMoreElements()) {
-                        ZipEntry candidate = entries.nextElement();
-                        if (fileProviderEntry.equals(candidate.getName())) {
-                            entry = candidate;
-                            break;
-                        }
-                    }
-                }
-                if (entry != null && entry.getSize() > 0) {
-                    allBytes = DataUtils.readAllBytes(zipFile.getInputStream(entry));
-                }
-                zipFile.close();
-            }
-            if (allBytes == null || allBytes.length == 0) {
-                XpHook.log0(TAG, fileProviderEntry + " 缺失或为空，跳过 file provider dex 注入");
-                return;
-            }
-            ByteBuffer[] byteBufferArr = {ByteBuffer.wrap(allBytes)};
-            Constructor<?>[] declaredConstructors = DexFile.class.getDeclaredConstructors();
-            int length = declaredConstructors.length;
-            int i = 0;
-            while (true) {
-                if (i >= length) {
-                    constructor = null;
-                    break;
-                }
-                constructor = declaredConstructors[i];
-                if (constructor.getParameterCount() == 3 && constructor.getParameterTypes()[0] == ByteBuffer[].class) {
-                    break;
-                } else {
-                    i++;
-                }
-            }
-            constructor.setAccessible(true);
-            DexFile dexFile = (DexFile) constructor.newInstance(byteBufferArr, AppEnv.appClassLoader, null);
-            Constructor<?> ctor2 = Class.forName("dalvik.system.DexPathList$Element").getConstructor(DexFile.class);
-            ctor2.setAccessible(true);
-            Object objNewInstance = ctor2.newInstance(dexFile);
-            Field fieldFindObjectField = findObjectField(BaseDexClassLoader.class, "pathList");
-            fieldFindObjectField.setAccessible(true);
-            Object obj = fieldFindObjectField.get(AppEnv.appClassLoader);
-            Field fieldFindObjectField2 = findObjectField(Class.forName("dalvik.system.DexPathList"), "dexElements");
-            fieldFindObjectField2.setAccessible(true);
-            Object target = fieldFindObjectField2.get(obj);
-            Object objNewInstance2 = Array.newInstance(Class.forName("dalvik.system.DexPathList$Element"), Array.getLength(target) + 1);
-            for (int index2 = 0; index2 < Array.getLength(target); index2++) {
-                Array.set(objNewInstance2, index2, Array.get(target, index2));
-            }
-            Array.set(objNewInstance2, Array.getLength(target), objNewInstance);
-            fieldFindObjectField2.set(obj, objNewInstance2);
-        }
-    }
-
     private static void createAppContext() {
         if (AppEnv.appContext != null) {
             return;
@@ -701,7 +597,6 @@ public class XpInit {
         int bypassType = SignBypass.normalizeType(jSONObject.optInt("bypass_sign_type"));
         int coreVer = jSONObject.optInt("ver");
         long realVersionCode = jSONObject.optLong("real_version_code", -1L);
-        boolean fileProvider = jSONObject.optBoolean("file_provider");
         String buildNonce = jSONObject.optString("build_nonce", "");
         String managerPackage = normalizeManagerPackage(
                 jSONObject.optString("manager_package", ""), AppEnv.managerPackage);
@@ -720,7 +615,6 @@ public class XpInit {
         AppEnv.sign_bypass_type = bypassType;
         AppEnv.core_ver = coreVer;
         AppEnv.read_version_code = realVersionCode;
-        AppEnv.fileProvider = fileProvider;
         AppEnv.buildNonce = buildNonce;
         AppEnv.managerPackage = managerPackage;
         AppEnv.sig_mode_explicit = sigModeExplicit;

@@ -10,6 +10,7 @@ import io.xpatch.patch.obfuscate.InjectLayout
 import io.xpatch.patch.obfuscate.InjectedEntrySet
 import io.xpatch.patch.obfuscate.Logical
 import io.xpatch.patch.obfuscate.StubRewriter
+import io.xpatch.data.SettingsStore
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -212,7 +213,6 @@ class ApkPatcher(private val context: Context) {
                 dex = stubAsset,
                 seed = obfuscationSeed,
                 preferredFactory = outerLayout?.factoryDashed,
-                preferredProvider = outerLayout?.providerDashed,
             )
         } else {
             StubRewriter.skipped(stubAsset, null)
@@ -226,7 +226,6 @@ class ApkPatcher(private val context: Context) {
                     bootDex = bootDexName,
                     includeSource = options.embedSource,
                     factoryDashed = stub.factoryDashed,
-                    providerDashed = null,
                     seed = obfuscationSeed,
                 )
             }.mapCatching { generated ->
@@ -259,8 +258,6 @@ class ApkPatcher(private val context: Context) {
         val factoryName = layout?.factoryDashed ?: STUB_CLASS
         var patched = stripStaleManifestComponents(
             manifest = manifestBase,
-            manifestPackage = manifestPackage,
-            outerProvider = outerLayout?.providerDashed,
             keepFactory = factoryName,
             log = log,
         )
@@ -317,7 +314,7 @@ class ApkPatcher(private val context: Context) {
 
         val packageInfo = packageInfoOf(signedSource)
         val recorded = if (hadInjected || sourceApk != effectiveSource) {
-            readRecordedSigning(sourceApk, log)
+            readRecordedSigning(sourceApk, log, outerLayout?.configEntry)
         } else {
             null
         }
@@ -335,18 +332,22 @@ class ApkPatcher(private val context: Context) {
         val embeddedCrc = AtomicLong()
         val embeddedFailure = AtomicReference<Throwable?>()
         val embeddedReady = CountDownLatch(1)
-        val crcWorker = Thread {
-            try {
-                embeddedCrc.set(crcFile(effectiveSource))
-            } catch (error: Throwable) {
-                embeddedFailure.set(error)
-            } finally {
-                embeddedReady.countDown()
+        val crcWorker = if (options.embedSource) {
+            Thread {
+                try {
+                    embeddedCrc.set(crcFile(effectiveSource))
+                } catch (error: Throwable) {
+                    embeddedFailure.set(error)
+                } finally {
+                    embeddedReady.countDown()
+                }
+            }.apply {
+                isDaemon = true
+                name = "xpatch-crc"
+                start()
             }
-        }.apply {
-            isDaemon = true
-            name = "xpatch-crc"
-            start()
+        } else {
+            null
         }
 
         try {
@@ -371,7 +372,7 @@ class ApkPatcher(private val context: Context) {
             )
         } finally {
             embeddedReady.countDown()
-            runCatching { crcWorker.join(2000) }
+            crcWorker?.let { runCatching { it.join(2000) } }
             temps.forEach { temp -> runCatching { temp.delete() } }
         }
         if (options.embedSource) {
@@ -474,10 +475,7 @@ class ApkPatcher(private val context: Context) {
         options: Options,
         log: PatchLog,
     ) {
-        val editor = runCatching { AxmlEditor(manifest) }.getOrElse { error ->
-            log.debug("清单断言跳过（无法解析注入后的清单）：${error.message}")
-            return
-        }
+        val editor = AxmlEditor(manifest)
         val factory = runCatching { editor.readApplicationAttribute(ATTR_FACTORY_NAME) }.getOrNull()
         check(factory == factoryName) {
             "注入后的清单 appComponentFactory=$factory，与期望的 $factoryName 不一致"
@@ -485,14 +483,6 @@ class ApkPatcher(private val context: Context) {
         check(runCatching { editor.hasResolvedAttribute("application", ATTR_FACTORY_NAME) }.getOrDefault(false)) {
             "注入后的清单 appComponentFactory 没有资源 ID（resource map 缺项），平台会忽略该属性，" +
                 "工厂注入等于没写。宿主原本没有该属性时必须补 resource map。"
-        }
-        val staleProviderClasses = LEGACY_PROVIDER_CLASSES
-        val providerClasses = runCatching {
-            editor.childAttributeValues("application", "provider", ATTR_NAME)
-        }.getOrDefault(emptyList())
-        val leaked = providerClasses.filter { it in staleProviderClasses }
-        check(leaked.isEmpty()) {
-            "注入后的清单仍含指向已剥离类的 provider：$leaked（会导致启动 ClassNotFoundException）"
         }
         val activities = runCatching {
             editor.childAttributeValues("application", "activity", ATTR_NAME)
@@ -504,41 +494,10 @@ class ApkPatcher(private val context: Context) {
 
     private fun stripStaleManifestComponents(
         manifest: ByteArray,
-        manifestPackage: String,
-        outerProvider: String?,
         keepFactory: String,
         log: PatchLog,
     ): ByteArray {
         var result = manifest
-        val authorities = buildList {
-            if (manifestPackage.isNotBlank()) {
-                add("$manifestPackage.xpatch")
-                add("$manifestPackage.XpFilesProvider")
-            }
-        }
-        val providerCandidates = buildList {
-            addAll(LEGACY_PROVIDER_CLASSES)
-            outerProvider?.takeIf { it.isNotBlank() }?.let { add(it) }
-        }
-        for (authorityPrefix in authorities) {
-            for (candidate in blankClassPatterns(providerCandidates)) {
-                val tried = runCatching {
-                    AxmlEditor(result).removeChildElement(
-                        "application",
-                        "provider",
-                        ATTR_NAME,
-                        candidate,
-                    )
-                }.getOrElse { error ->
-                    log.step("清理旧 provider 失败（$authorityPrefix / $candidate）：${error.message}")
-                    result
-                }
-                if (!tried.contentEquals(result)) {
-                    log.step("已从清单移除残留 provider：$candidate（authority 前缀 $authorityPrefix）")
-                    result = tried
-                }
-            }
-        }
         val activityCandidates = buildList {
             add(MT_WAKEUP_CLASS)
             add(LEGACY_WAKEUP_CLASS)
@@ -579,9 +538,6 @@ class ApkPatcher(private val context: Context) {
         }
         return result
     }
-
-    private fun blankClassPatterns(candidates: Iterable<String>): List<String> =
-        candidates.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
 
     private fun recoverFactory(
         originalManifest: ByteArray,
@@ -653,9 +609,8 @@ class ApkPatcher(private val context: Context) {
             val body = runCatching { readRawEntry(source, entry) }.getOrNull() ?: return@filter false
             val verdict = classifyBootDex(body)
             if (verdict == BootDexVerdict.NOT_STALE) return@filter false
-            val reason = bootDexReason(body)
-            if (reason != null) log.debug("${entry.name} 判定为旧引导桩：$reason")
-            verdict == BootDexVerdict.STALE
+            log.debug("${entry.name} 判定为旧引导桩")
+            true
         }
         if (stale.isEmpty()) return entries
         stale.forEach { log.step("移除旧引导桩 ${it.name}") }
@@ -664,37 +619,13 @@ class ApkPatcher(private val context: Context) {
         return entries.filter { it.name !in names }
     }
 
-    private fun bootDexReason(body: ByteArray): String? {
-        val defined = runCatching { dexDefinedClassDescriptors(body) }.getOrNull()
-        if (defined.isNullOrEmpty()) return null
-        val ourStubs = defined.filter { it in STUB_CLASS_DESCRIPTORS }
-        if (ourStubs.isNotEmpty()) return "class_defs 含引导桩 ${ourStubs.take(2)}"
-        if (defined.size == 1 && isFactorySubclass(body, defined[0])) {
-            return "class_defs 只有 1 个类，且继承 AppComponentFactory（混淆桩）：${defined[0]}"
-        }
-        val markers = listOf("xp/core.dex", "xp/source.manifest", "xp/config.json", "res_boot_dex")
-        val text = String(body, Charsets.ISO_8859_1)
-        if (defined.size == 1 && markers.any { text.contains(it) }) {
-            return "class_defs 只有 1 个类，且引用框架注入条目（混淆桩）：${defined[0]}"
-        }
-        return null
-    }
-
     private fun classifyBootDex(body: ByteArray): BootDexVerdict {
-        val defined = runCatching { dexDefinedClassDescriptors(body) }.getOrNull() ?: return BootDexVerdict.NOT_STALE
-        if (defined.isEmpty()) return BootDexVerdict.NOT_STALE
-        if (defined.any { it in STUB_CLASS_DESCRIPTORS }) return BootDexVerdict.STALE
-        if (defined.size != 1) return BootDexVerdict.NOT_STALE
-        if (isFactorySubclass(body, defined[0])) return BootDexVerdict.STALE
-        val text = String(body, Charsets.ISO_8859_1)
-        val markers = listOf("xp/core.dex", "xp/source.manifest", "xp/config.json", "res_boot_dex")
-        return if (markers.any { text.contains(it) }) BootDexVerdict.STALE else BootDexVerdict.NOT_STALE
-    }
-
-    private fun isFactorySubclass(body: ByteArray, descriptor: String): Boolean {
-        val text = String(body, Charsets.ISO_8859_1)
-        if (!text.contains("Landroid/app/AppComponentFactory;")) return false
-        return text.contains(descriptor)
+        val defined = runCatching { dexDefinedClassDescriptors(body) }.getOrNull().orEmpty()
+        return if (defined.any { it in STUB_CLASS_DESCRIPTORS }) {
+            BootDexVerdict.STALE
+        } else {
+            BootDexVerdict.NOT_STALE
+        }
     }
 
     private fun dexDefinedClassDescriptors(dex: ByteArray): List<String> {
@@ -1499,11 +1430,12 @@ class ApkPatcher(private val context: Context) {
         return if (!found) 1 else max + 1
     }
 
-    private fun readRecordedSigning(apk: File, log: PatchLog): Pair<String, String>? {
-        val names = listOf(
-            CONFIG_ENTRY,
-            LEGACY_DIR + "config.json",
-        )
+    private fun readRecordedSigning(apk: File, log: PatchLog, preferred: String? = null): Pair<String, String>? {
+        val names = buildList {
+            preferred?.takeIf { it.isNotBlank() }?.let { add(it) }
+            add(CONFIG_ENTRY)
+            add(LEGACY_DIR + "config.json")
+        }.distinct()
         return runCatching {
             ZipFile(apk).use { zip ->
                 for (name in names) {
@@ -1557,12 +1489,11 @@ class ApkPatcher(private val context: Context) {
         json.put("hook_core", options.hookCore)
         json.put("app_component_name", originalFactory.orEmpty())
         json.put("sign", recordedSign ?: signaturesJson(info))
-        json.put("sig_mode", normalizeSigMode(options.sigMode))
+        json.put("sig_mode", SettingsStore.normalizedSigMode(options.sigMode))
         json.put("signing_details", signingDetailsPayload(recordedSigningDetails, apk))
         json.put("ver", RUNTIME_VERSION)
         json.put("build_nonce", nonce())
         json.put("bypass_sign_type", options.bypassLevel)
-        json.put("file_provider", false)
         json.put("manager_package", context.packageName)
         json.put("real_version_code", info?.longVersionCode ?: 0L)
         json.put("module_paths", JSONArray())
@@ -1627,11 +1558,6 @@ class ApkPatcher(private val context: Context) {
         val array = JSONArray()
         signatures?.forEach { array.put(it.toByteArray().toHex()) }
         return array.toString()
-    }
-
-    private fun normalizeSigMode(mode: String): String {
-        val value = mode.trim().lowercase()
-        return if (value in SIG_MODES) value else SIG_MODE_DEFAULT
     }
 
     private fun packageInfoOf(apk: File): PackageInfo? {
@@ -1736,8 +1662,6 @@ class ApkPatcher(private val context: Context) {
         const val ATTR_NAME = "name"
         const val RUNTIME_VERSION = 43
 
-        val SIG_MODES = setOf("off", "java", "java_file", "deep")
-        const val SIG_MODE_DEFAULT = "java"
 
         
         val LEGACY_STUB_CLASSES = setOf(
@@ -1748,11 +1672,6 @@ class ApkPatcher(private val context: Context) {
         val STUB_CLASS_DESCRIPTORS = setOf(
             "Lxpt/stub/AppEntry;",
             "Lio/xpatch/stub/AppEntry;",
-        )
-
-        val LEGACY_PROVIDER_CLASSES = setOf(
-            "xpt.stub.XpProvider",
-            "io.xpatch.stub.XpProvider",
         )
 
         const val LEGACY_WAKEUP_CLASS = "bin.mt.file.content.MTDataFilesWakeUpActivity"

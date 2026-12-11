@@ -45,7 +45,6 @@ public final class XpLayout {
             {"source", "xp/source.apk", "res_source"},
             {"source_manifest", "xp/source.manifest", "res_source_manifest"},
             {"pkg", "xp/pkg", "res_pkg"},
-            {"file_provider", "xp/file_provider", "res_file_provider"},
             {"dex89", "xp/xp89.dex", "res_dex89"},
             {"dex100", "xp/xp100.dex", "res_dex100"},
             {"dex101", "xp/xp101.dex", "res_dex101"},

@@ -19,13 +19,8 @@ enum class BypassTier(
     ;
 
     companion object {
-        fun normalizedMode(sigMode: String): String {
-            val value = sigMode.trim().lowercase()
-            return if (value in SettingsStore.SIG_MODES) value else SettingsStore.SIG_MODE_DEFAULT
-        }
-
         fun of(sigMode: String, bypassLevel: Int): BypassTier {
-            val mode = normalizedMode(sigMode)
+            val mode = SettingsStore.normalizedSigMode(sigMode)
             if (mode == SettingsStore.SIG_MODE_OFF) return NONE
             if (bypassLevel == NO_SOURCE.level) return NO_SOURCE
             if (bypassLevel == PLT.level) return PLT

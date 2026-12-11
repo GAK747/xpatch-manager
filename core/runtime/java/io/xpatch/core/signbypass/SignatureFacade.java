@@ -5,7 +5,6 @@ import android.os.Parcel;
 import android.util.Log;
 import io.xpatch.hook.AppEnv;
 import io.xpatch.hook.XpHook;
-import io.xpatch.utils.DataUtils;
 import java.io.File;
 import java.lang.reflect.Field;
 import java.lang.reflect.Member;
@@ -148,13 +147,6 @@ public final class SignatureFacade {
                 }
             } catch (Throwable ignored) {
             }
-        }
-        try {
-            String hex = signature.toCharsString();
-            if (hex != null && hex.length() > 0) {
-                return DataUtils.hexToByteArray(hex);
-            }
-        } catch (Throwable ignored) {
         }
         Member member = toByteArrayMember;
         if (member != null) {
@@ -301,7 +293,7 @@ public final class SignatureFacade {
                     }
                 }
             } catch (Throwable th) {
-                log("读取 Signature.mSignature 字段失败，改用 toCharsString 兜底：" + th);
+                log("读取 Signature.mSignature 字段失败，改用 toByteArray 兜底：" + th);
             }
             fieldResolved = true;
             return signatureField;

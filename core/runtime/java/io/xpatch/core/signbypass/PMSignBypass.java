@@ -185,13 +185,6 @@ public class PMSignBypass {
         hookHasSigningCertificateEnabled = enabled;
     }
 
-    public static void installHasSigningCertificateLater() {
-        if (!earlyInstalled) {
-            XpHook.log0(TAG, "installHasSigningCertificateLater 已废弃：改为同步立即安装");
-        }
-        installEarly();
-    }
-
     public static synchronized boolean installEarly() {
         if (earlyInstalled) {
             return true;
@@ -360,40 +353,6 @@ public class PMSignBypass {
         } catch (Exception ignored) {
             return null;
         }
-    }
-
-    public static byte[] patchPackageInfoReply(byte[] bArr) {
-        PackageInfo packageInfo;
-        if (bArr == null || bArr.length < 8) {
-            return null;
-        }
-        Parcel parcelObtain = Parcel.obtain();
-        Parcel parcelObtain2 = Parcel.obtain();
-        try {
-            parcelObtain.unmarshall(bArr, 0, bArr.length);
-            parcelObtain.setDataPosition(0);
-            if (parcelObtain.readInt() == 0 && parcelObtain.readInt() != 0 && (packageInfo = (PackageInfo) PackageInfo.CREATOR.createFromParcel(parcelObtain)) != null && AppEnv.packageName.equals(packageInfo.packageName)) {
-                replaceSignature(packageInfo);
-                if (AppEnv.read_version_code > 0) {
-                    packageInfo.setLongVersionCode(AppEnv.read_version_code);
-                }
-                parcelObtain2.writeInt(0);
-                parcelObtain2.writeInt(1);
-                packageInfo.writeToParcel(parcelObtain2, 1);
-                byte[] bArrMarshall = parcelObtain2.marshall();
-                parcelObtain.recycle();
-                parcelObtain2.recycle();
-                return bArrMarshall;
-            }
-        } catch (Throwable th) {
-            try {
-                XpHook.log0(TAG, "patchPackageInfoReply 失败：" + Log.getStackTraceString(th));
-            } finally {
-                parcelObtain.recycle();
-                parcelObtain2.recycle();
-            }
-        }
-        return null;
     }
 
     public static void replaceSignature(PackageInfo packageInfo) {

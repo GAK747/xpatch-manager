@@ -229,7 +229,12 @@ class HostCrashImporter(
         return try {
             FileInputStream(descriptor.fileDescriptor).use { stream ->
                 val buffer = ByteArray(XpcrParser.MAX_RECORD)
-                val total = stream.read(buffer)
+                var total = 0
+                while (total < buffer.size) {
+                    val read = stream.read(buffer, total, buffer.size - total)
+                    if (read <= 0) break
+                    total += read
+                }
                 if (total <= 0) null else buffer.copyOf(total)
             }
         } catch (_: Exception) {

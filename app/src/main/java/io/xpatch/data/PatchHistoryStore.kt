@@ -70,7 +70,12 @@ class PatchHistoryStore(private val context: Context) {
         val current = loadLocked().toMutableList()
         current.removeAll { it.packageName == record.packageName && it.fingerprint == record.fingerprint }
         current.add(record)
-        val trimmed = current.sortedByDescending { it.time }.take(limit()).toMutableList()
+        val sorted = current.sortedByDescending { it.time }
+        val trimmed = sorted.take(limit()).toMutableList()
+        sorted.drop(trimmed.size).forEach { dropped ->
+            if (trimmed.any { it.apkPath == dropped.apkPath }) return@forEach
+            runCatching { dropped.artifactFile().delete() }
+        }
         saveLocked(trimmed)
         record
     }
@@ -112,9 +117,17 @@ class PatchHistoryStore(private val context: Context) {
     fun remove(id: String, deleteArtifact: Boolean): Boolean = synchronized(lock) {
         val current = loadLocked().toMutableList()
         val record = current.firstOrNull { it.id == id } ?: return@synchronized false
+        val remaining = current.filterNot { it.id == id }
         if (deleteArtifact) {
-            runCatching { record.artifactFile().delete() }
+            if (remaining.none { it.apkPath == record.apkPath }) {
+                runCatching { record.artifactFile().delete() }
+            }
             record.exports.forEach { ref ->
+                val key = ref.uri.ifBlank { ref.path }
+                val shared = remaining.any { other ->
+                    other.exports.any { it.uri.ifBlank { it.path } == key }
+                }
+                if (shared) return@forEach
                 if (ref.uri.isNotBlank()) {
                     ExportStore(context).delete(ref.uri)
                 } else {
@@ -122,8 +135,7 @@ class PatchHistoryStore(private val context: Context) {
                 }
             }
         }
-        current.removeAll { it.id == id }
-        saveLocked(current)
+        saveLocked(remaining)
         true
     }
 

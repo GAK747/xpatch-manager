@@ -37,7 +37,7 @@ object PatchFingerprint {
         val parts = mutableListOf(
             core,
             "$tier（${BypassTier.labelOf(tier)}）",
-            "sigMode=" + sigModeOf(options),
+            "sigMode=" + SettingsStore.normalizedSigMode(options.sigMode),
             sign,
             provider,
         )
@@ -52,11 +52,6 @@ object PatchFingerprint {
             parts.add("版本 " + (if (name.isNotBlank()) name else "-") + "(" + (code ?: "-") + ")")
         }
         return parts.joinToString(" · ")
-    }
-
-    private fun sigModeOf(options: PatchOptions): String {
-        val value = options.sigMode.trim().lowercase()
-        return if (value in SettingsStore.SIG_MODES) value else SettingsStore.SIG_MODE_DEFAULT
     }
 
     private fun tierOf(options: PatchOptions): String =

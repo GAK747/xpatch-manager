@@ -168,7 +168,7 @@ class SignatureStore(private val context: Context) {
             val algorithm: String
             if (singleFile != null) {
                 onStep(10, "读取密钥库文件")
-                val loaded = loadAnyStore(singleFile, password)
+                val loaded = loadKeyStore(singleFile, password)
                     ?: throw IllegalArgumentException("密码不正确，或文件不是 PKCS12 / BKS / JKS 密钥库")
                 onStep(35, "已打开 " + loaded.type + " 密钥库")
                 val (key, cert) = loaded.aliases().toList().firstNotNullOfOrNull { candidate ->
@@ -285,26 +285,6 @@ class SignatureStore(private val context: Context) {
         return android.util.Base64.decode(body, android.util.Base64.DEFAULT)
     }
 
-    private fun loadAnyStore(file: File, password: String): java.security.KeyStore? {
-        val types = listOf("PKCS12", "BKS", "JKS")
-        val providers = listOf("BC", "BC", null)
-        for (i in types.indices) {
-            val result = runCatching {
-                val store = if (providers[i] != null) {
-                    java.security.KeyStore.getInstance(types[i], providers[i])
-                } else {
-                    java.security.KeyStore.getInstance(types[i])
-                }
-                file.inputStream().use { store.load(it, password.toCharArray()) }
-                store
-            }
-            if (result.isSuccess && result.getOrNull() != null) {
-                return result.getOrNull()
-            }
-        }
-        return null
-    }
-
     fun deleteCustom(id: String) {
         val list = customProfiles().filterNot { it.id == id }
         persist(list)
@@ -334,6 +314,27 @@ class SignatureStore(private val context: Context) {
     }
 
     companion object {
+        fun loadKeyStore(file: File, password: String): java.security.KeyStore? {
+            val types = listOf("PKCS12", "BKS", "JKS")
+            for (type in types) {
+                val loaded = runCatching {
+                    val store = java.security.KeyStore.getInstance(type)
+                    file.inputStream().use { store.load(it, password.toCharArray()) }
+                    store
+                }.getOrNull()
+                if (loaded != null) return loaded
+            }
+            for (type in types) {
+                val loaded = runCatching {
+                    val store = java.security.KeyStore.getInstance(type, "BC")
+                    file.inputStream().use { store.load(it, password.toCharArray()) }
+                    store
+                }.getOrNull()
+                if (loaded != null) return loaded
+            }
+            return null
+        }
+
         private const val KEY_PROFILES = "profiles"
         private const val KEY_DEFAULT = "default"
         private const val BIN_SUFFIX = ".bin"

@@ -43,9 +43,7 @@ object IoPool {
             if (attempt.isSuccess) {
                 IoResult(list[index], attempt.getOrThrow())
             } else {
-                runCatching {
-                    futures.drop(index).forEach { it.cancel(true) }
-                }
+                runCatching { future.cancel(true) }
                 IoResult(list[index], error = attempt.exceptionOrNull())
             }
         }

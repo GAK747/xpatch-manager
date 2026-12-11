@@ -42,6 +42,14 @@ object InstallHelper {
         }
     }
 
+    fun apkCertificate(context: Context, apk: File): ByteArray? = runCatching {
+        @Suppress("DEPRECATION")
+        context.packageManager.getPackageArchiveInfo(apk.absolutePath, PackageManager.GET_SIGNATURES)
+            ?.signatures
+            ?.firstOrNull()
+            ?.toByteArray()
+    }.getOrNull()
+
     fun installWithPreferred(
         context: Context,
         apk: File,
