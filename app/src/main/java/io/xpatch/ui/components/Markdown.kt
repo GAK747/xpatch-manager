@@ -1,11 +1,14 @@
 package io.xpatch.ui.components
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
@@ -17,9 +20,6 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
@@ -38,12 +38,20 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.xpatch.ui.theme.Alpha
+import io.xpatch.ui.theme.ControlHeight
+import io.xpatch.ui.theme.IconSize
+import io.xpatch.ui.theme.PagePad
+import io.xpatch.ui.theme.Radius
+import io.xpatch.ui.theme.RowMetrics
+import io.xpatch.ui.theme.ShapeTokens
+import io.xpatch.ui.theme.Space
 import io.xpatch.ui.theme.xpShape
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
-import top.yukonga.miuix.kmp.basic.Text
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+
 internal sealed interface MdBlock {
     data class Heading(val level: Int, val text: String) : MdBlock
     data class Paragraph(val text: String) : MdBlock
@@ -73,14 +81,11 @@ internal data class MdSpan(
 private const val MD_ASYNC_THRESHOLD = 32 * 1024
 
 private val HtmlComment = Regex("<!--[\\s\\S]*?-->")
-
 private val HtmlBreak = Regex("<br\\s*/?>", RegexOption.IGNORE_CASE)
-
 private val HtmlBlock = Regex(
     "</?(?:p|div|li|tr|td|th|h[1-6]|blockquote|pre|ul|ol|table|section|article|header|footer|hr)\\b[^>]*>",
     RegexOption.IGNORE_CASE,
 )
-
 private val HtmlTag = Regex(
     "</?(?:" +
         "blockquote|figcaption|noscript|textarea|colgroup|datalist|optgroup|fieldset|details|summary|picture|iframe|section|article|address|header|footer|legend|button|select|option|canvas|center|strike|source|dialog|figure|object|param|video|audio|track|title|style|script|meta|link|base|html|head|body|template|slot|nav|aside|main|menu|pre|ul|ol|li|dl|dt|dd|div|table|caption|tbody|thead|tfoot|tr|td|th|form|label|input|output|progress|meter|map|area|ruby|abbr|span|strong|small|code|samp|kbd|sub|sup|mark|bdi|bdo|ins|del|h[1-6]|s|q|dfn|rt|rp|data|time|var|i|b|u|a|em|p|br|wbr|hr|img|embed|math|svg|font|big|tt|nobr|marquee" +
@@ -109,14 +114,14 @@ internal fun MarkdownView(blocks: List<MdBlock>, modifier: Modifier = Modifier) 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .clip(xpShape(16.dp))
+            .clip(ShapeTokens.card)
             .background(MiuixTheme.colorScheme.surfaceContainer),
     ) {
         SelectionContainer {
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .padding(horizontal = PagePad.content, vertical = Space.s),
             ) {
                 blocks.forEach { block -> MarkdownBlock(block) }
             }
@@ -124,29 +129,32 @@ internal fun MarkdownView(blocks: List<MdBlock>, modifier: Modifier = Modifier) 
     }
 }
 
-internal fun LazyListScope.markdownItems(blocks: List<MdBlock>, horizontalPadding: Dp = 20.dp) {
+internal fun LazyListScope.markdownItems(
+    blocks: List<MdBlock>,
+    horizontalPadding: Dp = PagePad.gutter,
+) {
     blocks.forEachIndexed { index, block ->
         item(key = "md:" + index) {
             val shape = when {
-                blocks.size == 1 -> xpShape(16.dp)
-                index == 0 -> xpShape(topStart = 16.dp, topEnd = 16.dp)
-                index == blocks.lastIndex -> xpShape(bottomStart = 16.dp, bottomEnd = 16.dp)
+                blocks.size == 1 -> ShapeTokens.card
+                index == 0 -> xpShape(topStart = Radius.card, topEnd = Radius.card)
+                index == blocks.lastIndex -> xpShape(bottomStart = Radius.card, bottomEnd = Radius.card)
                 else -> xpShape(0.dp)
             }
             Box(
                 Modifier
                     .fillMaxWidth()
                     .padding(horizontal = horizontalPadding)
-                    .background(MiuixTheme.colorScheme.surfaceContainer, shape),
+                    .background(MiuixTheme.colorScheme.surface, shape),
             ) {
                 SelectionContainer {
                     MarkdownBlock(
                         block = block,
                         modifier = Modifier.padding(
-                            start = 16.dp,
-                            end = 16.dp,
-                            top = if (index == 0) 4.dp else 0.dp,
-                            bottom = if (index == blocks.lastIndex) 12.dp else 0.dp,
+                            start = PagePad.content,
+                            end = PagePad.content,
+                            top = if (index == 0) Space.xs else 0.dp,
+                            bottom = if (index == blocks.lastIndex) Space.m else 0.dp,
                         ),
                     )
                 }
@@ -176,26 +184,17 @@ internal fun MarkdownBlock(block: MdBlock, modifier: Modifier = Modifier) {
             )
 
             is MdBlock.BulletList -> Column(Modifier.fillMaxWidth()) {
-                block.items.forEach { item ->
-                    MdListRow(item, MiuixTheme.textStyles.body2)
-                }
+                block.items.forEach { item -> MdListRow(item, MiuixTheme.textStyles.body2) }
             }
 
             is MdBlock.OrderedList -> Column(Modifier.fillMaxWidth()) {
-                block.items.forEach { item ->
-                    MdListRow(item, MiuixTheme.textStyles.body2)
-                }
+                block.items.forEach { item -> MdListRow(item, MiuixTheme.textStyles.body2) }
             }
 
             is MdBlock.Code -> MdCodeBlock(block.code)
-
             is MdBlock.Quote -> MdQuote(block.blocks)
-
             is MdBlock.Table -> MdTable(block)
-
-            MdBlock.Divider -> HorizontalDivider(
-                color = MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.5f),
-            )
+            MdBlock.Divider -> Spacer(Modifier.height(Space.s))
         }
     }
 }
@@ -206,16 +205,18 @@ private fun MdListRow(item: MdListItem, style: TextStyle) {
         Modifier
             .fillMaxWidth()
             .padding(
-                start = (item.depth.coerceIn(0, 4) * 14).dp,
-                top = 2.dp,
-                bottom = 2.dp,
+                start = Space.l * item.depth.coerceIn(0, 4),
+                top = Space.xxs,
+                bottom = Space.xxs,
             ),
     ) {
         Text(
             text = item.marker,
             style = style,
             color = MiuixTheme.colorScheme.primary,
-            modifier = Modifier.width(if (item.marker.length > 2) 28.dp else 20.dp),
+            modifier = Modifier.width(
+                if (item.marker.length > 2) ControlHeight.compact else IconSize.medium,
+            ),
         )
         Text(
             text = mdInline(item.text),
@@ -232,10 +233,10 @@ private fun MdCodeBlock(code: String) {
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(xpShape(10.dp))
+            .clip(xpShape(Radius.control))
             .background(MiuixTheme.colorScheme.surfaceContainerHighest)
             .horizontalScroll(scroll)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = Space.m, vertical = Space.s),
     ) {
         Text(
             text = code,
@@ -248,19 +249,11 @@ private fun MdCodeBlock(code: String) {
 
 @Composable
 private fun MdQuote(blocks: List<MdBlock>) {
-    val bar = MiuixTheme.colorScheme.primary.copy(alpha = 0.45f)
     Column(
         Modifier
             .fillMaxWidth()
-            .drawBehind {
-                val barWidth = 3.dp.toPx()
-                drawRect(
-                    color = bar,
-                    topLeft = Offset.Zero,
-                    size = Size(barWidth, this.size.height),
-                )
-            }
-            .padding(start = 14.dp),
+            .background(MiuixTheme.colorScheme.primary.copy(alpha = Alpha.subtleSurface), ShapeTokens.control)
+            .padding(start = Space.l, end = Space.m, top = Space.s),
     ) {
         blocks.forEach { child -> MarkdownBlock(child) }
     }
@@ -271,19 +264,16 @@ private fun MdTable(block: MdBlock.Table) {
     val scroll = rememberScrollState()
     val columns = block.header.size.coerceAtLeast(1)
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val cellWidth = (maxWidth / columns).coerceAtLeast(94.dp)
+        val cellWidth = (maxWidth / columns).coerceAtLeast(RowMetrics.iconHero)
         Column(
             Modifier
                 .fillMaxWidth()
-                .clip(xpShape(10.dp))
-                .background(MiuixTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.7f))
+                .clip(xpShape(Radius.control))
+                .background(MiuixTheme.colorScheme.surfaceContainerHighest.copy(alpha = Alpha.containerSoft))
                 .horizontalScroll(scroll),
         ) {
             MdTableRow(block.header, cellWidth, true)
             block.rows.forEach { row ->
-                HorizontalDivider(
-                    color = MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.5f),
-                )
                 MdTableRow(row, cellWidth, false)
             }
         }
@@ -292,13 +282,17 @@ private fun MdTable(block: MdBlock.Table) {
 
 @Composable
 private fun MdTableRow(cells: List<String>, cellWidth: Dp, header: Boolean) {
-    val background = if (header) MiuixTheme.colorScheme.primary.copy(alpha = 0.08f) else Color.Transparent
+    val background = if (header) {
+        MiuixTheme.colorScheme.primary.copy(alpha = Alpha.subtleSurface)
+    } else {
+        Color.Transparent
+    }
     Row(Modifier.background(background)) {
         cells.forEach { cell ->
             Box(
                 Modifier
                     .width(cellWidth)
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                    .padding(horizontal = Space.m, vertical = Space.s),
             ) {
                 Text(
                     text = mdInline(cell),
@@ -325,18 +319,18 @@ private fun headingStyle(level: Int): TextStyle = when (level) {
 }
 
 private fun blockTopPadding(block: MdBlock): Dp = when (block) {
-    is MdBlock.Heading -> 14.dp
+    is MdBlock.Heading -> Space.m
     else -> 0.dp
 }
 
 private fun blockBottomPadding(block: MdBlock): Dp = when (block) {
-    is MdBlock.Heading -> 6.dp
-    is MdBlock.Paragraph -> 10.dp
-    is MdBlock.BulletList, is MdBlock.OrderedList -> 10.dp
-    is MdBlock.Code -> 12.dp
-    is MdBlock.Quote -> 12.dp
-    is MdBlock.Table -> 12.dp
-    MdBlock.Divider -> 10.dp
+    is MdBlock.Heading -> Space.s
+    is MdBlock.Paragraph -> Space.s
+    is MdBlock.BulletList, is MdBlock.OrderedList -> Space.s
+    is MdBlock.Code -> Space.m
+    is MdBlock.Quote -> Space.m
+    is MdBlock.Table -> Space.m
+    MdBlock.Divider -> 0.dp
 }
 
 @Composable

@@ -1,4 +1,5 @@
 package io.xpatch.ui.screens
+
 import android.Manifest
 import android.content.Context
 import android.os.Build
@@ -18,13 +19,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Android
 import androidx.compose.material.icons.rounded.ArrowUpward
@@ -46,26 +46,37 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.xpatch.data.ApkFileCatalog
 import io.xpatch.data.PermissionCenter
 import io.xpatch.ui.components.BusyRow
-import io.xpatch.ui.components.Chip
 import io.xpatch.ui.components.EmptyState
 import io.xpatch.ui.components.GroupHeader
-import io.xpatch.ui.components.RowDivider
 import io.xpatch.ui.components.SearchField
+import io.xpatch.ui.components.XpBanner
+import io.xpatch.ui.components.XpChip
+import io.xpatch.ui.components.XpCompactButton
 import io.xpatch.ui.format.formatDateTime
 import io.xpatch.ui.format.readableSize
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
+import io.xpatch.ui.theme.IconSize
+import io.xpatch.ui.theme.PagePad
+import io.xpatch.ui.theme.Radius
+import io.xpatch.ui.theme.RowMetrics
+import io.xpatch.ui.theme.Space
+import io.xpatch.ui.theme.xpShape
+import io.xpatch.ui.util.rememberListBottomPadding
 import java.io.File
+import top.yukonga.miuix.kmp.basic.Card as MiuixCard
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.IconButton
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+
 @Composable
 internal fun ApkFileBrowserScreen(
     onPick: (File) -> Unit,
@@ -143,14 +154,16 @@ internal fun ApkFileBrowserScreen(
                 Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .padding(horizontal = PagePad.gutter, vertical = Space.xs),
+                horizontalArrangement = Arrangement.spacedBy(Space.s),
             ) {
                 bookmarks.forEach { dir ->
-                    Chip(
+                    XpChip(
                         text = bookmarkLabel(dir),
                         selected = current.absolutePath == dir.absolutePath,
                         onClick = { current = dir },
+                        selectedContainer = MiuixTheme.colorScheme.tertiaryContainer,
+                        selectedContent = MiuixTheme.colorScheme.onTertiaryContainer,
                     )
                 }
             }
@@ -159,18 +172,32 @@ internal fun ApkFileBrowserScreen(
         SearchField(
             value = query,
             onValueChange = { query = it },
-            placeholder = "在当前目录里搜索 APK",
+            placeholder = "搜索目录中的 APK",
         )
 
         if (!granted) {
-            PermissionHint(
-                onRequest = { requestStorageAccess() },
+            XpBanner(
+                icon = Icons.Rounded.Key,
+                title = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    "缺少「所有文件访问」"
+                } else {
+                    "缺少存储权限"
+                },
+                subtitle = "授权后可浏览内部存储目录",
+                onClick = requestStorageAccess,
+                modifier = Modifier
+                    .padding(horizontal = PagePad.gutter)
+                    .padding(top = Space.xs, bottom = Space.s),
+                accent = MiuixTheme.colorScheme.onSecondaryContainer,
+                accentContainer = MiuixTheme.colorScheme.secondaryContainer,
+                primaryActionLabel = "去授权",
+                onPrimaryAction = requestStorageAccess,
             )
         }
 
         LazyColumn(
             modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(bottom = 24.dp),
+            contentPadding = PaddingValues(bottom = rememberListBottomPadding(false)),
         ) {
             val data = snapshot
             if (data == null) {
@@ -180,25 +207,16 @@ internal fun ApkFileBrowserScreen(
 
             if (!data.readable) {
                 item {
-                    EmptyState("无法读取这个目录")
-                }
-                item {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Chip(
-                            text = "去授权",
-                            selected = true,
-                            onClick = { requestStorageAccess() },
-                        )
-                        Chip(
-                            text = "回到默认目录",
-                            selected = false,
-                            onClick = { current = defaultDir },
-                        )
+                    EmptyState("无法读取该目录", icon = Icons.Rounded.Folder) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                            XpCompactButton(text = "去授权", onClick = requestStorageAccess)
+                            XpCompactButton(
+                                text = "默认目录",
+                                onClick = { current = defaultDir },
+                                container = MiuixTheme.colorScheme.surfaceContainerHigh,
+                                contentColor = MiuixTheme.colorScheme.onSurface,
+                            )
+                        }
                     }
                 }
                 return@LazyColumn
@@ -213,39 +231,50 @@ internal fun ApkFileBrowserScreen(
 
             if (dirs.isNotEmpty()) {
                 item { GroupHeader("文件夹") }
-                items(dirs, key = { "d:" + it.file.absolutePath }) { entry ->
-                    BrowserRow(
-                        title = entry.file.name,
-                        subtitle = "文件夹",
-                        isDir = true,
-                        onClick = { current = entry.file },
-                    )
-                    RowDivider()
+                item {
+                    MiuixCard(
+                        modifier = Modifier
+                            .padding(horizontal = PagePad.gutter)
+                            .padding(bottom = Space.m),
+                    ) {
+                        dirs.forEach { entry ->
+                            BrowserRow(
+                                title = entry.file.name,
+                                subtitle = "文件夹",
+                                isDir = true,
+                                onClick = { current = entry.file },
+                            )
+                        }
+                    }
                 }
             }
 
             if (apks.isNotEmpty()) {
                 item { GroupHeader("APK 文件") }
-                items(apks, key = { "f:" + it.file.absolutePath }) { entry ->
-                    BrowserRow(
-                        title = entry.file.name,
-                        subtitle = readableSize(entry.size),
-                        caption = if (entry.modified > 0L) formatDateTime(entry.modified) else null,
-                        isDir = false,
-                        onClick = { onPick(entry.file) },
-                    )
-                    RowDivider()
+                item {
+                    MiuixCard(
+                        modifier = Modifier
+                            .padding(horizontal = PagePad.gutter)
+                            .padding(bottom = Space.m),
+                    ) {
+                        apks.forEach { entry ->
+                            BrowserRow(
+                                title = entry.file.name,
+                                subtitle = readableSize(entry.size),
+                                caption = if (entry.modified > 0L) formatDateTime(entry.modified) else null,
+                                isDir = false,
+                                onClick = { onPick(entry.file) },
+                            )
+                        }
+                    }
                 }
             }
 
             if (dirs.isEmpty() && apks.isEmpty()) {
                 item {
                     EmptyState(
-                        if (keyword.isEmpty()) {
-                            "这里没有子目录或 APK 文件，可返回上级目录再找找"
-                        } else {
-                            "没有匹配「$keyword」的目录或 APK"
-                        },
+                        text = if (keyword.isEmpty()) "无子文件夹或 APK 文件" else "无匹配「$keyword」的文件",
+                        icon = Icons.Rounded.Folder,
                     )
                 }
             }
@@ -262,119 +291,59 @@ private fun PathCard(
     onUp: () -> Unit,
     onRefresh: () -> Unit,
 ) {
-    Row(
-        Modifier
+    MiuixCard(
+        modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(MiuixTheme.colorScheme.surfaceContainerHigh)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = PagePad.gutter)
+            .padding(top = Space.s, bottom = Space.xs),
     ) {
-        Column(Modifier.weight(1f)) {
-            Text(
-                "当前目录",
-                style = MiuixTheme.textStyles.footnote2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                path,
-                style = MiuixTheme.textStyles.body2,
-                fontWeight = FontWeight.Medium,
-                color = MiuixTheme.colorScheme.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Spacer(Modifier.width(8.dp))
-        Box(
-            Modifier
-                .clip(RoundedCornerShape(10.dp))
-                .clickable { onToggleBookmark() }
-                .padding(8.dp),
+        Row(
+            Modifier.padding(start = PagePad.content, end = Space.xs, top = Space.s, bottom = Space.s),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
-                if (bookmarked) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-                contentDescription = if (bookmarked) "取消书签" else "添加书签",
-                tint = if (bookmarked) MiuixTheme.colorScheme.primary
-                else MiuixTheme.colorScheme.onSurface,
-                modifier = Modifier.size(20.dp),
-            )
-        }
-        if (canGoUp) {
-            Box(
-                Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable { onUp() }
-                    .padding(8.dp),
-            ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "当前目录",
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+                Spacer(Modifier.height(Space.xxs))
+                Text(
+                    path,
+                    style = MiuixTheme.textStyles.footnote1.copy(fontFamily = FontFamily.Monospace),
+                    fontWeight = FontWeight.Medium,
+                    color = MiuixTheme.colorScheme.onSurface,
+                )
+            }
+            Spacer(Modifier.width(Space.s))
+            IconButton(onClick = onToggleBookmark) {
                 Icon(
-                    Icons.Rounded.ArrowUpward,
-                    contentDescription = "上级目录",
+                    if (bookmarked) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                    contentDescription = if (bookmarked) "取消书签" else "添加书签",
+                    tint = if (bookmarked) MiuixTheme.colorScheme.primary
+                    else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    modifier = Modifier.size(IconSize.medium),
+                )
+            }
+            if (canGoUp) {
+                IconButton(onClick = onUp) {
+                    Icon(
+                        Icons.Rounded.ArrowUpward,
+                        contentDescription = "上级目录",
+                        tint = MiuixTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(IconSize.medium),
+                    )
+                }
+            }
+            IconButton(onClick = onRefresh) {
+                Icon(
+                    Icons.Rounded.Refresh,
+                    contentDescription = "刷新",
                     tint = MiuixTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(IconSize.medium),
                 )
             }
         }
-        Box(
-            Modifier
-                .clip(RoundedCornerShape(10.dp))
-                .clickable { onRefresh() }
-                .padding(8.dp),
-        ) {
-            Icon(
-                Icons.Rounded.Refresh,
-                contentDescription = "刷新",
-                tint = MiuixTheme.colorScheme.onSurface,
-                modifier = Modifier.size(20.dp),
-            )
-        }
-    }
-}
-
-@Composable
-private fun PermissionHint(onRequest: () -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(MiuixTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f))
-            .clickable { onRequest() }
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            Icons.Rounded.Key,
-            contentDescription = null,
-            tint = MiuixTheme.colorScheme.onSurface,
-            modifier = Modifier.size(20.dp),
-        )
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    "未授予「所有文件访问」"
-                } else {
-                    "未授予存储权限"
-                },
-                style = MiuixTheme.textStyles.body2,
-                fontWeight = FontWeight.Medium,
-                color = MiuixTheme.colorScheme.onSurface,
-            )
-            Text(
-                "授权后才能浏览内部存储",
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
-        }
-        Icon(
-            Icons.Rounded.ChevronRight,
-            contentDescription = null,
-            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            modifier = Modifier.size(20.dp),
-        )
     }
 }
 
@@ -386,24 +355,22 @@ private fun BrowserRow(
     caption: String? = null,
     onClick: () -> Unit,
 ) {
-    val badgeSize = 42
     Row(
         Modifier
             .fillMaxWidth()
+            .heightIn(min = RowMetrics.singleLine)
             .clickable { onClick() }
-            .padding(
-                start = 16.dp,
-                end = 16.dp,
-                top = 10.dp,
-                bottom = 10.dp,
-            ),
+            .padding(horizontal = PagePad.content, vertical = Space.m),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             Modifier
-                .size(badgeSize.dp)
-                .clip(RoundedCornerShape(badgeSize.dp * 0.3f))
-                .background(MiuixTheme.colorScheme.surfaceVariant),
+                .size(RowMetrics.icon)
+                .clip(xpShape(Radius.control))
+                .background(
+                    if (isDir) MiuixTheme.colorScheme.surfaceContainerHigh
+                    else MiuixTheme.colorScheme.primaryContainer,
+                ),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -412,12 +379,12 @@ private fun BrowserRow(
                 tint = if (isDir) {
                     MiuixTheme.colorScheme.onSurfaceVariantSummary
                 } else {
-                    MiuixTheme.colorScheme.primary
+                    MiuixTheme.colorScheme.onPrimaryContainer
                 },
-                modifier = Modifier.size((badgeSize * 0.52f).dp),
+                modifier = Modifier.size(IconSize.medium),
             )
         }
-        Spacer(Modifier.width(14.dp))
+        Spacer(Modifier.width(Space.l))
         Column(Modifier.weight(1f)) {
             Text(
                 title,
@@ -427,7 +394,7 @@ private fun BrowserRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Spacer(Modifier.height(2.dp))
+            Spacer(Modifier.height(Space.xxs))
             Text(
                 if (caption.isNullOrBlank()) subtitle else subtitle + " · " + caption,
                 style = MiuixTheme.textStyles.footnote1,
@@ -437,11 +404,12 @@ private fun BrowserRow(
             )
         }
         if (isDir) {
+            Spacer(Modifier.width(Space.s))
             Icon(
                 Icons.Rounded.ChevronRight,
                 contentDescription = null,
                 tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(IconSize.medium),
             )
         }
     }

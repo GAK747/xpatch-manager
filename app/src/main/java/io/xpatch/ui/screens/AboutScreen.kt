@@ -1,12 +1,9 @@
 package io.xpatch.ui.screens
+
 import android.graphics.drawable.Drawable
 import android.widget.Toast
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,15 +12,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Language
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -33,15 +24,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import io.xpatch.BuildConfig
 import io.xpatch.data.DownloadCenter
 import io.xpatch.data.SettingsStore
@@ -50,22 +36,23 @@ import io.xpatch.patch.InstallHelper
 import io.xpatch.ui.components.AppIcon
 import io.xpatch.ui.components.DialogAction
 import io.xpatch.ui.components.MarkdownView
-import io.xpatch.ui.components.RowDivider
 import io.xpatch.ui.components.SettingGroup
 import io.xpatch.ui.components.SettingItem
 import io.xpatch.ui.components.SettingSwitchItem
 import io.xpatch.ui.components.XPatchDialog
+import io.xpatch.ui.components.XpTag
 import io.xpatch.ui.components.rememberMarkdownBlocks
 import io.xpatch.ui.format.readableSize
-import top.yukonga.miuix.kmp.basic.Switch
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import io.xpatch.ui.theme.ShapeTokens
-import io.xpatch.ui.theme.xpShape
+import io.xpatch.ui.theme.Alpha
+import io.xpatch.ui.theme.RowMetrics
+import io.xpatch.ui.theme.Space
+import io.xpatch.ui.theme.adaptiveDialogListHeight
 import io.xpatch.ui.util.rememberListBottomPadding
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+
 @Composable
 internal fun AboutScreen(
     onOpenDisclaimer: () -> Unit,
@@ -108,7 +95,7 @@ internal fun AboutScreen(
                 withTimeoutOrNull(25_000) { UpdateChecker.check(context, force = true) }
             }.getOrNull()
             checking = false
-            updateState = result ?: UpdateChecker.CheckResult.Failed("检查超时，请稍后重试")
+            updateState = result ?: UpdateChecker.CheckResult.Failed("检查超时")
             if (result is UpdateChecker.CheckResult.UpToDate) {
                 Toast.makeText(context, "已是最新版本", Toast.LENGTH_SHORT).show()
             } else if (result is UpdateChecker.CheckResult.Failed) {
@@ -125,109 +112,98 @@ internal fun AboutScreen(
             return
         }
         downloadTaskId = DownloadCenter.startUpdate(context, release)
-        Toast.makeText(context, "已开始后台下载，可在通知里暂停或取消", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, "已开始后台下载", Toast.LENGTH_SHORT).show()
     }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(
-            start = 16.dp,
-            end = 16.dp,
-            top = 8.dp,
-            bottom = rememberListBottomPadding(false) + 24.dp,
+            top = Space.s,
+            bottom = rememberListBottomPadding(false),
         ),
-        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         item { AboutHeader(appIcon) }
-        item { Spacer(Modifier.height(20.dp)) }
-
-            item {
-                SettingGroup("版本") {
+        item {
+            SettingGroup("版本") {
+                SettingItem(
+                    title = "检查更新",
+                    value = status,
+                    arrow = !checking,
+                    onClick = { checkUpdate() },
+                )
+                SettingItem(
+                    title = "更新日志",
+                    arrow = true,
+                    onClick = onOpenReleases,
+                )
+                SettingSwitchItem(
+                    title = "接收测试版更新",
+                    checked = receiveBeta,
+                    onCheckedChange = { enabled ->
+                        if (enabled && !receiveBeta) {
+                            showBetaConfirm = true
+                        } else {
+                            applyReceiveBeta(enabled)
+                        }
+                    },
+                )
+                (updateState as? UpdateChecker.CheckResult.Available)?.let { available ->
                     SettingItem(
-                        title = "检查更新",
-                        value = status,
-                        arrow = !checking,
-                        onClick = { checkUpdate() },
-                    )
-                    RowDivider(startPadding = 16.dp)
-                    SettingItem(
-                        title = "更新日志",
-                        arrow = true,
-                        onClick = onOpenReleases,
-                    )
-                    RowDivider(startPadding = 16.dp)
-                    SettingSwitchItem(
-                        title = "接收测试版更新",
-                        checked = receiveBeta,
-                        onCheckedChange = { enabled ->
-                            if (enabled && !receiveBeta) {
-                                showBetaConfirm = true
-                            } else {
-                                applyReceiveBeta(enabled)
-                            }
+                        title = "下载并安装 v" + available.release.version,
+                        subtitle = if (downloading) {
+                            "正在下载 " + downloadPercent + "%"
+                        } else {
+                            readableSize(available.release.apkSize) + " · GitHub Releases"
                         },
-                    )
-                    (updateState as? UpdateChecker.CheckResult.Available)?.let { available ->
-                        RowDivider(startPadding = 16.dp)
-                        SettingItem(
-                            title = "下载并安装 v" + available.release.version,
-                            subtitle = if (downloading) {
-                                "正在下载 " + downloadPercent + "% · 可在通知中暂停或取消"
-                            } else {
-                                "共 " + readableSize(available.release.apkSize) + " · 来自 GitHub Releases"
-                            },
-                            arrow = !downloading,
-                            onClick = { startDownload(available.release) },
-                        )
-                    }
-                }
-            }
-            item { Spacer(Modifier.height(14.dp)) }
-            item {
-                SettingGroup("更多") {
-                    SettingItem(
-                        "免责声明",
-                        arrow = true,
-                        onClick = { onOpenDisclaimer() },
-                    )
-                    RowDivider(startPadding = 16.dp)
-                    SettingItem(
-                        "项目主页",
-                        "github.com/xunyyds/xpatch-manager",
-                        arrow = true,
-                        onClick = { runCatching { uriHandler.openUri(UpdateChecker.REPO_URL) } },
-                    )
-                    RowDivider(startPadding = 16.dp)
-                    SettingItem(
-                        "特别鸣谢",
-                        "致谢项目",
-                        arrow = true,
-                        onClick = { onOpenAcknowledgements() },
-                    )
-                    RowDivider(startPadding = 16.dp)
-                    SettingItem(
-                        "开源许可",
-                "GPL-3.0 与第三方许可",
-                        arrow = true,
-                        onClick = { runCatching { uriHandler.openUri(UpdateChecker.REPO_URL + "/blob/main/LICENSE") } },
-                    )
-                    RowDivider(startPadding = 16.dp)
-                    SettingItem(
-                        "用户交流群",
-                        "卡拉彼丘交流群",
-                        arrow = true,
-                        onClick = { runCatching { uriHandler.openUri("https://qm.qq.com/q/fLiqpUojq8") } },
-                    )
-                    RowDivider(startPadding = 16.dp)
-                    SettingItem(
-                        "反馈邮箱",
-                        DisclaimerData.CONTACT,
-                        arrow = true,
-                        onClick = { runCatching { uriHandler.openUri("mailto:" + DisclaimerData.CONTACT) } },
+                        arrow = !downloading,
+                        onClick = { startDownload(available.release) },
                     )
                 }
             }
-
+        }
+        item {
+            SettingGroup("更多") {
+                SettingItem(
+                    "免责声明",
+                    arrow = true,
+                    onClick = { onOpenDisclaimer() },
+                )
+                SettingItem(
+                    "项目主页",
+                    "github.com/xunyyds/xpatch-manager",
+                    arrow = true,
+                    onClick = { runCatching { uriHandler.openUri(UpdateChecker.REPO_URL) } },
+                )
+                SettingItem(
+                    "特别鸣谢",
+                    "致谢项目",
+                    arrow = true,
+                    onClick = { onOpenAcknowledgements() },
+                )
+                SettingItem(
+                    "开源许可",
+                    "GPL-3.0 与第三方许可",
+                    arrow = true,
+                    onClick = { runCatching { uriHandler.openUri(UpdateChecker.REPO_URL + "/blob/main/LICENSE") } },
+                )
+            }
+        }
+        item {
+            SettingGroup {
+                SettingItem(
+                    "用户交流群",
+                    "卡拉彼丘交流群",
+                    arrow = true,
+                    onClick = { runCatching { uriHandler.openUri("https://qm.qq.com/q/fLiqpUojq8") } },
+                )
+                SettingItem(
+                    "反馈邮箱",
+                    DisclaimerData.CONTACT,
+                    arrow = true,
+                    onClick = { runCatching { uriHandler.openUri("mailto:" + DisclaimerData.CONTACT) } },
+                )
+            }
+        }
     }
 
     val available = updateState as? UpdateChecker.CheckResult.Available
@@ -236,8 +212,8 @@ internal fun AboutScreen(
             onDismiss = { updateState = null },
             title = "发现新版本 v" + available.release.version,
             actions = listOf(
-                DialogAction("稍后再说", onClick = { updateState = null }),
-                DialogAction("下载并安装") { startDownload(available.release) },
+                DialogAction("稍后", onClick = { updateState = null }),
+                DialogAction("下载安装") { startDownload(available.release) },
             ),
         ) {
             Text(
@@ -246,12 +222,12 @@ internal fun AboutScreen(
                 fontWeight = FontWeight.SemiBold,
             )
             if (available.release.notes.isNotBlank()) {
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(Space.s))
                 val blocks = rememberMarkdownBlocks(available.release.notes)
                 if (blocks.isNotEmpty()) {
                     Column(
                         Modifier
-                            .heightIn(max = 260.dp)
+                            .heightIn(max = adaptiveDialogListHeight())
                             .verticalScroll(rememberScrollState()),
                     ) {
                         MarkdownView(blocks = blocks)
@@ -283,7 +259,7 @@ internal fun AboutScreen(
                 },
             ),
         ) {
-            Text("测试版不稳定，请谨慎更新。", style = MiuixTheme.textStyles.body2)
+            Text("测试版可能存在不稳定问题。", style = MiuixTheme.textStyles.body2)
         }
     }
 }
@@ -301,197 +277,33 @@ private fun updateShortStatus(
 
 @Composable
 private fun AboutHeader(appIcon: Drawable?) {
-
-        val primary = MiuixTheme.colorScheme.primary
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            AppIcon(appIcon, size = 96)
-            Spacer(Modifier.height(16.dp))
-            Text(
-                "XPatch",
-                style = MiuixTheme.textStyles.headline1,
-                fontWeight = FontWeight.Bold,
-            )
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AboutPill("v" + BuildConfig.VERSION_NAME, primary)
-                AboutPill("GPL-3.0", primary)
-            }
-            Spacer(Modifier.height(12.dp))
-        }
-        return
-
+    val primary = MiuixTheme.colorScheme.primary
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 8.dp),
+            .padding(vertical = Space.m),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            AppIcon(appIcon, size = 72)
-            Spacer(Modifier.width(16.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    "XPatch",
-                    style = MiuixTheme.textStyles.title2,
-                    color = MiuixTheme.colorScheme.onSurface,
-                )
-                Text(
-                    "v" + BuildConfig.VERSION_NAME,
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun AboutSection(
-    title: String,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 8.dp),
-    ) {
+        AppIcon(appIcon, size = RowMetrics.iconHero.value.toInt())
+        Spacer(Modifier.height(Space.l))
         Text(
-            title,
-            style = MiuixTheme.textStyles.body2,
-            color = MiuixTheme.colorScheme.primary,
-            modifier = Modifier.padding(top = 24.dp, bottom = 8.dp),
+            "XPatch",
+            style = MiuixTheme.textStyles.headline1,
+            fontWeight = FontWeight.Bold,
         )
-        content()
-    }
-}
-
-@Composable
-private fun AboutLinkRow(
-    icon: ImageVector,
-    title: String,
-    subtitle: String? = null,
-    external: Boolean = false,
-    trailing: String? = null,
-    onClick: () -> Unit,
-) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(xpShape(12.dp))
-            .clickable { onClick() }
-            .padding(horizontal = 8.dp, vertical = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        AboutIconBadge(icon)
-        Spacer(Modifier.width(16.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                title,
-                style = MiuixTheme.textStyles.body1,
-                color = MiuixTheme.colorScheme.onSurface,
-            )
-            if (!subtitle.isNullOrBlank()) {
-                Text(
-                    subtitle,
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+        Spacer(Modifier.height(Space.s))
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+            AboutPill("v" + BuildConfig.VERSION_NAME, primary)
+            AboutPill("GPL-3.0", primary)
         }
-        if (trailing != null) {
-            Text(
-                trailing,
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = 12.dp),
-            )
-        }
-        Spacer(Modifier.width(8.dp))
-        Icon(
-            if (external) Icons.Rounded.Language else Icons.Rounded.ChevronRight,
-            contentDescription = null,
-            modifier = Modifier.size(20.dp),
-            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        )
-    }
-}
-
-@Composable
-private fun AboutSwitchRow(
-    icon: ImageVector,
-    title: String,
-    subtitle: String? = null,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(xpShape(12.dp))
-            .toggleable(
-                value = checked,
-                role = Role.Switch,
-                onValueChange = onCheckedChange,
-            )
-            .padding(horizontal = 8.dp, vertical = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        AboutIconBadge(icon)
-        Spacer(Modifier.width(16.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                title,
-                style = MiuixTheme.textStyles.body1,
-                color = MiuixTheme.colorScheme.onSurface,
-            )
-            if (!subtitle.isNullOrBlank()) {
-                Text(
-                    subtitle,
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
-            }
-        }
-        Spacer(Modifier.width(12.dp))
-        Switch(checked = checked, onCheckedChange = null)
-    }
-}
-
-@Composable
-private fun AboutIconBadge(icon: ImageVector) {
-    Box(
-        Modifier
-            .size(36.dp)
-            .clip(ShapeTokens.badge)
-            .background(MiuixTheme.colorScheme.secondaryContainer),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            icon,
-            contentDescription = null,
-            modifier = Modifier.size(20.dp),
-            tint = MiuixTheme.colorScheme.onSecondaryContainer,
-        )
     }
 }
 
 @Composable
 private fun AboutPill(text: String, color: Color) {
-    Text(
-        text,
-        style = MiuixTheme.textStyles.footnote1,
+    XpTag(
+        text = text,
         color = color,
-        modifier = Modifier
-            .clip(xpShape(10.dp))
-            .background(color.copy(alpha = 0.12f))
-            .padding(horizontal = 10.dp, vertical = 4.dp),
+        container = color.copy(alpha = Alpha.subtleSurface),
     )
 }

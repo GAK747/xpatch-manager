@@ -72,7 +72,7 @@ internal object AcknowledgementsData {
         ),
         AcknowledgementEntry(
             "AndroidLiquidGlass（Kyant0）",
-            "Apache-2.0 · 液体玻璃组件（com.kyant.backdrop.catalog.*，部分文件有修改）",
+            "Apache-2.0 · 液体玻璃效果库（backdrop）",
             "https://github.com/Kyant0/AndroidLiquidGlass",
         ),
         AcknowledgementEntry(

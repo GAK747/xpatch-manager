@@ -1,131 +1,21 @@
 package io.xpatch.ui.components
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.xpatch.data.RestartCenter
 import io.xpatch.data.UserDirectory
-import io.xpatch.ui.theme.xpShape
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.Button as MiuixButton
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
-@Composable
-internal fun RestartHintBanner(
-    requests: List<RestartCenter.Request>,
-    onRestart: () -> Unit,
-    onOpenList: () -> Unit,
-    onHide: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    if (requests.isEmpty()) return
-    val shape = xpShape(16.dp)
-    val primary = MiuixTheme.colorScheme.primary
-    val container = MiuixTheme.colorScheme.primaryContainer
-    val title = when {
-        requests.size == 1 -> requests.first().label + " 有更改，还未重启"
-        requests.size == 2 -> requests.joinToString("、") { it.label } + " 有更改，还未重启"
-        else -> requests.take(2).joinToString("、") { it.label } + " 等 " + requests.size + " 个应用有更改"
-    }
-    val subtitle = if (requests.size == 1) {
-        requests.first().reason.ifBlank { "重启后生效" }
-    } else {
-        "点击查看并逐个重启"
-    }
-
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp)
-            .padding(bottom = 10.dp)
-            .clip(shape)
-            .background(MiuixTheme.colorScheme.surface)
-            .border(BorderStroke(1.dp, MiuixTheme.colorScheme.dividerLine), shape)
-            .clickable(enabled = requests.size > 1) { onOpenList() }
-            .padding(start = 12.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(30.dp)
-                .clip(xpShape(10.dp))
-                .background(container),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Refresh,
-                contentDescription = null,
-                tint = primary,
-                modifier = Modifier.size(17.dp),
-            )
-        }
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MiuixTheme.textStyles.body2,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = subtitle,
-                style = MiuixTheme.textStyles.footnote2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Spacer(Modifier.width(8.dp))
-        Box(
-            modifier = Modifier
-                .clip(xpShape(10.dp))
-                .background(container)
-                .clickable { onRestart() }
-                .padding(horizontal = 12.dp, vertical = 7.dp),
-        ) {
-            Text(
-                text = if (requests.size > 1) "全部重启" else "重启",
-                style = MiuixTheme.textStyles.footnote1,
-                fontWeight = FontWeight.SemiBold,
-                color = primary,
-            )
-        }
-        Box(
-            modifier = Modifier
-                .size(32.dp)
-                .clip(xpShape(10.dp))
-                .clickable { onHide() },
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Close,
-                contentDescription = "收起提示",
-                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                modifier = Modifier.size(18.dp),
-            )
-        }
-    }
-}
-
 @Composable
 internal fun RestartListRows(
     requests: List<RestartCenter.Request>,
@@ -136,7 +26,7 @@ internal fun RestartListRows(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 5.dp),
+                    .padding(vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -158,18 +48,15 @@ internal fun RestartListRows(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Box(
-                    modifier = Modifier
-                        .clip(xpShape(10.dp))
-                        .background(MiuixTheme.colorScheme.primaryContainer)
-                        .clickable { onRestart(request) }
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                MiuixButton(
+                    onClick = { onRestart(request) },
+                    colors = ButtonDefaults.buttonColors(
+                        color = MiuixTheme.colorScheme.primaryContainer,
+                        contentColor = MiuixTheme.colorScheme.primary,
+                    ),
                 ) {
                     Text(
                         text = "重启",
-                        style = MiuixTheme.textStyles.footnote1,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MiuixTheme.colorScheme.primary,
                     )
                 }
             }

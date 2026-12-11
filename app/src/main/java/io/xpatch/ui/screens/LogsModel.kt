@@ -89,25 +89,21 @@ internal fun levelLetter(level: LogLevel): String = when (level) {
 
 internal class LogDetailState {
     var query by mutableStateOf("")
-    var level by mutableStateOf(LogLevel.All)
     var timeOrder by mutableStateOf(TimeOrder.NewestFirst)
-    var dayFrom by mutableStateOf<String?>(null)
-    var dayTo by mutableStateOf<String?>(null)
+    var day by mutableStateOf<String?>(null)
     val expanded = mutableStateMapOf<String, Boolean>()
 
     val filterActive: Boolean
         get() = query.isNotEmpty() ||
-            level != LogLevel.All ||
-            dayFrom != null ||
-            dayTo != null ||
-            timeOrder != TimeOrder.NewestFirst
+            day != null
+
+    val sortChanged: Boolean
+        get() = timeOrder != TimeOrder.NewestFirst
 
     fun reset() {
         query = ""
-        level = LogLevel.All
         timeOrder = TimeOrder.NewestFirst
-        dayFrom = null
-        dayTo = null
+        day = null
     }
 
     fun toggleEntry(id: String) {
@@ -120,6 +116,7 @@ internal data class RuntimeLogsState(
     val loading: Boolean = false,
     val loadingMore: Boolean = false,
     val error: String? = null,
+    val truncated: Boolean = false,
     val hasAccess: Boolean = true,
     val userId: Int = -1,
 ) {
@@ -140,9 +137,7 @@ internal data class ClearOutcome(
 
 internal data class LogExportOption(
     val label: String,
-    val description: String,
     val fileName: String,
-    val build: () -> String,
     val hasContent: Boolean,
     val stream: (suspend (write: (String) -> Unit) -> Unit)? = null,
     val archive: (suspend () -> java.io.File)? = null,
@@ -168,10 +163,14 @@ internal class LogsState {
         get() = layer != LogLayer.All ||
             query.isNotEmpty() ||
             crashQuery.isNotEmpty() ||
-            apps.isNotEmpty() ||
-            view != LogViewMode.Module ||
+            apps.isNotEmpty()
+
+    val sortChanged: Boolean
+        get() = view != LogViewMode.Module ||
             groupOrder != GroupOrder.LayerFirst ||
             timeOrder != TimeOrder.NewestFirst
+
+    val panelChanged: Boolean get() = filterActive || sortChanged
 
     fun resetFilters() {
         query = ""
@@ -212,7 +211,6 @@ internal sealed interface LogRow {
         val entry: RuntimeLogStore.Entry,
         val groupKey: String,
         val showTarget: Boolean,
-        val last: Boolean,
     ) : LogRow {
         override val key: String get() = "e:" + entry.id
     }
@@ -243,16 +241,6 @@ internal data class LogsBase(
 internal fun layerOf(entry: RuntimeLogStore.Entry): LogLayer =
     if (entry.framework) LogLayer.Framework else LogLayer.Module
 
-internal fun sortSummary(
-    view: LogViewMode,
-    groupOrder: GroupOrder,
-    timeOrder: TimeOrder,
-): String = if (view == LogViewMode.Timeline) {
-    timeOrder.short
-} else {
-    groupOrder.short + " · " + timeOrder.short
-}
-
 internal fun matchesLog(
     entry: RuntimeLogStore.Entry,
     needle: String,
@@ -265,7 +253,7 @@ internal fun matchesLog(
         (labels[entry.target] ?: "").contains(needle, true)
 
 private fun entryComparator(): Comparator<RuntimeLogStore.Entry> =
-    compareBy({ it.timeMillis }, { it.target }, { it.module }, { it.lineNumber })
+    compareBy({ it.timeMillis }, { it.target }, { it.module }, { it.byteOffset })
 
 internal fun filterLogs(
     entries: List<RuntimeLogStore.Entry>,
@@ -394,7 +382,7 @@ internal fun buildRows(
                 rows += LogRow.Day(entry.day, "")
                 previousDay = entry.day
             }
-            rows += LogRow.EntryRow(entry, "", base.multiApp, false)
+            rows += LogRow.EntryRow(entry, "", base.multiApp)
         }
         return rows
     }
@@ -403,7 +391,7 @@ internal fun buildRows(
         rows += LogRow.Header(group)
         if (!searching) return@forEach
         var previousDay: String? = null
-        group.entries.forEachIndexed { index, entry ->
+        group.entries.forEachIndexed { _, entry ->
             if (entry.day != previousDay) {
                 rows += LogRow.Day(entry.day, group.key)
                 previousDay = entry.day
@@ -412,7 +400,6 @@ internal fun buildRows(
                 entry,
                 group.key,
                 base.multiApp,
-                index == group.entries.lastIndex,
             )
         }
     }
@@ -480,18 +467,13 @@ internal fun crashMatches(report: CrashReport, needle: String): Boolean {
 internal fun filterGroupEntries(
     entries: List<RuntimeLogStore.Entry>,
     query: String,
-    level: LogLevel,
-    dayFrom: String?,
-    dayTo: String?,
+    day: String?,
     timeOrder: TimeOrder,
 ): List<RuntimeLogStore.Entry> {
     val needle = query.trim()
-    val low = dayFrom?.takeIf { it.isNotBlank() }
-    val high = dayTo?.takeIf { it.isNotBlank() }
+    val wantedDay = day?.takeIf { it.isNotBlank() }
     val kept = entries.filter { entry ->
-        if (level != LogLevel.All && levelOf(entry) != level) return@filter false
-        if (low != null && entry.day < low) return@filter false
-        if (high != null && entry.day > high) return@filter false
+        if (wantedDay != null && entry.day != wantedDay) return@filter false
         if (needle.isNotEmpty() && !matchesLog(entry, needle, emptyMap())) {
             return@filter false
         }
@@ -504,12 +486,3 @@ internal fun filterGroupEntries(
 
 internal fun daysOf(entries: List<RuntimeLogStore.Entry>): List<String> =
     entries.mapTo(LinkedHashSet()) { it.day }.sortedDescending()
-
-internal fun levelCounts(entries: List<RuntimeLogStore.Entry>): Map<LogLevel, Int> {
-    val counts = HashMap<LogLevel, Int>()
-    for (entry in entries) {
-        val level = levelOf(entry)
-        counts[level] = (counts[level] ?: 0) + 1
-    }
-    return counts
-}

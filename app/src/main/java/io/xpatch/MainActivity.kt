@@ -6,19 +6,13 @@ import android.os.Environment
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import io.xpatch.data.CrashStore
 import io.xpatch.data.DiagLog
 import io.xpatch.data.ExitInfoCollector
@@ -29,10 +23,7 @@ import io.xpatch.ui.components.DialogAction
 import io.xpatch.ui.components.XPatchDialog
 import io.xpatch.ui.screens.MainScaffold
 import io.xpatch.ui.theme.XPatchTheme
-import io.xpatch.ui.util.LocalSnackbarHostState
-import io.xpatch.ui.util.rememberShowMessage
-import top.yukonga.miuix.kmp.basic.SnackbarHost
-import top.yukonga.miuix.kmp.basic.SnackbarHostState
+import io.xpatch.ui.util.showMessage
 import top.yukonga.miuix.kmp.basic.Text as MiuixText
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 class MainActivity : ComponentActivity() {
@@ -40,7 +31,6 @@ class MainActivity : ComponentActivity() {
     private var storageGranted by mutableStateOf(true)
     private var onboardingDone by mutableStateOf(false)
     private var onlineTaskRequest by mutableIntStateOf(-1)
-    private var showMessage: ((String) -> Unit)? = null
 
     private var scopeSyncThread: Thread? = null
 
@@ -84,12 +74,7 @@ class MainActivity : ComponentActivity() {
                 paletteStyle = paletteStyle,
                 oledDark = oledDark,
             ) {
-                Box(Modifier.fillMaxSize()) {
-                    val appSnackbarHostState = remember { SnackbarHostState() }
-                    CompositionLocalProvider(LocalSnackbarHostState provides appSnackbarHostState) {
-                        val boundShowMessage = rememberShowMessage()
-                        SideEffect { this@MainActivity.showMessage = boundShowMessage }
-                        MainScaffold(
+                MainScaffold(
                     onlineTaskRequest = onlineTaskRequest,
                     onOnlineTaskHandled = { onlineTaskRequest = -1 },
                     onThemeModeChange = { mode ->
@@ -119,14 +104,6 @@ class MainActivity : ComponentActivity() {
                         onOpenSettings = { openAllFilesSettings() },
                         onDismiss = { storageGranted = true },
                     )
-                }
-                    }
-                    Box(
-                        Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.BottomCenter,
-                    ) {
-                        SnackbarHost(appSnackbarHostState)
-                    }
                 }
             }
         }
@@ -168,9 +145,7 @@ class MainActivity : ComponentActivity() {
 
     private fun openAllFilesSettings() {
         PermissionCenter.openSettingsPage(this, PermissionCenter.Id.ALL_FILES) { message ->
-            if (message != null) {
-                showMessage?.invoke(message)
-            }
+            if (message != null) showMessage(message)
         }
     }
 }

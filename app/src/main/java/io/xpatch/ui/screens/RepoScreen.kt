@@ -1,6 +1,4 @@
 package io.xpatch.ui.screens
-import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -15,14 +13,19 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -37,15 +40,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.xpatch.R
+import io.xpatch.data.DownloadCenter
 import io.xpatch.data.ModuleUpdate
 import io.xpatch.data.RepoStore
 import io.xpatch.ui.components.BottomSheet
@@ -58,32 +66,48 @@ import io.xpatch.ui.components.SegmentedControl
 import io.xpatch.ui.components.SheetHeader
 import io.xpatch.ui.components.Spinner
 import io.xpatch.ui.components.XPatchDialog
+import io.xpatch.ui.components.XpChip
+import io.xpatch.ui.components.XpCompactButton
+import io.xpatch.ui.components.XpPrimaryButton
+import io.xpatch.ui.components.XpTag
+import io.xpatch.ui.components.centerInRoot
 import io.xpatch.ui.components.markdownItems
 import io.xpatch.ui.components.rememberMarkdownBlocks
 import io.xpatch.ui.format.formatTime
 import io.xpatch.ui.format.formatVersion
 import io.xpatch.ui.format.readableSize
 import io.xpatch.ui.format.tabularNumbers
-import io.xpatch.ui.util.rememberListBottomPadding
-import io.xpatch.ui.components.Chip
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowListPopup
-import top.yukonga.miuix.kmp.basic.TextButton as MiuixTextButton
-import top.yukonga.miuix.kmp.basic.ListPopupColumn
-import top.yukonga.miuix.kmp.basic.HorizontalDivider as MiuixDivider
-import top.yukonga.miuix.kmp.basic.DropdownImpl
-import top.yukonga.miuix.kmp.basic.Card as MiuixCard
-import top.yukonga.miuix.kmp.basic.Button as MiuixButton
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
+import io.xpatch.ui.theme.Alpha
+import io.xpatch.ui.theme.ControlHeight
+import io.xpatch.ui.theme.IconSize
+import io.xpatch.ui.theme.ListMetrics
+import io.xpatch.ui.theme.PagePad
+import io.xpatch.ui.theme.Radius
+import io.xpatch.ui.theme.RowMetrics
+import io.xpatch.ui.theme.ShapeTokens
+import io.xpatch.ui.theme.Space
+import io.xpatch.ui.theme.StrokeWidth
+import io.xpatch.ui.theme.adaptiveDialogListHeight
 import io.xpatch.ui.theme.xpShape
+import io.xpatch.ui.util.rememberListBottomPadding
+import io.xpatch.ui.util.rememberPageScrollState
+import io.xpatch.ui.util.rememberShowMessage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.Card as MiuixCard
+import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
+import top.yukonga.miuix.kmp.basic.DropdownImpl
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.IconButton
+import top.yukonga.miuix.kmp.basic.ListPopupColumn
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton as MiuixTextButton
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.window.WindowListPopup
 private const val SCOPE_SYSTEM = "system"
 private const val SCOPE_FRAMEWORK = "android"
 
@@ -246,16 +270,12 @@ internal fun RepoPageScreen(
     busy: Boolean,
     snapshot: RepoInstallSnapshot,
     readmeText: (String) -> String?,
-    downloadingPkg: String?,
-    downloadProgress: () -> Int,
-    downloadDoneTick: Int,
-    onOpenDownloads: () -> Unit,
+    downloadTaskIds: Map<String, Long>,
+    downloadTask: (Long) -> DownloadCenter.Task?,
     onRefresh: () -> Unit,
     onOpenDetail: (RepoStore.RepoModule) -> Unit,
-    onAction: (RepoStore.RepoModule) -> Unit,
+    onAction: (RepoStore.RepoModule, Offset) -> Unit,
 ) {
-    val context = LocalContext.current
-
     var query by rememberSaveable { mutableStateOf("") }
     var broadSearch by rememberSaveable { mutableStateOf(false) }
     var sort by rememberSaveable { mutableIntStateOf(0) }
@@ -301,109 +321,62 @@ internal fun RepoPageScreen(
 
     val filtersActive = chip89 || chip100 || chipLsp || recentDays > 0 || statuses.isNotEmpty() ||
         authorFilter != null || scopeTarget != null || broadSearch
-    val activeFilterCount = listOf(
-        chip89,
-        chip100,
-        chipLsp,
-        recentDays > 0,
-        statuses.isNotEmpty(),
-        authorFilter != null,
-        scopeTarget != null,
-        broadSearch,
-    ).count { it }
     val sortActive = sort != 0 || descending
-    val filterTriggerColor = if (filtersActive) {
-        MiuixTheme.colorScheme.onPrimaryContainer
-    } else {
-        MiuixTheme.colorScheme.primary
-    }
-    val sortTriggerColor = if (sortActive) {
-        MiuixTheme.colorScheme.onPrimaryContainer
-    } else {
-        MiuixTheme.colorScheme.primary
-    }
 
     Column(Modifier.fillMaxSize()) {
-        SearchField(query, { query = it }, "搜索 模块 / 包名 / 作者 / 简介")
-
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(horizontal = PagePad.gutter, vertical = Space.s),
+            horizontalArrangement = Arrangement.spacedBy(Space.s),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box {
-                Row(
-                    Modifier
-                        .heightIn(min = 48.dp)
-                        .clip(xpShape(12.dp))
-                        .background(
-                            if (filtersActive) {
-                                MiuixTheme.colorScheme.primaryContainer
-                            } else {
-                                MiuixTheme.colorScheme.surfaceContainerHigh
-                            },
-                        )
-                        .clickable { filterSheet = true }
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        Icons.Rounded.Tune,
-                        "筛选",
-                        Modifier.size(16.dp),
-                        tint = filterTriggerColor,
-                    )
-                    Spacer(Modifier.width(5.dp))
-                    Text(
-                        "筛选",
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = filterTriggerColor,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                    if (filtersActive) {
-                        Spacer(Modifier.width(5.dp))
-                        Text(
-                            activeFilterCount.toString(),
-                            style = MiuixTheme.textStyles.footnote2.tabularNumbers(),
-                            color = filterTriggerColor,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                    }
-                }
+            SearchField(
+                query,
+                { query = it },
+                "搜索 模块 / 包名 / 作者",
+                modifier = Modifier.weight(1f),
+                outsidePadding = PaddingValues(0.dp),
+            )
+            IconButton(
+                onClick = { filterSheet = true },
+                backgroundColor = if (filtersActive) {
+                    MiuixTheme.colorScheme.primaryContainer
+                } else {
+                    MiuixTheme.colorScheme.surfaceContainerHighest
+                },
+                cornerRadius = Radius.control,
+            ) {
+                Icon(
+                    Icons.Rounded.Tune,
+                    contentDescription = "筛选",
+                    modifier = Modifier.size(IconSize.medium),
+                    tint = if (filtersActive) {
+                        MiuixTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MiuixTheme.colorScheme.onSurfaceVariantActions
+                    },
+                )
             }
             Box {
-                Row(
-                    Modifier
-                        .heightIn(min = 48.dp)
-                        .clip(xpShape(12.dp))
-                        .background(
-                            if (sortActive) {
-                                MiuixTheme.colorScheme.primaryContainer
-                            } else {
-                                MiuixTheme.colorScheme.surfaceContainerHigh
-                            },
-                        )
-                        .clickable { sortMenu = true }
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                IconButton(
+                    onClick = { sortMenu = true },
+                    backgroundColor = if (sortActive) {
+                        MiuixTheme.colorScheme.primaryContainer
+                    } else {
+                        MiuixTheme.colorScheme.surfaceContainerHighest
+                    },
+                    cornerRadius = Radius.control,
                 ) {
                     Icon(
                         Icons.AutoMirrored.Rounded.Sort,
-                        "排序",
-                        Modifier.size(16.dp),
-                        tint = sortTriggerColor,
-                    )
-                    Spacer(Modifier.width(5.dp))
-                    Text(
-                        if (descending) RepoSortLabels[sort] + " ↓" else RepoSortLabels[sort],
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = sortTriggerColor,
-                        maxLines = 1,
-                        softWrap = false,
+                        contentDescription = "排序",
+                        modifier = Modifier.size(IconSize.medium),
+                        tint = if (sortActive) {
+                            MiuixTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MiuixTheme.colorScheme.onSurfaceVariantActions
+                        },
                     )
                 }
                 WindowListPopup(
@@ -414,7 +387,7 @@ internal fun RepoPageScreen(
                         RepoSortLabels.forEachIndexed { index, label ->
                             DropdownImpl(
                                 text = label,
-                                optionSize = RepoSortLabels.size,
+                                optionSize = RepoSortLabels.size + 1,
                                 isSelected = index == sort,
                                 index = index,
                                 onSelectedIndexChange = {
@@ -423,13 +396,9 @@ internal fun RepoPageScreen(
                                 },
                             )
                         }
-                        MiuixDivider(
-                            modifier = Modifier.padding(vertical = 6.dp),
-                            color = MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.6f),
-                        )
                         DropdownImpl(
                             text = "倒序",
-                            optionSize = RepoSortLabels.size,
+                            optionSize = RepoSortLabels.size + 1,
                             isSelected = descending,
                             index = RepoSortLabels.size,
                             onSelectedIndexChange = { descending = !descending },
@@ -437,7 +406,6 @@ internal fun RepoPageScreen(
                     }
                 }
             }
-            Spacer(Modifier.weight(1f))
         }
 
         if (filterSheet) {
@@ -475,41 +443,68 @@ internal fun RepoPageScreen(
             modifier = Modifier.fillMaxSize(),
         ) {
             LazyColumn(
-            state = io.xpatch.ui.util.rememberPageScrollState(),
-            contentPadding = PaddingValues(bottom = rememberListBottomPadding(false)),
-        ) {
+                state = rememberPageScrollState(),
+                contentPadding = PaddingValues(bottom = rememberListBottomPadding(false)),
+            ) {
                 item {
-                    GroupHeader(
-                        if (ordered.size == modules.size) {
-                            "仓库 " + ordered.size + " 个模块"
-                        } else {
-                            "仓库 " + ordered.size + " / " + modules.size + " 个模块"
-                        },
-                    )
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(end = PagePad.content),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(Modifier.weight(1f)) {
+                            GroupHeader(
+                                if (ordered.size == modules.size) {
+                                    "仓库 ${ordered.size} 个模块"
+                                } else {
+                                    "仓库 ${ordered.size} / ${modules.size} 个模块"
+                                },
+                            )
+                        }
+                        Text(
+                            RepoSortLabels[sort] + if (descending) " ↓" else "",
+                            style = MiuixTheme.textStyles.footnote2,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                    }
                 }
                 when {
-                    modules.isEmpty() -> item { EmptyState("下拉从仓库获取模块列表") }
-                    ordered.isEmpty() -> item { EmptyState("没有符合筛选条件的模块") }
-                    else -> items(
+                    modules.isEmpty() -> item {
+                        EmptyState("下拉刷新模块仓库", icon = Icons.Rounded.Extension)
+                    }
+
+                    ordered.isEmpty() -> item {
+                        EmptyState("无符合条件的模块", icon = Icons.Rounded.Extension)
+                    }
+
+                    else -> itemsIndexed(
                         items = ordered,
-                        key = { it.packageName },
-                        contentType = { "repoModule" },
-                    ) { module ->
-                        MiuixCard(
+                        key = { _, m -> m.packageName },
+                        contentType = { _, _ -> "repoModule" },
+                    ) { index, module ->
+                        val shape = when {
+                            ordered.size == 1 -> ShapeTokens.card
+                            index == 0 -> xpShape(topStart = Radius.card, topEnd = Radius.card)
+                            index == ordered.lastIndex -> xpShape(bottomStart = Radius.card, bottomEnd = Radius.card)
+                            else -> xpShape(0.dp)
+                        }
+                        Column(
                             Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp)
-                                .padding(bottom = 12.dp),
+                                .padding(horizontal = PagePad.gutter)
+                                .clip(shape)
+                                .background(MiuixTheme.colorScheme.surface),
                         ) {
+                            val id = downloadTaskIds[RepoStore.DownloadEntry.keyOf(module.packageName, module.version)]
                             RepoModuleRow(
                                 module = module,
                                 installedVersion = snapshot.versionNameOf(module.packageName),
                                 installedVersionCode = snapshot.versionCodeOf(module.packageName),
                                 cached = snapshot.isCached(module),
-                                downloading = downloadingPkg == module.packageName,
-                                downloadProgress = downloadProgress,
+                                downloadTask = id?.let(downloadTask),
                                 onOpen = { onOpenDetail(module) },
-                                onAction = { onAction(module) },
+                                onAction = { onAction(module, it) },
                                 onAuthor = { authorFilter = module.author },
                             )
                         }
@@ -521,35 +516,24 @@ internal fun RepoPageScreen(
 }
 
 @Composable
-private fun DownloadProgressRing(progress: () -> Int) {
-    val track = MiuixTheme.colorScheme.primary.copy(alpha = 0.15f)
-    val indicator = MiuixTheme.colorScheme.primary
-    Canvas(Modifier.size(34.dp)) {
-        val stroke = 2.dp.toPx()
-        val inset = stroke / 2f
-        val arcSize = Size(size.width - stroke, size.height - stroke)
-        val topLeft = Offset(inset, inset)
-        drawArc(
-            color = track,
-            startAngle = -90f,
-            sweepAngle = 360f,
-            useCenter = false,
-            topLeft = topLeft,
-            size = arcSize,
-            style = Stroke(width = stroke, cap = StrokeCap.Round),
+private fun DownloadProgressRing(task: DownloadCenter.Task) {
+    val showMessage = rememberShowMessage()
+    val progress = task.percent.coerceIn(0, 100)
+    val status = if (task.paused) "已暂停" else "正在下载"
+    IconButton(
+        onClick = { showMessage("$status $progress%") },
+        modifier = Modifier
+            .size(width = ListMetrics.labelWidth, height = ControlHeight.min)
+            .semantics {
+                contentDescription = status
+                progressBarRangeInfo = ProgressBarRangeInfo(progress.toFloat(), 0f..100f)
+            },
+    ) {
+        CircularProgressIndicator(
+            progress = { progress / 100f },
+            modifier = Modifier.size(IconSize.badge),
+            strokeWidth = StrokeWidth.stroke,
         )
-        val value = progress().coerceIn(0, 100)
-        if (value > 0) {
-            drawArc(
-                color = indicator,
-                startAngle = -90f,
-                sweepAngle = 360f * value / 100f,
-                useCenter = false,
-                topLeft = topLeft,
-                size = arcSize,
-                style = Stroke(width = stroke, cap = StrokeCap.Round),
-            )
-        }
     }
 }
 
@@ -573,7 +557,7 @@ private fun ScopePickerDialog(
                         label to info.packageName
                     }
                     .sortedBy { it.first.lowercase() }
-            }.getOrDefault(emptyList<Pair<String, String>>())
+            }.getOrDefault(emptyList())
         }
     }
 
@@ -582,43 +566,37 @@ private fun ScopePickerDialog(
         title = "按作用域筛选",
         actions = listOf(DialogAction("取消", onClick = onDismiss)),
     ) {
-        Text("模块作用域包含所选目标时才会显示", style = MiuixTheme.textStyles.footnote1)
-        Spacer(Modifier.height(8.dp))
-        SearchField(pick, { pick = it }, "搜索应用")
-        Spacer(Modifier.height(4.dp))
-        LazyColumn(Modifier.fillMaxWidth().height(360.dp)) {
+        SearchField(pick, { pick = it }, "搜索应用", outsidePadding = PaddingValues(0.dp))
+        Spacer(Modifier.height(Space.s))
+        LazyColumn(Modifier.fillMaxWidth().height(adaptiveDialogListHeight())) {
             val fixed = listOf(SCOPE_SYSTEM to "系统框架 (system)", SCOPE_FRAMEWORK to "框架进程 (android)")
                 .filter { (pkg, label) -> pkg.contains(pick, true) || label.contains(pick, true) }
             items(fixed, key = { "fixed:" + it.first }) { (pkg, label) ->
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 48.dp)
+                        .heightIn(min = RowMetrics.compact)
                         .clickable { onPick(pkg) }
-                        .padding(horizontal = 8.dp, vertical = 12.dp),
+                        .padding(horizontal = Space.s, vertical = Space.m),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(label)
+                    Text(label, style = MiuixTheme.textStyles.body2)
                 }
             }
-            val apps = options.filter { (label, pkg) ->
-                (label + pkg).contains(pick, true)
-            }
+            val apps = options.filter { (label, pkg) -> (label + pkg).contains(pick, true) }
             items(apps, key = { it.second }) { (label, pkg) ->
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 48.dp)
+                        .heightIn(min = RowMetrics.compact)
                         .clickable { onPick(pkg) }
-                        .padding(horizontal = 8.dp, vertical = 12.dp),
+                        .padding(horizontal = Space.s, vertical = Space.m),
                 ) {
-                    Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(label, style = MiuixTheme.textStyles.body2, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
                         pkg,
-                        style = MiuixTheme.textStyles.footnote2,
+                        style = MiuixTheme.textStyles.footnote2.copy(fontFamily = FontFamily.Monospace),
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -638,14 +616,13 @@ internal fun RepoModuleRow(
     installedVersion: String?,
     installedVersionCode: Long? = null,
     cached: Boolean,
-    downloading: Boolean,
-    downloadProgress: (() -> Int)? = null,
+    downloadTask: DownloadCenter.Task? = null,
     onOpen: () -> Unit,
     onAction: (Offset) -> Unit,
     onAuthor: (() -> Unit)? = null,
 ) {
     val state = when {
-        downloading -> ""
+        downloadTask != null -> ""
         installedVersion != null && !ModuleUpdate.isUpdate(
             module.version,
             module.versionCode,
@@ -659,16 +636,12 @@ internal fun RepoModuleRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .heightIn(min = 48.dp)
+            .heightIn(min = RowMetrics.twoLine)
             .clickable { onOpen() }
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = PagePad.content, vertical = Space.m),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(
-            Modifier
-                .weight(1f)
-                .padding(start = 0.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
-        ) {
+        Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     module.name,
@@ -678,25 +651,36 @@ internal fun RepoModuleRow(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    formatVersion(module.version),
-                    style = MiuixTheme.textStyles.footnote1.tabularNumbers(),
-                    fontWeight = FontWeight.Medium,
-                    color = MiuixTheme.colorScheme.primary,
-                    maxLines = 1,
-                    softWrap = false,
+                Spacer(Modifier.width(Space.s))
+                XpTag(
+                    text = formatVersion(module.version),
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    container = MiuixTheme.colorScheme.surfaceContainerHigh,
                 )
+                if (state.isNotBlank()) {
+                    Spacer(Modifier.width(Space.xs))
+                    XpTag(
+                        text = state,
+                        color = if (state == "可更新") {
+                            MiuixTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        },
+                        container = if (state == "可更新") {
+                            MiuixTheme.colorScheme.primaryContainer.copy(alpha = Alpha.containerSoft)
+                        } else {
+                            MiuixTheme.colorScheme.surfaceContainerHigh
+                        },
+                    )
+                }
             }
-            Spacer(Modifier.height(2.dp))
+            Spacer(Modifier.height(Space.xxs))
             Text(
                 module.packageName,
-                style = MiuixTheme.textStyles.footnote1,
+                style = MiuixTheme.textStyles.footnote2.copy(fontFamily = FontFamily.Monospace),
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
-            Spacer(Modifier.height(2.dp))
+            Spacer(Modifier.height(Space.xxs))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (module.author.isNotBlank()) {
                     Text(
@@ -711,22 +695,7 @@ internal fun RepoModuleRow(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.clickable(enabled = onAuthor != null) { onAuthor?.invoke() },
                     )
-                    Text(
-                        " · ",
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    )
-                }
-                if (module.updateTime > 0L) {
-                    Text(
-                        formatTime(module.updateTime),
-                        style = MiuixTheme.textStyles.footnote2.tabularNumbers(),
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        softWrap = false,
-                    )
-                    if (state.isNotBlank()) {
+                    if (module.updateTime > 0L) {
                         Text(
                             " · ",
                             style = MiuixTheme.textStyles.footnote2,
@@ -734,67 +703,39 @@ internal fun RepoModuleRow(
                         )
                     }
                 }
-                if (state.isNotBlank()) {
+                if (module.updateTime > 0L) {
                     Text(
-                        state,
-                        style = MiuixTheme.textStyles.footnote2,
-                        fontWeight = if (state == "可更新") FontWeight.Medium else FontWeight.Normal,
-                        color = if (state == "可更新") {
-                            MiuixTheme.colorScheme.primary
-                        } else {
-                            MiuixTheme.colorScheme.onSurfaceVariantSummary
-                        },
+                        formatTime(module.updateTime),
+                        style = MiuixTheme.textStyles.footnote2.tabularNumbers(),
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         maxLines = 1,
                         softWrap = false,
                     )
                 }
             }
         }
-        Spacer(Modifier.width(12.dp))
-        var buttonCenter by remember { mutableStateOf(Offset.Zero) }
-        if (downloading) {
-            Box(
-                Modifier
-                    .heightIn(min = 48.dp)
-                    .padding(horizontal = 4.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                DownloadProgressRing(downloadProgress ?: { 0 })
-            }
+        Spacer(Modifier.width(Space.m))
+        if (downloadTask != null) {
+            DownloadProgressRing(downloadTask)
         } else {
-            val pillContainer = if (cached) {
-                MiuixTheme.colorScheme.primaryContainer
-            } else {
-                MiuixTheme.colorScheme.primary
-            }
-            val pillContent = if (cached) {
-                MiuixTheme.colorScheme.onPrimaryContainer
-            } else {
-                MiuixTheme.colorScheme.onPrimary
-            }
-            Box(
-                Modifier
-                    .onGloballyPositioned { coords ->
-                        buttonCenter = Offset(
-                            coords.positionInRoot().x + coords.size.width / 2f,
-                            coords.positionInRoot().y + coords.size.height / 2f,
-                        )
-                    }
-                    .heightIn(min = 48.dp)
-                    .clip(xpShape(16.dp))
-                    .background(pillContainer)
-                    .clickable { onAction(buttonCenter) }
-                    .padding(horizontal = 16.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    if (cached) "安装" else "下载",
-                    style = MiuixTheme.textStyles.button,
-                    color = pillContent,
-                    maxLines = 1,
-                    softWrap = false,
-                )
-            }
+            var buttonCenter by remember { mutableStateOf(Offset.Unspecified) }
+            XpCompactButton(
+                text = if (cached) "安装" else "下载",
+                onClick = { onAction(buttonCenter) },
+                container = if (cached) {
+                    MiuixTheme.colorScheme.surfaceContainerHigh
+                } else {
+                    MiuixTheme.colorScheme.primaryContainer
+                },
+                contentColor = if (cached) {
+                    MiuixTheme.colorScheme.onSurface
+                } else {
+                    MiuixTheme.colorScheme.onPrimaryContainer
+                },
+                modifier = Modifier
+                    .widthIn(min = ListMetrics.labelWidth)
+                    .onGloballyPositioned { buttonCenter = it.centerInRoot() },
+            )
         }
     }
 }
@@ -822,15 +763,36 @@ private fun RepoFilterSheet(
     onDismiss: () -> Unit,
     onReset: () -> Unit,
 ) {
-    BackHandler(enabled = true) { onDismiss() }
-    BottomSheet(onDismiss = onDismiss) {
-        SheetHeader(title = "筛选", onReset = onReset, onDismiss = onDismiss)
-        Spacer(Modifier.height(12.dp))
+    BottomSheet(
+        onDismiss = onDismiss,
+        header = { SheetHeader(title = "筛选", onReset = onReset, onDismiss = onDismiss) },
+    ) {
         PanelRow("框架支持") {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Chip("XP89", chip89, { onChip89(!chip89) })
-                Chip("XP100", chip100, { onChip100(!chip100) })
-                Chip("LSPatch", chipLsp, { onChipLsp(!chipLsp) })
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(Space.s),
+                verticalArrangement = Arrangement.spacedBy(Space.xs),
+            ) {
+                XpChip(
+                    text = "XP89",
+                    selected = chip89,
+                    onClick = { onChip89(!chip89) },
+                    selectedContainer = MiuixTheme.colorScheme.tertiaryContainer,
+                    selectedContent = MiuixTheme.colorScheme.onTertiaryContainer,
+                )
+                XpChip(
+                    text = "XP100",
+                    selected = chip100,
+                    onClick = { onChip100(!chip100) },
+                    selectedContainer = MiuixTheme.colorScheme.tertiaryContainer,
+                    selectedContent = MiuixTheme.colorScheme.onTertiaryContainer,
+                )
+                XpChip(
+                    text = "LSPatch",
+                    selected = chipLsp,
+                    onClick = { onChipLsp(!chipLsp) },
+                    selectedContainer = MiuixTheme.colorScheme.tertiaryContainer,
+                    selectedContent = MiuixTheme.colorScheme.onTertiaryContainer,
+                )
             }
         }
         PanelRow("更新时间") {
@@ -841,21 +803,23 @@ private fun RepoFilterSheet(
                     30 -> 2
                     else -> 0
                 },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                modifier = Modifier.fillMaxWidth(),
             ) { index -> onRecentDays(listOf(0, 7, 30)[index]) }
         }
         PanelRow("安装状态") {
             FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(Space.s),
+                verticalArrangement = Arrangement.spacedBy(Space.xs),
             ) {
                 listOf(0 to "已安装", 1 to "可更新", 2 to "已下载", 3 to "未安装").forEach { (code, label) ->
-                    Chip(
+                    XpChip(
                         text = label,
                         selected = code in statuses,
                         onClick = {
                             onStatuses(if (code in statuses) statuses - code else statuses + code)
                         },
+                        selectedContainer = MiuixTheme.colorScheme.tertiaryContainer,
+                        selectedContent = MiuixTheme.colorScheme.onTertiaryContainer,
                     )
                 }
             }
@@ -863,7 +827,7 @@ private fun RepoFilterSheet(
         PanelRow("作用域") {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    scopeTarget?.let { "作用目标：" + scopeLabel(it) } ?: "未选择",
+                    scopeTarget?.let { scopeLabel(it) } ?: "未选择",
                     style = MiuixTheme.textStyles.body2,
                     color = if (scopeTarget != null) {
                         MiuixTheme.colorScheme.onSurface
@@ -875,35 +839,17 @@ private fun RepoFilterSheet(
                     modifier = Modifier.weight(1f),
                 )
                 if (scopeTarget != null) {
-                    Box(
-                        Modifier
-                            .heightIn(min = 48.dp)
-                            .clip(xpShape(8.dp))
-                            .clickable { onClearScope() }
-                            .padding(horizontal = 8.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            "清除",
-                            style = MiuixTheme.textStyles.body2,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        )
-                    }
-                }
-                Box(
-                    Modifier
-                        .heightIn(min = 48.dp)
-                        .clip(xpShape(8.dp))
-                        .clickable { onPickScope() }
-                        .padding(horizontal = 8.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        "选择",
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.primary,
+                    MiuixTextButton(
+                        text = "清除",
+                        onClick = { onClearScope() },
+                        colors = ButtonDefaults.textButtonColors(
+                            color = Color.Transparent,
+                            textColor = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        ),
+                        textStyle = MiuixTheme.textStyles.footnote1,
                     )
                 }
+                XpCompactButton(text = "选择", onClick = onPickScope)
             }
         }
         PanelRow("作者") {
@@ -921,20 +867,15 @@ private fun RepoFilterSheet(
                     modifier = Modifier.weight(1f),
                 )
                 if (authorFilter != null) {
-                    Box(
-                        Modifier
-                            .heightIn(min = 48.dp)
-                            .clip(xpShape(8.dp))
-                            .clickable { onClearAuthor() }
-                            .padding(horizontal = 8.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            "清除",
-                            style = MiuixTheme.textStyles.body2,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        )
-                    }
+                    MiuixTextButton(
+                        text = "清除",
+                        onClick = { onClearAuthor() },
+                        colors = ButtonDefaults.textButtonColors(
+                            color = Color.Transparent,
+                            textColor = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        ),
+                        textStyle = MiuixTheme.textStyles.footnote1,
+                    )
                 }
             }
         }
@@ -942,7 +883,7 @@ private fun RepoFilterSheet(
             SegmentedControl(
                 options = listOf("基本信息", "含 README 全文"),
                 selectedIndex = if (broadSearch) 1 else 0,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                modifier = Modifier.fillMaxWidth(),
             ) { index -> onBroadSearch(index == 1) }
         }
     }
@@ -950,12 +891,12 @@ private fun RepoFilterSheet(
 
 @Composable
 private fun PanelRow(label: String, content: @Composable () -> Unit) {
-    Column(Modifier.padding(vertical = 8.dp)) {
+    Column(Modifier.padding(top = Space.m)) {
         Text(
             label,
             style = MiuixTheme.textStyles.footnote1,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            modifier = Modifier.padding(bottom = 8.dp),
+            modifier = Modifier.padding(bottom = Space.s),
         )
         content()
     }
@@ -981,15 +922,14 @@ internal fun DownloadsScreen(
             title = "清空下载",
             actions = listOf(
                 DialogAction("取消", onClick = { confirmClear = false }),
-                DialogAction("清空", onClick = {
+                DialogAction("清空", destructive = true, onClick = {
                     confirmClear = false
                     onClearAll()
                 }),
             ),
         ) {
             Text(
-                "将删除 " + entries.size + " 个已下载的模块安装包（约 " +
-                    readableSize(entries.sumOf { it.size }) + "），已安装的模块不受影响。",
+                "共 " + entries.size + " 个安装包（" + readableSize(entries.sumOf { it.size }) + "）",
                 style = MiuixTheme.textStyles.footnote1.tabularNumbers(),
             )
         }
@@ -999,7 +939,7 @@ internal fun DownloadsScreen(
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .padding(horizontal = PagePad.content, vertical = Space.xs),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -1012,89 +952,110 @@ internal fun DownloadsScreen(
                 text = "全部清理",
                 onClick = { confirmClear = true },
                 enabled = entries.isNotEmpty(),
-                modifier = Modifier.heightIn(min = 48.dp),
+                textStyle = MiuixTheme.textStyles.footnote1,
+                insideMargin = PaddingValues(horizontal = Space.m, vertical = Space.xs),
             )
         }
         LazyColumn(
-            state = io.xpatch.ui.util.rememberPageScrollState(),
+            state = rememberPageScrollState(),
             contentPadding = PaddingValues(bottom = rememberListBottomPadding(false)),
         ) {
             if (entries.isEmpty()) {
                 item {
-                    EmptyState("还没有下载过模块") {
-                        MiuixTextButton(text = "去仓库逛逛", onClick = onOpenRepo, modifier = Modifier.heightIn(min = 48.dp))
+                    EmptyState("暂无模块下载", icon = Icons.Rounded.Download) {
+                        XpCompactButton(text = "前往仓库", onClick = onOpenRepo)
                     }
                 }
             } else {
-                items(
+                itemsIndexed(
                     items = entries,
-                    key = { it.key },
-                    contentType = { "downloadEntry" },
-                ) { entry ->
+                    key = { _, e -> e.key },
+                    contentType = { _, _ -> "downloadEntry" },
+                ) { index, entry ->
                     val module = modulesByPackage[entry.packageName]
                     val installed = snapshot.versionNameOf(entry.packageName)
                     val code = snapshot.versionCodeOf(entry.packageName)
                     val outdated = module != null &&
                         ModuleUpdate.isUpdate(module.version, module.versionCode, installed, code)
-                    MiuixCard(
+                    val shape = when {
+                        entries.size == 1 -> ShapeTokens.card
+                        index == 0 -> xpShape(topStart = Radius.card, topEnd = Radius.card)
+                        index == entries.lastIndex -> xpShape(bottomStart = Radius.card, bottomEnd = Radius.card)
+                        else -> xpShape(0.dp)
+                    }
+                    Column(
                         Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp)
-                            .padding(bottom = 12.dp),
+                            .padding(horizontal = PagePad.gutter)
+                            .clip(shape)
+                            .background(MiuixTheme.colorScheme.surface),
                     ) {
-                        Column(
+                        Row(
                             Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                                .clickable(enabled = module != null) { module?.let(onOpenDetail) }
+                                .padding(horizontal = PagePad.content, vertical = Space.m),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Column(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .clip(xpShape(8.dp))
-                                    .clickable(enabled = module != null) { module?.let(onOpenDetail) }
-                                    .padding(vertical = 2.dp),
-                            ) {
+                            Column(Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        module?.name ?: entry.fileName,
+                                        style = MiuixTheme.textStyles.body1,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                    if (outdated) {
+                                        Spacer(Modifier.width(Space.xs))
+                                        XpTag(
+                                            text = "可更新 " + formatVersion(module.version),
+                                            color = MiuixTheme.colorScheme.onPrimaryContainer,
+                                            container = MiuixTheme.colorScheme.primaryContainer,
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(Space.xxs))
                                 Text(
-                                    module?.name ?: entry.fileName,
-                                    style = MiuixTheme.textStyles.body1,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                                    entry.packageName,
+                                    style = MiuixTheme.textStyles.footnote2.copy(fontFamily = FontFamily.Monospace),
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                 )
-                                val status = if (!installed.isNullOrBlank()) "已安装(" + formatVersion(installed) + ")" else "未安装"
-                                val meta = mutableListOf<String>()
-                                meta.add(formatVersion(entry.version))
-                                meta.add(readableSize(entry.size))
-                                meta.add(formatTime(entry.time))
-                                meta.add(status)
-                                if (outdated) meta.add("仓库已有 " + formatVersion(module.version))
+                                Spacer(Modifier.height(Space.xxs))
+                                val status = if (!installed.isNullOrBlank()) {
+                                    "已安装(" + formatVersion(installed) + ")"
+                                } else {
+                                    "未安装"
+                                }
                                 Text(
-                                    meta.joinToString(" · "),
+                                    listOf(
+                                        formatVersion(entry.version),
+                                        readableSize(entry.size),
+                                        formatTime(entry.time),
+                                        status,
+                                    ).joinToString(" · "),
                                     style = MiuixTheme.textStyles.footnote2.tabularNumbers(),
                                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                 )
                             }
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                MiuixTextButton(
-                                    text = "删除",
-                                    onClick = { onDelete(entry) },
-                                    enabled = !busy,
-                                    modifier = Modifier.heightIn(min = 48.dp),
-                                    colors = ButtonDefaults.textButtonColors(
-                                        textColor = MiuixTheme.colorScheme.error,
-                                    ),
-                                )
-                                Spacer(Modifier.weight(1f))
-                                MiuixButton(
-                                    onClick = { onInstall(entry) },
-                                    enabled = !busy,
-                                    modifier = Modifier.heightIn(min = 48.dp),
-                                ) {
-                                    Text("安装")
-                                }
-                            }
+                            Spacer(Modifier.width(Space.s))
+                            MiuixTextButton(
+                                text = "删除",
+                                onClick = { onDelete(entry) },
+                                enabled = !busy,
+                                colors = ButtonDefaults.textButtonColors(
+                                    color = Color.Transparent,
+                                    textColor = MiuixTheme.colorScheme.error,
+                                ),
+                                textStyle = MiuixTheme.textStyles.footnote1,
+                                insideMargin = PaddingValues(horizontal = Space.s, vertical = Space.xs),
+                            )
+                            XpCompactButton(
+                                text = "安装",
+                                onClick = { onInstall(entry) },
+                                enabled = !busy,
+                            )
                         }
                     }
                 }
@@ -1111,65 +1072,76 @@ internal fun RepoDetailScreen(
     cached: Boolean,
     busy: Boolean,
     readme: String?,
+    downloadTaskIds: Map<String, Long>,
+    downloadTask: (Long) -> DownloadCenter.Task?,
     versions: List<RepoStore.RemoteVersion> = emptyList(),
     versionsLoading: Boolean = false,
     onLoadVersions: (() -> Unit)? = null,
     onOpenVersion: ((RepoStore.RemoteVersion) -> Unit)? = null,
     onAction: () -> Unit,
-    onOpenStore: () -> Unit,
+    onOpenGitHub: () -> Unit,
 ) {
     val installedMatch = installed != null &&
         !ModuleUpdate.isUpdate(module.version, module.versionCode, installed, installedVersionCode)
     val actionLabel = if (cached) "安装" else "下载"
     val blocks = rememberMarkdownBlocks(readme)
     var showVersions by remember { mutableStateOf(false) }
+
     if (showVersions) {
-        RepoVersionsDialog(
+        RepoVersionsSheet(
             versions = versions,
             loading = versionsLoading,
-            currentVersion = module.version,
+            module = module,
+            downloadTaskIds = downloadTaskIds,
+            downloadTask = downloadTask,
             busy = busy,
             onRetry = { onLoadVersions?.invoke() },
-            onPick = { version ->
-                onOpenVersion?.invoke(version)
-            },
+            onPick = { version -> onOpenVersion?.invoke(version) },
             onDismiss = { showVersions = false },
         )
     }
+
     Column(Modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
-            contentPadding = PaddingValues(bottom = 16.dp),
+            contentPadding = PaddingValues(top = Space.s, bottom = Space.l),
         ) {
             item(key = "detail:header") {
                 MiuixCard(
                     Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp)
-                        .padding(top = 12.dp, bottom = 12.dp),
+                        .padding(horizontal = PagePad.gutter)
+                        .padding(bottom = Space.m),
                 ) {
-                    Column(Modifier.padding(16.dp)) {
+                    Column(Modifier.padding(PagePad.content)) {
                         Text(module.name, style = MiuixTheme.textStyles.headline2)
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            module.packageName,
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Spacer(Modifier.height(10.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                formatVersion(module.version),
-                                style = MiuixTheme.textStyles.footnote1.tabularNumbers(),
-                                fontWeight = FontWeight.Medium,
-                                color = MiuixTheme.colorScheme.primary,
+                                module.packageName,
+                                style = MiuixTheme.textStyles.footnote1.copy(fontFamily = FontFamily.Monospace),
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Spacer(Modifier.width(Space.s))
+                            IconButton(onClick = onOpenGitHub, cornerRadius = Radius.control) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_github),
+                                    contentDescription = "在 GitHub 打开模块仓库",
+                                    modifier = Modifier.size(IconSize.medium),
+                                    tint = MiuixTheme.colorScheme.onSurface,
+                                )
+                            }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            XpTag(
+                                text = formatVersion(module.version),
+                                color = MiuixTheme.colorScheme.onPrimaryContainer,
+                                container = MiuixTheme.colorScheme.primaryContainer.copy(alpha = Alpha.containerSoft),
                             )
                             if (module.author.isNotBlank()) {
-                                Spacer(Modifier.width(10.dp))
+                                Spacer(Modifier.width(Space.s))
                                 Text(
                                     module.author,
                                     style = MiuixTheme.textStyles.footnote1,
@@ -1180,7 +1152,7 @@ internal fun RepoDetailScreen(
                             }
                         }
                         if (installed != null) {
-                            Spacer(Modifier.height(6.dp))
+                            Spacer(Modifier.height(Space.s))
                             Text(
                                 "已安装 " + formatVersion(installed) + if (installedMatch) " · 已是最新" else " · 可更新",
                                 style = MiuixTheme.textStyles.footnote1.tabularNumbers(),
@@ -1196,7 +1168,7 @@ internal fun RepoDetailScreen(
                         if (module.createTime > 0L) times.add("创建 " + formatTime(module.createTime))
                         if (module.updateTime > 0L) times.add("更新 " + formatTime(module.updateTime))
                         if (times.isNotEmpty()) {
-                            Spacer(Modifier.height(6.dp))
+                            Spacer(Modifier.height(Space.xs))
                             Text(
                                 times.joinToString(" · "),
                                 style = MiuixTheme.textStyles.footnote2.tabularNumbers(),
@@ -1204,31 +1176,16 @@ internal fun RepoDetailScreen(
                             )
                         }
                     }
-                }
-            }
-
-            item(key = "detail:compat") {
-                CompatibilityCard(module)
-            }
-
-            if (onLoadVersions != null) {
-                item(key = "detail:versions") {
-                    MiuixCard(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp)
-                            .padding(bottom = 12.dp),
-                    ) {
+                    if (onLoadVersions != null) {
                         Row(
                             Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .clip(xpShape(16.dp))
+                                .heightIn(min = RowMetrics.compact)
                                 .clickable {
                                     showVersions = true
                                     if (versions.isEmpty() && !versionsLoading) onLoadVersions()
                                 }
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                                .padding(horizontal = PagePad.content, vertical = Space.m),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
@@ -1240,7 +1197,7 @@ internal fun RepoDetailScreen(
                             Icon(
                                 Icons.Rounded.ChevronRight,
                                 null,
-                                Modifier.size(20.dp),
+                                Modifier.size(IconSize.medium),
                                 tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                             )
                         }
@@ -1248,112 +1205,101 @@ internal fun RepoDetailScreen(
                 }
             }
 
+            item(key = "detail:compat") { CompatibilityCard(module) }
+
             if (module.summary.isNotBlank()) {
                 item(key = "detail:summary") {
                     GroupHeader("简介")
                     MiuixCard(
                         Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp)
-                            .padding(bottom = 12.dp),
+                            .padding(horizontal = PagePad.gutter)
+                            .padding(bottom = Space.m),
                     ) {
                         Text(
                             module.summary,
                             style = MiuixTheme.textStyles.body2,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            modifier = Modifier.padding(16.dp),
+                            modifier = Modifier.padding(PagePad.content),
                         )
                     }
                 }
             }
 
             if (!readme.isNullOrBlank()) {
-                item(key = "detail:readme") {
-                    GroupHeader("说明")
-                }
-                markdownItems(blocks)
+                item(key = "detail:readme") { GroupHeader("说明") }
+                markdownItems(blocks, horizontalPadding = PagePad.gutter)
             }
         }
-        MiuixButton(
+        XpPrimaryButton(
+            text = actionLabel,
             onClick = onAction,
-            enabled = !busy,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp)
-                .padding(top = 12.dp, bottom = 8.dp)
-                .height(52.dp),
-            cornerRadius = 16.dp,
-        ) {
-            if (busy) Spinner(color = MiuixTheme.colorScheme.onPrimary) else Text(actionLabel)
-        }
-        MiuixTextButton(
-            text = "在仓库中查看",
-            onClick = onOpenStore,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 12.dp, end = 12.dp, bottom = 16.dp)
-                .height(48.dp),
+                .navigationBarsPadding()
+                .padding(horizontal = PagePad.gutter, vertical = Space.m),
+            busy = busy || RepoStore.DownloadEntry.keyOf(module.packageName, module.version) in downloadTaskIds,
         )
     }
 }
 
 @Composable
-private fun RepoVersionsDialog(
+private fun RepoVersionsSheet(
     versions: List<RepoStore.RemoteVersion>,
     loading: Boolean,
-    currentVersion: String,
+    module: RepoStore.RepoModule,
+    downloadTaskIds: Map<String, Long>,
+    downloadTask: (Long) -> DownloadCenter.Task?,
     busy: Boolean,
     onRetry: () -> Unit,
     onPick: (RepoStore.RemoteVersion) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    XPatchDialog(
+    BottomSheet(
         onDismiss = onDismiss,
-        title = "历史版本",
-        actions = listOf(DialogAction("关闭", onClick = onDismiss)),
+        header = { SheetHeader(title = "历史版本", onDismiss = onDismiss) },
     ) {
+        Spacer(Modifier.height(Space.s))
         when {
             loading -> {
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 24.dp),
+                        .padding(vertical = Space.xl),
                     contentAlignment = Alignment.Center,
                 ) {
                     Spinner()
                 }
             }
+
             versions.isEmpty() -> {
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 16.dp),
+                        .padding(vertical = Space.l),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
-                        "没有可用的历史版本",
+                        "无可用历史版本",
                         style = MiuixTheme.textStyles.footnote1,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
-                    Spacer(Modifier.height(10.dp))
-                    MiuixTextButton(text = "重新加载", onClick = onRetry, modifier = Modifier.heightIn(min = 48.dp))
+                    Spacer(Modifier.height(Space.s))
+                    XpCompactButton(text = "重试", onClick = onRetry)
                 }
             }
+
             else -> {
-                versions.forEachIndexed { index, version ->
-                    if (index > 0) {
-                        HorizontalDivider(
-                            color = MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.3f),
-                        )
-                    }
-                    val isCurrent = version.version == currentVersion
+                versions.forEach { version ->
+                    val isCurrent = version.version == module.version
+                    val id = downloadTaskIds[RepoStore.DownloadEntry.keyOf(module.packageName, version.version)]
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .clip(xpShape(8.dp))
-                            .clickable(enabled = !busy && !isCurrent) { onPick(version) }
-                            .padding(horizontal = 8.dp, vertical = 12.dp),
+                            .heightIn(min = RowMetrics.compact)
+                            .clip(xpShape(Radius.tag))
+                            .clickable(enabled = !busy && !isCurrent && id == null) { onPick(version) }
+                            .padding(horizontal = Space.xs, vertical = Space.s),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f)) {
@@ -1378,28 +1324,14 @@ private fun RepoVersionsDialog(
                                 )
                             }
                         }
-                        if (!isCurrent) {
-                            Text(
-                                "下载",
-                                style = MiuixTheme.textStyles.footnote1,
-                                fontWeight = FontWeight.Medium,
-                                color = if (busy) {
-                                    MiuixTheme.colorScheme.onSurfaceVariantSummary
-                                } else {
-                                    MiuixTheme.colorScheme.onPrimaryContainer
-                                },
-                                maxLines = 1,
-                                softWrap = false,
-                                modifier = Modifier
-                                    .clip(xpShape(14.dp))
-                                    .background(
-                                        if (busy) {
-                                            MiuixTheme.colorScheme.surfaceContainerHigh
-                                        } else {
-                                            MiuixTheme.colorScheme.primaryContainer
-                                        },
-                                    )
-                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                        if (id != null) {
+                            downloadTask(id)?.let { DownloadProgressRing(it) }
+                        } else if (!isCurrent) {
+                            XpCompactButton(
+                                text = "下载",
+                                onClick = { onPick(version) },
+                                modifier = Modifier.widthIn(min = ListMetrics.labelWidth),
+                                enabled = !busy,
                             )
                         }
                     }
@@ -1421,10 +1353,10 @@ private fun CompatibilityCard(module: RepoStore.RepoModule) {
     MiuixCard(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp)
-            .padding(bottom = 12.dp),
+            .padding(horizontal = PagePad.gutter)
+            .padding(bottom = Space.m),
     ) {
-        Column(Modifier.padding(16.dp)) {
+        Column(Modifier.padding(PagePad.content)) {
             if (supports.isNotEmpty()) {
                 Text(
                     supports.joinToString(" · "),
@@ -1433,10 +1365,9 @@ private fun CompatibilityCard(module: RepoStore.RepoModule) {
                 )
             }
             if (scopes.isNotEmpty()) {
-                if (supports.isNotEmpty()) Spacer(Modifier.height(10.dp))
+                if (supports.isNotEmpty()) Spacer(Modifier.height(Space.s))
                 Text(
-                    "作用域 " + scopes.size + " 个：" + scopes.take(8).joinToString("、") +
-                        if (scopes.size > 8) " 等" else "",
+                    "作用域 " + scopes.size + " 个：" + scopes.joinToString("、"),
                     style = MiuixTheme.textStyles.footnote1.tabularNumbers(),
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )

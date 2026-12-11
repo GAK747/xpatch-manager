@@ -24,6 +24,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.xpatch.ui.theme.AnimationQuality
+import io.xpatch.ui.theme.ControlHeight
 import io.xpatch.ui.theme.LocalAnimationQuality
 import io.xpatch.ui.theme.xpShape
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -37,7 +38,7 @@ fun JellySwitch(
     trackHeight: Dp = 32.dp,
     onSettled: (() -> Unit)? = null,
 ) {
-    val margin = 6.dp
+    val margin = 4.dp
     val knob = trackHeight - margin * 2
     val travel = trackWidth - knob - margin * 2
 
@@ -110,9 +111,7 @@ fun JellySwitch(
     Box(
         modifier = modifier
             .width(trackWidth)
-            .height(trackHeight)
-            .clip(xpShape(trackHeight / 2))
-            .background(lerpColor(offColor, onColor, trackColor.value))
+            .height(ControlHeight.min)
             .toggleable(
                 value = checked,
                 enabled = enabled,
@@ -125,16 +124,25 @@ fun JellySwitch(
                 },
             )
             .then(if (enabled) Modifier else Modifier.graphicsLayer { alpha = 0.45f }),
-        contentAlignment = Alignment.CenterStart,
+        contentAlignment = Alignment.Center,
     ) {
         Box(
             modifier = Modifier
-                .graphicsLayer { translationX = left.toPx() }
-                .width(knobWidth)
-                .height(knob)
-                .clip(xpShape(knob / 2))
-                .background(knobColor),
-        )
+                .width(trackWidth)
+                .height(trackHeight)
+                .clip(xpShape(trackHeight / 2))
+                .background(lerpColor(offColor, onColor, trackColor.value)),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Box(
+                modifier = Modifier
+                    .graphicsLayer { translationX = left.toPx() }
+                    .width(knobWidth)
+                    .height(knob)
+                    .clip(xpShape(knob / 2))
+                    .background(knobColor),
+            )
+        }
     }
 }
 

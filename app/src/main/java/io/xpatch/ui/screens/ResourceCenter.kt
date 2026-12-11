@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import io.xpatch.data.BackupArchive
 import io.xpatch.data.DiagLog
+import io.xpatch.data.DownloadCenter
 import io.xpatch.data.ExportStore
 import io.xpatch.data.ManagerServices
 import io.xpatch.data.OnlinePackageStore
@@ -14,6 +15,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -21,10 +23,7 @@ import kotlinx.coroutines.withContext
 internal data class RepoState(
     val modules: List<RepoStore.RepoModule> = emptyList(),
     val busy: Boolean = false,
-    val downloadPkg: String? = null,
-    val downloadProgress: Int = 0,
-    val downloadDoneTick: Int = 0,
-    val downloadTaskId: Long? = null,
+    val downloadTaskIds: Map<String, Long> = emptyMap(),
     val error: String? = null,
 )
 
@@ -47,20 +46,19 @@ internal class RepoCenter(
         _state.update { it.copy(error = error) }
     }
 
-    fun setDownloadPkg(pkg: String?) {
-        _state.update { it.copy(downloadPkg = pkg) }
-    }
-
-    fun setDownloadProgress(progress: Int) {
-        _state.update { it.copy(downloadProgress = progress) }
-    }
-
-    fun setDownloadTaskId(id: Long?) {
-        _state.update { it.copy(downloadTaskId = id) }
-    }
-
-    fun bumpDownloadDoneTick() {
-        _state.update { it.copy(downloadDoneTick = it.downloadDoneTick + 1) }
+    fun startDownload(module: RepoStore.RepoModule, version: RepoStore.RemoteVersion?): Boolean {
+        val key = RepoStore.DownloadEntry.keyOf(module.packageName, version?.version ?: module.version)
+        if (key in state.value.downloadTaskIds) return false
+        val id = DownloadCenter.startModule(services.context, services.repoStore, module, version)
+        _state.update { it.copy(downloadTaskIds = it.downloadTaskIds + (key to id), error = null) }
+        viewModelScope.launch {
+            DownloadCenter.tasks.first { tasks ->
+                val task = tasks[id]
+                task == null || task.done || task.failed != null
+            }
+            _state.update { it.copy(downloadTaskIds = it.downloadTaskIds - key) }
+        }
+        return true
     }
 }
 

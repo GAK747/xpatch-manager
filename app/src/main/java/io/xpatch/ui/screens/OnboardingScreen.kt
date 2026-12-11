@@ -33,12 +33,13 @@ import androidx.compose.ui.unit.dp
 import io.xpatch.data.ManagerServices
 import io.xpatch.data.PermissionCenter
 import io.xpatch.data.ShellStatus
+import io.xpatch.ui.components.XpPrimaryButton
+import io.xpatch.ui.components.XpTag
 import io.xpatch.ui.util.rememberShowMessage
 import top.yukonga.miuix.kmp.basic.Text
-import io.xpatch.ui.theme.xpShape
-import top.yukonga.miuix.kmp.basic.Button as MiuixButton
+import io.xpatch.ui.theme.ControlHeight
+import io.xpatch.ui.theme.ShapeTokens
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Text as MiuixText
 import top.yukonga.miuix.kmp.basic.TextButton as MiuixTextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 @Composable
@@ -123,7 +124,7 @@ internal fun OnboardingScreen(
             .navigationBarsPadding()
             .padding(horizontal = 20.dp),
     ) {
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(16.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 if (step == 0) "免责声明" else "所需权限",
@@ -137,7 +138,7 @@ internal fun OnboardingScreen(
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
         }
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(2.dp))
         Text(
             if (step == 0) {
                 "开始使用前，请先阅读并同意免责声明"
@@ -147,7 +148,7 @@ internal fun OnboardingScreen(
             style = MiuixTheme.textStyles.footnote1,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(16.dp))
         Box(Modifier.weight(1f)) {
             if (step == 0) {
                 Column(
@@ -171,7 +172,7 @@ internal fun OnboardingScreen(
                     Modifier
                         .fillMaxSize()
                         .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     items.forEach { item ->
                         PermissionRow(
@@ -221,9 +222,9 @@ private fun PermissionRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(xpShape(16.dp))
+            .clip(ShapeTokens.card)
             .background(card)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
@@ -232,7 +233,7 @@ private fun PermissionRow(
                 style = MiuixTheme.textStyles.body1,
                 fontWeight = FontWeight.Medium,
             )
-            Spacer(Modifier.height(3.dp))
+            Spacer(Modifier.height(2.dp))
             Text(
                 item.reason,
                 style = MiuixTheme.textStyles.footnote1,
@@ -240,19 +241,12 @@ private fun PermissionRow(
             )
         }
         Spacer(Modifier.width(12.dp))
-        Box(
-            Modifier
-                .clip(xpShape(10.dp))
-                .background(if (granted) grantedColor else Color.Transparent)
-                .padding(horizontal = 10.dp, vertical = 5.dp),
-        ) {
-            Text(
-                if (granted) "已授权" else "未授权",
-                style = MiuixTheme.textStyles.footnote2,
-                color = if (granted) grantedOn else hintColor,
-            )
-        }
-        Spacer(Modifier.width(10.dp))
+        XpTag(
+            text = if (granted) "已授权" else "未授权",
+            color = if (granted) grantedOn else hintColor,
+            container = if (granted) grantedColor else Color.Transparent,
+        )
+        Spacer(Modifier.width(8.dp))
         Box(
             Modifier.width(64.dp),
             contentAlignment = Alignment.Center,
@@ -291,10 +285,12 @@ private fun OnboardingButton(
     onClick: () -> Unit,
 ) {
     if (primary) {
-        MiuixButton(onClick = onClick, modifier = modifier.height(48.dp)) {
-            MiuixText(label, style = MiuixTheme.textStyles.button)
-        }
+        XpPrimaryButton(text = label, onClick = onClick, modifier = modifier)
     } else {
-        MiuixTextButton(text = label, onClick = onClick, modifier = modifier.height(48.dp))
+        MiuixTextButton(
+            text = label,
+            onClick = onClick,
+            modifier = modifier.height(ControlHeight.primary),
+        )
     }
 }

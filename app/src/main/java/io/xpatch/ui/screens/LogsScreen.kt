@@ -1,12 +1,30 @@
 package io.xpatch.ui.screens
+
+import android.content.ClipData
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,18 +35,26 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -39,42 +65,78 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import android.content.ClipData
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.xpatch.data.CrashCatalog
 import io.xpatch.data.CrashExporter
 import io.xpatch.data.CrashReport
+import io.xpatch.data.EnvInfoCollector
+import io.xpatch.data.PermissionCenter
 import io.xpatch.data.RuntimeLogStore
-import io.xpatch.data.UserDirectory
 import io.xpatch.data.XpUser
+import io.xpatch.ui.components.EmptyState
 import io.xpatch.ui.components.PullRefreshBox
 import io.xpatch.ui.components.SearchField
-import io.xpatch.ui.components.UserTabs
-import io.xpatch.ui.util.rememberShowMessage
-import top.yukonga.miuix.kmp.window.WindowListPopup
-import top.yukonga.miuix.kmp.basic.ListPopupColumn
-import top.yukonga.miuix.kmp.basic.DropdownItem
-import top.yukonga.miuix.kmp.basic.DropdownImpl
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
+import io.xpatch.ui.components.SegmentedControl
+import io.xpatch.ui.components.Spinner
+import io.xpatch.ui.components.XpCompactButton
+import io.xpatch.ui.components.XpDiagnosticDialog
+import io.xpatch.ui.components.XpTag
+import io.xpatch.ui.format.tabularNumbers
+import io.xpatch.ui.theme.Alpha
+import io.xpatch.ui.theme.AnimationQuality
+import io.xpatch.ui.theme.ControlHeight
+import io.xpatch.ui.theme.IconSize
+import io.xpatch.ui.theme.ListMetrics
+import io.xpatch.ui.theme.LocalAnimationQuality
+import io.xpatch.ui.theme.Motion
+import io.xpatch.ui.theme.PagePad
+import io.xpatch.ui.theme.Radius
+import io.xpatch.ui.theme.RowMetrics
+import io.xpatch.ui.theme.ShapeTokens
+import io.xpatch.ui.theme.Space
+import io.xpatch.ui.theme.adaptiveDialogContentHeight
 import io.xpatch.ui.theme.xpShape
+import io.xpatch.ui.util.rememberListBottomPadding
+import io.xpatch.ui.util.rememberShowMessage
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import top.yukonga.miuix.kmp.basic.Button as MiuixButton
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.Card as MiuixCard
+import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.IconButton
+import top.yukonga.miuix.kmp.basic.ListPopupDefaults
+import top.yukonga.miuix.kmp.basic.PopupPositionProvider
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton as MiuixTextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.window.WindowListPopup
+
+private const val RUNTIME_HEADER_KEY = "state:runtime-header"
+
 @Composable
 internal fun LogsScreen(
     runtime: RuntimeLogsState,
@@ -85,14 +147,13 @@ internal fun LogsScreen(
     onRefreshRuntime: () -> Unit,
     onRequestStorage: () -> Unit,
     onLoadMoreRuntime: () -> Unit,
-    onClearRuntime: suspend () -> RuntimeLogStore.ClearResult,
     onClearCrashes: suspend (own: Boolean, host: Boolean) -> Boolean,
     onRefreshCrashes: () -> Unit = {},
     onExport: (
         String,
         String,
         (suspend ((String) -> Unit) -> Unit)?,
-        (suspend () -> java.io.File)?,
+        (suspend () -> File)?,
     ) -> Unit,
     onOpenModule: (LogGroup) -> Unit,
     listLogFiles: suspend () -> List<RuntimeLogStore.LogFileInfo> = { emptyList() },
@@ -117,6 +178,7 @@ internal fun LogsScreen(
     var confirmCrashClear by remember { mutableStateOf(false) }
     var clearGroups by remember { mutableStateOf<List<ClearRuntimeGroup>>(emptyList()) }
     var crashUsage by remember { mutableStateOf(CrashCatalog.Usage(0, 0L, 0, 0L)) }
+    var diagDetail by remember { mutableStateOf<String?>(null) }
     val appContext = LocalContext.current.applicationContext
     val expandedEntries = remember { mutableStateMapOf<String, Boolean>() }
 
@@ -145,6 +207,10 @@ internal fun LogsScreen(
             targets.forEach { target -> cache[target] = labelOf(target) }
             cache
         }
+    }
+    val targetLabels = remember(labels) {
+        val counts = labels.values.groupingBy { it }.eachCount()
+        labels.filterValues { counts[it] == 1 }
     }
 
     val computed by produceState(
@@ -197,9 +263,7 @@ internal fun LogsScreen(
                 }
             }
             FullSearchResult(
-                entries = hits.sortedWith(
-                    compareByDescending<RuntimeLogStore.Entry> { it.timeMillis },
-                ),
+                entries = hits.sortedWith(compareByDescending { it.timeMillis }),
                 query = searchQuery,
             )
         }
@@ -237,24 +301,27 @@ internal fun LogsScreen(
         it.query == searchQuery && state.tab == LogsTab.Runtime
     }
     val base = searchMerged?.base ?: ready
-
     val rows = remember(base, state.view) {
         base?.let { buildRows(it, state.view) }.orEmpty()
     }
-
     val needle = state.crashQuery.trim()
     val shownCrashes = remember(crashes, needle) {
         if (needle.isEmpty()) crashes else crashes.filter { crashMatches(it, needle) }
     }
 
     val listState = if (state.tab == LogsTab.Runtime) state.runtimeList else state.crashesList
-    val atLatest by remember(listState) {
+    val atLatest by remember(listState, rows) {
         derivedStateOf {
             val info = listState.layoutInfo
             val total = info.totalItemsCount
             val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: -1
             if (state.timeOrder == TimeOrder.NewestFirst) {
-                listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset < 8
+                val first = info.visibleItemsInfo.firstOrNull()
+                if (first?.key == RUNTIME_HEADER_KEY) {
+                    info.visibleItemsInfo.getOrNull(1)?.key == rows.firstOrNull()?.key
+                } else {
+                    first?.key == rows.firstOrNull()?.key && listState.firstVisibleItemScrollOffset < 8
+                }
             } else {
                 total == 0 || lastVisible >= total - 1
             }
@@ -273,9 +340,7 @@ internal fun LogsScreen(
         newestKey != null &&
         state.seenNewest != null &&
         newestKey != state.seenNewest
-
     val totalLoaded = runtime.entries.size
-    val matched = base?.matched ?: 0
 
     val exportOptions = remember(state.tab, base, shownCrashes, crashes, runtime.snapshot) {
         buildExportOptions(
@@ -304,7 +369,7 @@ internal fun LogsScreen(
         Column(Modifier.fillMaxSize()) {
             LogsTopBar(
                 tab = state.tab,
-                filterActive = state.filterActive,
+                filterActive = state.panelChanged,
                 menuOpen = menuOpen,
                 onMenuOpenChange = { menuOpen = it },
                 exportOptions = exportOptions,
@@ -312,18 +377,36 @@ internal fun LogsScreen(
                 else crashes.isNotEmpty(),
                 onTabChange = { state.tab = it },
                 onOpenFilter = { filterOpen = true },
-                users = users,
-                viewUser = viewUser,
-                onViewUserChange = onViewUserChange,
                 onExport = { option ->
                     menuOpen = false
                     scope.launch {
-                        when {
-                            option.archive != null -> onExport(option.fileName, "", null, option.archive)
-                            option.stream != null -> onExport(option.fileName, "", option.stream, null)
-                            else -> {
-                                val text = withContext(Dispatchers.Default) { option.build() }
-                                onExport(option.fileName, text, null, null)
+                        if (option.archive != null) {
+                            onExport(option.fileName, "", null, option.archive)
+                        } else {
+                            option.stream?.let { stream -> onExport(option.fileName, "", stream, null) }
+                        }
+                    }
+                },
+                onOpenEnvDiag = {
+                    menuOpen = false
+                    scope.launch {
+                        diagDetail = withContext(Dispatchers.IO) {
+                            val extras = buildMap {
+                                put("已加载日志条数", totalLoaded.toString())
+                                put("日志访问权限", runtime.hasAccess.toString())
+                                put("失败文件数", (runtime.snapshot?.failures?.size ?: 0).toString())
+                                put("崩溃记录数", crashes.size.toString())
+                                runtime.error?.let { put("读取异常", it) }
+                            }
+                            buildString {
+                                append(EnvInfoCollector.collect(appContext, extras))
+                                val failures = runtime.snapshot?.failures.orEmpty()
+                                if (failures.isNotEmpty()) {
+                                    append("\n\n[读取失败文件]\n")
+                                    failures.forEach { failure ->
+                                        append(failure.path).append("\n-> ").append(failure.reason).append("\n")
+                                    }
+                                }
                             }
                         }
                     }
@@ -354,85 +437,111 @@ internal fun LogsScreen(
                 },
             )
 
-            if (users.size > 1 && state.tab == LogsTab.Runtime) {
-                UserTabs(
-                    users = users,
-                    selected = viewUser,
-                    onSelect = onViewUserChange,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                )
-            }
-
-            if (state.tab == LogsTab.Runtime) {
-                SearchField(
-                    value = queryText,
-                    onValueChange = { queryText = it },
-                    placeholder = "搜索日志",
-                )
-            } else {
-                SearchField(
-                    value = crashQueryText,
-                    onValueChange = { crashQueryText = it },
-                    placeholder = "搜索崩溃",
-                )
-            }
-
             if (state.tab == LogsTab.Runtime) {
                 val snapshot = runtime.snapshot
                 val truncated = snapshot?.headTruncated == true
                 val readFailed = snapshot?.failures?.isNotEmpty() == true
                 val privateDir = snapshot?.hasPrivateDir == true
-                val showStatus = base != null &&
-                    (totalLoaded > 0 || base.filtered || truncated || readFailed || privateDir || users.size > 1)
-                if (showStatus) {
-                    SlimStatusLine(
-                        matched = base.matched,
-                        loaded = totalLoaded,
-                        filtered = base.filtered,
-                        snapshot = snapshot,
-                        refreshing = runtime.refreshing,
-                        fullSearching = fullSearching,
-                        fullSearchHits = searchMerged?.base?.matched,
-                        privateDirHint = privateDir,
-                        onReset = {
-                            state.resetFilters()
-                            queryText = ""
-                        },
-                        userLabel = if (users.size > 1) UserDirectory.labelOf(viewUser) else "",
-                    )
+                val showStatus = readFailed || (base != null &&
+                    (totalLoaded > 0 || base.filtered || truncated || privateDir))
+                var failureExpanded by remember(viewUser, snapshot?.failures) { mutableStateOf(false) }
+                val reset = {
+                    state.resetFilters()
+                    queryText = ""
                 }
-                RuntimeLogList(
-                    runtime = runtime,
-                    state = state,
-                    rows = rows,
-                    base = base,
-                    computing = computing,
-                    fullSearchActive = searchMerged != null,
-                    listState = listState,
-                    hasNew = hasNew,
-                    expandedEntries = expandedEntries,
-                    labelOf = labelOf,
-                    modifier = Modifier.weight(1f),
-                    onToggleEntry = { id -> expandedEntries[id] = !(expandedEntries[id] ?: false) },
-                    onOpenModule = onOpenModule,
-                    onLoadMore = onLoadMoreRuntime,
-                    onCopy = { entry ->
-                        scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("XPatch", entry.fullText))) }
-                        showMessage("已复制 " + entry.timeText)
-                    },
-                    onRefresh = onRefreshRuntime,
-                    onRequestStorage = onRequestStorage,
-                    onJumpLatest = {
-                        val target = if (state.timeOrder == TimeOrder.NewestFirst) 0 else rows.lastIndex
-                        if (target >= 0) scope.launch { listState.animateScrollToItem(target) }
-                        state.seenNewest = ready?.newestKey
-                    },
-                    onReset = {
-                        state.resetFilters()
-                        queryText = ""
-                    },
-                )
+                val header: @Composable () -> Unit = {
+                    Column(Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = PagePad.gutter),
+                            horizontalArrangement = Arrangement.spacedBy(Space.s),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            SearchField(
+                                value = queryText,
+                                onValueChange = { queryText = it },
+                                placeholder = "搜索日志",
+                                modifier = Modifier.weight(1f),
+                                outsidePadding = PaddingValues(0.dp),
+                            )
+                            if (users.size > 1) {
+                                LogUserMenu(users, viewUser, onViewUserChange)
+                            }
+                        }
+                        if (showStatus) {
+                            SlimStatusLine(
+                                matched = base?.matched ?: totalLoaded,
+                                loaded = totalLoaded,
+                                filtered = base?.filtered == true,
+                                snapshot = snapshot,
+                                error = runtime.error,
+                                expanded = failureExpanded,
+                                onToggleFailure = { failureExpanded = !failureExpanded },
+                                truncated = runtime.truncated,
+                                refreshing = runtime.refreshing,
+                                fullSearching = fullSearching,
+                                fullSearchHits = searchMerged?.base?.matched,
+                                privateDirHint = privateDir,
+                                onReset = reset,
+                                onReload = onRefreshRuntime,
+                            )
+                        }
+                        if (snapshot != null && runtime.error != null && !readFailed) {
+                            Box(Modifier.padding(horizontal = PagePad.gutter)) {
+                                LogFailureCard(error = runtime.error, failures = emptyList(), onRetry = onRefreshRuntime)
+                            }
+                        }
+                    }
+                }
+                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                    val available = maxHeight - rememberListBottomPadding(true)
+                    val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+                    val controls = ControlHeight.search + Space.s + RowMetrics.twoLine
+                    val scrollHeader = available < controls * fontScale + RowMetrics.compact +
+                        adaptiveDialogContentHeight(ListMetrics.logMaxHeightFraction)
+                    Column(Modifier.fillMaxSize()) {
+                        if (!scrollHeader) header()
+                        RuntimeLogList(
+                            runtime = runtime,
+                            state = state,
+                            rows = rows,
+                            base = base,
+                            computing = computing,
+                            fullSearchActive = searchMerged != null,
+                            listState = listState,
+                            hasNew = hasNew,
+                            expandedEntries = expandedEntries,
+                            labelOf = labelOf,
+                            targetLabels = targetLabels,
+                            modifier = Modifier.weight(1f),
+                            scrollingHeader = if (scrollHeader) header else null,
+                            onToggleEntry = { id -> expandedEntries[id] = !(expandedEntries[id] ?: false) },
+                            onOpenModule = onOpenModule,
+                            onLoadMore = onLoadMoreRuntime,
+                            onCopy = { entry ->
+                                scope.launch {
+                                    clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("XPatch", entry.fullText)))
+                                }
+                                showMessage("已复制 " + entry.timeText)
+                            },
+                            onRefresh = onRefreshRuntime,
+                            onRequestStorage = onRequestStorage,
+                            onJumpLatest = {
+                                val index = if (state.timeOrder == TimeOrder.NewestFirst) 0 else rows.lastIndex
+                                val offset = if (scrollHeader) 1 else 0
+                                if (index >= 0) scope.launch { listState.animateScrollToItem(index + offset) }
+                                state.seenNewest = ready?.newestKey
+                            },
+                            onReset = reset,
+                        )
+                    }
+                }
             } else {
+                SearchField(
+                    value = crashQueryText,
+                    onValueChange = { crashQueryText = it },
+                    placeholder = "搜索崩溃",
+                    outsidePadding = PaddingValues(horizontal = PagePad.gutter),
+                )
                 if (crashes.isNotEmpty()) {
                     SlimStatusLine(
                         matched = shownCrashes.size,
@@ -460,6 +569,17 @@ internal fun LogsScreen(
                     },
                 )
             }
+        }
+
+        diagDetail?.let { detail ->
+            XpDiagnosticDialog(
+                title = "环境与诊断信息",
+                summary = "运行环境与日志文件状态快照",
+                code = if (runtime.snapshot?.failures?.isNotEmpty() == true) "LOG-PARTIAL" else "DIAG-OK",
+                technicalDetail = detail,
+                onDismiss = { diagDetail = null },
+                onCopied = { showMessage("已复制诊断信息") },
+            )
         }
 
         if (filterOpen) {
@@ -500,18 +620,18 @@ internal fun LogsScreen(
                         if (clearOwn) {
                             val cleared = onClearCrashes(true, false)
                             ok = ok && cleared
-                            messages.append(if (messages.isEmpty()) "" else "；").append("管理器崩溃记录已清理")
+                            messages.append(if (messages.isEmpty()) "" else "；").append("管理器崩溃已清理")
                         }
                         if (clearHost) {
                             val cleared = onClearCrashes(false, true)
                             ok = ok && cleared
-                            messages.append(if (messages.isEmpty()) "" else "；").append("宿主崩溃记录已清理")
+                            messages.append(if (messages.isEmpty()) "" else "；").append("宿主崩溃已清理")
                         }
-                        if (messages.isEmpty()) messages.append("没有选择任何内容")
+                        if (messages.isEmpty()) messages.append("未选择清理项")
                         crashUsage = withContext(Dispatchers.IO) { CrashCatalog.usage(appContext) }
                         outcome = ClearOutcome(
                             ok = ok,
-                            title = if (ok) "清理完成" else "部分内容未清理",
+                            title = if (ok) "清理完成" else "部分清理失败",
                             message = messages.toString(),
                         )
                         onRefreshRuntime()
@@ -522,8 +642,7 @@ internal fun LogsScreen(
 
         if (confirmCrashClear) {
             ClearConfirmDialog(
-                tab = state.tab,
-                scope = clearScope(state.tab, runtime, crashUsage, base),
+                scope = clearScope(crashUsage),
                 onConfirm = {
                     confirmCrashClear = false
                     scope.launch {
@@ -531,7 +650,7 @@ internal fun LogsScreen(
                         crashUsage = withContext(Dispatchers.IO) { CrashCatalog.usage(appContext) }
                         outcome = ClearOutcome(
                             ok = ok,
-                            title = if (ok) "清理完成" else "部分内容未清理",
+                            title = if (ok) "清理完成" else "部分清理失败",
                             message = if (ok) "崩溃记录已清理" else "部分崩溃记录未能删除",
                         )
                         onRefreshRuntime()
@@ -558,31 +677,24 @@ private fun LogsTopBar(
     onTabChange: (LogsTab) -> Unit,
     onOpenFilter: () -> Unit,
     onExport: (LogExportOption) -> Unit,
+    onOpenEnvDiag: () -> Unit,
     onClear: () -> Unit,
     onDoubleTap: () -> Unit = {},
-    users: List<XpUser> = emptyList(),
-    viewUser: Int = 0,
-    onViewUserChange: (Int) -> Unit = {},
 ) {
+    val tabLabels = remember { LogsTab.entries.map { it.label } }
     Row(
         Modifier
             .fillMaxWidth()
             .pointerInput(Unit) { detectTapGestures(onDoubleTap = { onDoubleTap() }) }
-            .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(start = PagePad.gutter, end = Space.s, top = Space.s, bottom = Space.s),
+        horizontalArrangement = Arrangement.spacedBy(Space.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        LogsPill(
-            text = LogsTab.Runtime.label,
-            selected = tab == LogsTab.Runtime,
-            onClick = { onTabChange(LogsTab.Runtime) },
-        )
-        LogsPill(
-            text = LogsTab.Crashes.label,
-            selected = tab == LogsTab.Crashes,
-            onClick = { onTabChange(LogsTab.Crashes) },
-        )
-        Spacer(Modifier.weight(1f))
+        SegmentedControl(
+            options = tabLabels,
+            selectedIndex = LogsTab.entries.indexOf(tab),
+            modifier = Modifier.weight(1f),
+        ) { index -> onTabChange(LogsTab.entries[index]) }
         TopBarIcon(
             icon = Icons.Rounded.Tune,
             description = "筛选与排序",
@@ -592,40 +704,135 @@ private fun LogsTopBar(
         Box {
             TopBarIcon(
                 icon = Icons.Rounded.MoreVert,
-                description = "更多日志操作",
+                description = "更多操作",
+                highlighted = menuOpen,
                 onClick = { onMenuOpenChange(true) },
             )
-            WindowListPopup(
-                show = menuOpen,
-                onDismissRequest = { onMenuOpenChange(false) },
-            ) {
-                ListPopupColumn {
-                    val clearLabel =
-                        if (tab == LogsTab.Runtime) "清理运行日志…" else "清理崩溃记录…"
-                    val entries = exportOptions.map { option ->
-                        DropdownItem(
-                            text = option.label,
-                            summary = option.description,
-                            enabled = option.hasContent,
-                        )
-                    } + DropdownItem(text = clearLabel, enabled = canClear)
-                    entries.forEachIndexed { index, item ->
-                        DropdownImpl(
-                            item = item,
-                            optionSize = entries.size,
-                            isSelected = false,
-                            index = index,
-                            onSelectedIndexChange = {
-                                if (index < exportOptions.size) {
-                                    onExport(exportOptions[index])
-                                } else {
-                                    onClear()
-                                }
-                            },
-                        )
-                    }
+            LogMenu(menuOpen, onDismiss = { onMenuOpenChange(false) }) {
+                exportOptions.forEach { option ->
+                    LogMenuAction(option.label, enabled = option.hasContent) { onExport(option) }
+                }
+                LogMenuAction("环境与诊断", onClick = onOpenEnvDiag)
+                LogMenuAction(
+                    text = if (tab == LogsTab.Runtime) "清理运行日志" else "清理崩溃记录",
+                    enabled = canClear,
+                    destructive = true,
+                    onClick = onClear,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LogUserMenu(users: List<XpUser>, viewUser: Int, onSelect: (Int) -> Unit) {
+    val current = users.firstOrNull { it.id == viewUser }?.label ?: "用户 $viewUser"
+    val keyboard = LocalSoftwareKeyboardController.current
+    var open by remember { mutableStateOf(false) }
+    val reduced = LocalAnimationQuality.current == AnimationQuality.REDUCED
+    val arrow by animateFloatAsState(
+        targetValue = if (open) 180f else 0f,
+        animationSpec = if (reduced) snap() else Motion.control,
+        label = "logUserArrow",
+    )
+    Box {
+        MiuixButton(
+            onClick = {
+                keyboard?.hide()
+                open = true
+            },
+            modifier = Modifier
+                .widthIn(max = 112.dp)
+                .height(ControlHeight.search)
+                .semantics {
+                    contentDescription = "切换日志用户，$current，ID $viewUser"
+                    stateDescription = if (open) "已展开" else "已收起"
+                },
+            minWidth = RowMetrics.control,
+            cornerRadius = Radius.card,
+            colors = ButtonDefaults.buttonColors(
+                color = MiuixTheme.colorScheme.surfaceContainerHigh,
+                contentColor = MiuixTheme.colorScheme.onSurface,
+            ),
+            insideMargin = PaddingValues(horizontal = Space.m),
+        ) {
+            Text(
+                text = current,
+                style = MiuixTheme.textStyles.footnote1,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            Spacer(Modifier.width(Space.s))
+            Icon(
+                Icons.Rounded.ExpandMore,
+                contentDescription = null,
+                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                modifier = Modifier.size(IconSize.small).graphicsLayer { rotationZ = arrow },
+            )
+        }
+        LogMenu(open, onDismiss = { open = false }) {
+            users.forEach { user ->
+                LogMenuAction("${user.label}（${user.id}）", checked = user.id == viewUser) {
+                    open = false
+                    if (user.id != viewUser) onSelect(user.id)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun LogMenu(show: Boolean, onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    WindowListPopup(
+        show = show,
+        popupPositionProvider = ListPopupDefaults.ContextMenuPositionProvider,
+        alignment = PopupPositionProvider.Align.TopEnd,
+        minWidth = 144.dp,
+        maxHeight = adaptiveDialogContentHeight(ListMetrics.logMaxHeightFraction),
+        onDismissRequest = onDismiss,
+    ) {
+        Column(
+            Modifier
+                .widthIn(max = 280.dp)
+                .width(IntrinsicSize.Max)
+                .verticalScroll(rememberScrollState())
+                .padding(Space.xs),
+        ) {
+            content()
+        }
+    }
+}
+
+@Composable
+private fun LogMenuAction(
+    text: String,
+    enabled: Boolean = true,
+    destructive: Boolean = false,
+    checked: Boolean? = null,
+    onClick: () -> Unit,
+) {
+    MiuixButton(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().semantics { if (checked != null) selected = checked },
+        enabled = enabled,
+        cornerRadius = Radius.control,
+        colors = ButtonDefaults.buttonColors(
+            color = Color.Transparent,
+            contentColor = if (destructive) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.onSurface,
+            disabledColor = Color.Transparent,
+        ),
+        insideMargin = PaddingValues(horizontal = Space.m, vertical = Space.s),
+    ) {
+        Text(text, modifier = Modifier.weight(1f), style = MiuixTheme.textStyles.body2)
+        if (checked == true) {
+            Spacer(Modifier.width(Space.s))
+            Icon(
+                Icons.Rounded.Check,
+                contentDescription = null,
+                tint = MiuixTheme.colorScheme.primary,
+                modifier = Modifier.size(IconSize.medium),
+            )
         }
     }
 }
@@ -637,54 +844,17 @@ private fun TopBarIcon(
     highlighted: Boolean = false,
     onClick: () -> Unit,
 ) {
-    Box(
-        Modifier
-            .size(44.dp)
-            .clip(xpShape(12.dp))
-            .background(if (highlighted) MiuixTheme.colorScheme.primaryContainer else Color.Transparent)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
+    IconButton(
+        onClick = onClick,
+        backgroundColor = if (highlighted) MiuixTheme.colorScheme.primaryContainer else Color.Transparent,
+        cornerRadius = Radius.control,
     ) {
         Icon(
             icon,
             contentDescription = description,
-            modifier = Modifier.size(21.dp),
+            modifier = Modifier.size(IconSize.large),
             tint = if (highlighted) MiuixTheme.colorScheme.onPrimaryContainer
             else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        )
-    }
-}
-
-@Composable
-private fun LogsPill(
-    text: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    val container = when {
-        selected -> MiuixTheme.colorScheme.primaryContainer
-        else -> MiuixTheme.colorScheme.surfaceContainerHigh
-    }
-    val content = when {
-        selected -> MiuixTheme.colorScheme.onPrimaryContainer
-        else -> MiuixTheme.colorScheme.onSurfaceVariantSummary
-    }
-    Box(
-        Modifier
-            .heightIn(min = 36.dp)
-            .clip(xpShape(12.dp))
-            .background(container)
-            .combinedClickable(onClick = onClick, onLongClick = null)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text,
-            style = MiuixTheme.textStyles.body2,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            color = content,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -696,27 +866,31 @@ private fun SlimStatusLine(
     filtered: Boolean,
     snapshot: RuntimeLogStore.Snapshot?,
     refreshing: Boolean,
+    error: String? = null,
+    expanded: Boolean = false,
+    onToggleFailure: () -> Unit = {},
     fullSearching: Boolean = false,
     fullSearchHits: Int? = null,
     privateDirHint: Boolean = false,
+    truncated: Boolean = false,
     onReset: () -> Unit,
-    userLabel: String = "",
+    onReload: () -> Unit = {},
 ) {
-    val failureCount = snapshot?.failures?.size ?: 0
+    val failures = snapshot?.failures.orEmpty()
+    val reduced = LocalAnimationQuality.current == AnimationQuality.REDUCED
+    var revealActions by remember(failures) { mutableStateOf(false) }
+    var triggerWidth by remember { mutableIntStateOf(0) }
+    var statusWidth by remember { mutableIntStateOf(0) }
     val countLine = buildString {
-        if (userLabel.isNotBlank()) {
-            append(userLabel)
-            append(" · ")
-        }
         val hits = fullSearchHits
         if (hits != null) {
-            append("已在全部日志中搜索：命中 ")
+            append("全部日志中匹配 ")
             append(countText(hits))
             append(" 条")
         } else if (filtered) {
             append("匹配 ")
             append(countText(matched))
-            append(" / 已加载 ")
+            append(" / ")
             append(countText(loaded))
             append(" 条")
         } else {
@@ -725,61 +899,209 @@ private fun SlimStatusLine(
         }
     }
     val detailLine = buildString {
-        if (failureCount > 0) {
-            append(countLine)
-        }
         if (fullSearching) {
-            if (isNotEmpty()) append(" · ")
             append("正在搜索全部日志…")
         }
         if (privateDirHint) {
             if (isNotEmpty()) append(" · ")
-            append("部分日志在应用私有目录，需 Shizuku 读取")
+            append("私有目录日志需 Shizuku")
         }
         if (snapshot != null && headTruncatedOf(snapshot)) {
             if (isNotEmpty()) append(" · ")
-            append("单文件过大，较早内容未载入")
+            append("单文件较早内容已略过")
+        }
+        if (truncated) {
+            if (isNotEmpty()) append(" · ")
+            append("显示上限 ")
+            append(countText(loaded))
+            append(" 条")
         }
     }
     Column(
         Modifier
             .fillMaxWidth()
-            .padding(start = 18.dp, end = 6.dp, top = 2.dp, bottom = 4.dp),
+            .padding(horizontal = PagePad.gutter)
+            .onSizeChanged { statusWidth = it.width },
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                if (failureCount > 0) {
-                    countText(failureCount) + " 个文件读取失败"
-                } else {
-                    countLine
-                },
-                style = MiuixTheme.textStyles.footnote2.copy(fontFeatureSettings = "tnum"),
-                color = if (failureCount > 0) {
-                    MiuixTheme.colorScheme.error
-                } else {
-                    MiuixTheme.colorScheme.onSurfaceVariantSummary
-                },
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
-            )
-            if (refreshing) {
-                Spacer(Modifier.width(6.dp))
-                CircularProgressIndicator(Modifier.size(10.dp), strokeWidth = 1.5.dp)
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = if (failures.isNotEmpty() && !filtered && !truncated) {
+                Arrangement.SpaceBetween
+            } else {
+                Arrangement.spacedBy(Space.s)
+            },
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (failures.isNotEmpty()) {
+                val keyboard = LocalSoftwareKeyboardController.current
+                val arrow by animateFloatAsState(
+                    targetValue = if (expanded) 180f else 0f,
+                    animationSpec = if (reduced) snap() else Motion.control,
+                    label = "logFailureArrow",
+                )
+                MiuixButton(
+                    onClick = {
+                        revealActions = !expanded
+                        if (!expanded) keyboard?.hide()
+                        onToggleFailure()
+                    },
+                    modifier = Modifier
+                        .onSizeChanged { triggerWidth = it.width }
+                        .semantics { stateDescription = if (expanded) "已展开" else "已收起" },
+                    cornerRadius = Radius.control,
+                    colors = ButtonDefaults.buttonColors(
+                        color = Color.Transparent,
+                        contentColor = MiuixTheme.colorScheme.error,
+                    ),
+                    insideMargin = PaddingValues(horizontal = Space.xs),
+                ) {
+                    Text(
+                        countText(failures.size) + " 个文件读取失败",
+                        style = MiuixTheme.textStyles.footnote2.tabularNumbers(),
+                        color = MiuixTheme.colorScheme.error,
+                    )
+                    Icon(
+                        Icons.Rounded.ExpandMore,
+                        contentDescription = null,
+                        tint = MiuixTheme.colorScheme.error,
+                        modifier = Modifier.size(IconSize.small).graphicsLayer { rotationZ = arrow },
+                    )
+                }
             }
-            Spacer(Modifier.weight(1f))
-            if (filtered) {
-                TinyTextButton("重置筛选", onReset)
+            Row(
+                modifier = Modifier.padding(horizontal = Space.xs, vertical = Space.xs),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Space.s),
+            ) {
+                if (refreshing) {
+                    CircularProgressIndicator(Modifier.size(Space.m), strokeWidth = IconSize.stroke)
+                }
+                Text(
+                    countLine,
+                    style = MiuixTheme.textStyles.footnote2.tabularNumbers(),
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+            }
+            if (truncated) TinyTextButton("重新加载", onReload)
+            if (filtered) TinyTextButton("重置筛选", onReset)
+        }
+        if (failures.isNotEmpty()) {
+            val center = if (statusWidth > 0) triggerWidth * 0.5f / statusWidth else 0f
+            val origin = TransformOrigin(
+                pivotFractionX = if (LocalLayoutDirection.current == LayoutDirection.Rtl) 1f - center else center,
+                pivotFractionY = 0f,
+            )
+            AnimatedVisibility(
+                visible = expanded,
+                enter = if (reduced) EnterTransition.None else
+                    expandVertically(tween(Motion.containerMs), expandFrom = Alignment.Top) +
+                        scaleIn(tween(Motion.containerMs), initialScale = 0.4f, transformOrigin = origin) +
+                        fadeIn(Motion.fadeIn),
+                exit = if (reduced) ExitTransition.None else
+                    shrinkVertically(tween(Motion.containerExitMs), shrinkTowards = Alignment.Top) +
+                        scaleOut(tween(Motion.containerExitMs), targetScale = 0.4f, transformOrigin = origin) +
+                        fadeOut(Motion.fadeOut),
+                label = "logFailureDetails",
+            ) {
+                val actions = remember { BringIntoViewRequester() }
+                LaunchedEffect(expanded, transition.currentState) {
+                    if (expanded && revealActions && transition.currentState == EnterExitState.Visible) {
+                        revealActions = false
+                        actions.bringIntoView()
+                    }
+                }
+                LogFailureCard(
+                    error = error,
+                    failures = failures,
+                    onRetry = onReload,
+                    actionsModifier = Modifier.bringIntoViewRequester(actions),
+                )
             }
         }
         if (detailLine.isNotBlank()) {
             Text(
                 detailLine,
-                style = MiuixTheme.textStyles.footnote2.copy(fontFeatureSettings = "tnum"),
+                style = MiuixTheme.textStyles.footnote2.tabularNumbers(),
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 2.dp),
+                modifier = Modifier.padding(horizontal = Space.xs, vertical = Space.xxs),
+            )
+        }
+    }
+}
+
+@Composable
+private fun LogFailureCard(
+    error: String?,
+    failures: List<RuntimeLogStore.Failure>,
+    onRetry: () -> Unit,
+    actionsModifier: Modifier = Modifier,
+) {
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+    val showMessage = rememberShowMessage()
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(bottom = Space.xs)
+            .heightIn(max = adaptiveDialogContentHeight(ListMetrics.logMaxHeightFraction))
+            .clip(ShapeTokens.card)
+            .background(MiuixTheme.colorScheme.errorContainer.copy(alpha = Alpha.containerSoft))
+            .padding(start = PagePad.content, end = PagePad.content, top = Space.m, bottom = Space.xs),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(Space.s),
+        ) {
+            if (!error.isNullOrBlank()) {
+                Text(error, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.error)
+            }
+            failures.forEach { failure ->
+                Column {
+                    Text(
+                        failure.path,
+                        style = MiuixTheme.textStyles.footnote2.copy(fontFamily = FontFamily.Monospace),
+                        color = MiuixTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        failure.reason,
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = MiuixTheme.colorScheme.error,
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(Space.xs))
+        Row(
+            actionsModifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(Space.xs, Alignment.End),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            MiuixTextButton(
+                text = "复制报错",
+                onClick = {
+                    scope.launch {
+                        val fullErrorText = buildString {
+                            if (!error.isNullOrBlank()) appendLine(error)
+                            failures.forEach { failure ->
+                                appendLine(failure.path).append("-> ").appendLine(failure.reason)
+                            }
+                        }.trim()
+                        clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("XPatch", fullErrorText)))
+                        showMessage("已复制报错详情")
+                    }
+                },
+                colors = ButtonDefaults.textButtonColors(
+                    color = Color.Transparent,
+                    textColor = MiuixTheme.colorScheme.error,
+                ),
+                textStyle = MiuixTheme.textStyles.footnote1,
+                insideMargin = PaddingValues(horizontal = Space.m, vertical = Space.xs),
+            )
+            XpCompactButton(
+                text = "重试",
+                onClick = onRetry,
+                container = MiuixTheme.colorScheme.surface,
+                contentColor = MiuixTheme.colorScheme.error,
             )
         }
     }
@@ -789,46 +1111,40 @@ private fun SlimStatusLine(
 internal fun LoadMoreFooter(
     loadingMore: Boolean,
     hasMore: Boolean,
-    loaded: Int,
     pendingFiles: Int,
     onLoadMore: () -> Unit,
 ) {
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 18.dp),
-        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+            .padding(horizontal = PagePad.content, vertical = Space.l),
+        horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         when {
             loadingMore -> {
-                CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.6.dp)
-                Spacer(Modifier.width(8.dp))
+                CircularProgressIndicator(Modifier.size(Space.m), strokeWidth = IconSize.stroke)
+                Spacer(Modifier.width(Space.s))
                 Text(
-                    "正在加载更早的日志…",
+                    "正在加载更早日志…",
                     style = MiuixTheme.textStyles.footnote2,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
             }
 
-            hasMore -> Box(
-                Modifier
-                    .clip(xpShape(10.dp))
-                    .combinedClickable(onClick = onLoadMore, onLongClick = null)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    "还有 " + countText(pendingFiles) +
-                        " 个文件未读取，点击继续加载",
-                    style = MiuixTheme.textStyles.footnote2.copy(fontFeatureSettings = "tnum"),
-                    color = MiuixTheme.colorScheme.primary,
-                )
-            }
+            hasMore -> MiuixTextButton(
+                text = "加载剩余 " + countText(pendingFiles) + " 个文件",
+                onClick = onLoadMore,
+                colors = ButtonDefaults.textButtonColors(
+                    color = Color.Transparent,
+                    textColor = MiuixTheme.colorScheme.primary,
+                ),
+                textStyle = MiuixTheme.textStyles.footnote1.tabularNumbers(),
+            )
 
             else -> Text(
                 "已加载全部日志",
-                style = MiuixTheme.textStyles.footnote2.copy(fontFeatureSettings = "tnum"),
+                style = MiuixTheme.textStyles.footnote2.tabularNumbers(),
                 color = MiuixTheme.colorScheme.outline,
             )
         }
@@ -837,21 +1153,18 @@ internal fun LoadMoreFooter(
 
 @Composable
 internal fun TinyTextButton(text: String, onClick: () -> Unit) {
-    Box(
-        Modifier
-            .heightIn(min = 32.dp)
-            .clip(xpShape(8.dp))
-            .combinedClickable(onClick = onClick, onLongClick = null)
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text,
-            style = MiuixTheme.textStyles.footnote2,
-            color = MiuixTheme.colorScheme.primary,
-            maxLines = 1,
-        )
-    }
+    MiuixTextButton(
+        text = text,
+        onClick = onClick,
+        cornerRadius = Radius.control,
+        minWidth = ControlHeight.min,
+        colors = ButtonDefaults.textButtonColors(
+            color = Color.Transparent,
+            textColor = MiuixTheme.colorScheme.primary,
+        ),
+        textStyle = MiuixTheme.textStyles.footnote2,
+        insideMargin = PaddingValues(horizontal = Space.s, vertical = Space.xs),
+    )
 }
 
 @Composable
@@ -866,7 +1179,9 @@ private fun RuntimeLogList(
     hasNew: Boolean,
     expandedEntries: Map<String, Boolean>,
     labelOf: (String) -> String,
+    targetLabels: Map<String, String>,
     modifier: Modifier = Modifier,
+    scrollingHeader: (@Composable () -> Unit)?,
     onToggleEntry: (String) -> Unit,
     onOpenModule: (LogGroup) -> Unit,
     onLoadMore: () -> Unit,
@@ -882,23 +1197,30 @@ private fun RuntimeLogList(
         modifier = modifier.fillMaxSize(),
     ) {
         Box(Modifier.fillMaxSize()) {
+            val bottom = rememberListBottomPadding(true)
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 120.dp),
+                modifier = Modifier.fillMaxSize().padding(bottom = if (scrollingHeader != null) bottom else 0.dp),
+                contentPadding = PaddingValues(
+                    top = Space.xs,
+                    bottom = if (scrollingHeader == null) bottom else 0.dp,
+                ),
             ) {
+                if (scrollingHeader != null) {
+                    item(key = RUNTIME_HEADER_KEY) { scrollingHeader() }
+                }
                 when {
                     !runtime.hasAccess -> item(key = "state:no-access") {
                         LogStateCard(
-                            title = "无法读取运行日志",
-                            body = "运行日志写在其它应用的 Android/data 目录下，需要「所有文件访问」权限才能读取。授权后返回本页会自动重新检查。",
-                            action = "前往授权",
+                            title = "无日志访问权限",
+                            body = "需要「" + PermissionCenter.storageAccessName() + "」权限",
+                            action = "去授权",
                             onAction = onRequestStorage,
                         )
                     }
 
                     runtime.snapshot == null && runtime.loading -> item(key = "state:loading") {
-                        LogLoadingCard("正在读取运行日志…")
+                        LogLoadingCard("正在读取日志…")
                     }
 
                     runtime.snapshot == null && runtime.error != null -> item(key = "state:error") {
@@ -910,20 +1232,18 @@ private fun RuntimeLogList(
                         )
                     }
 
-                    runtime.entries.isEmpty() && rows.isEmpty() -> item(key = "state:empty") {
-                        LogStateCard(
-                            title = "暂无运行日志",
-                            body = "已安装模块的应用运行后才会生成日志，路径为 Android/data/应用包名/.logs。下拉可刷新。",
-                            action = null,
-                            onAction = {},
+                    runtime.entries.isEmpty() && rows.isEmpty() && runtime.error == null -> item(key = "state:empty") {
+                        EmptyState(
+                            if (runtime.snapshot?.failures.isNullOrEmpty()) "暂无运行日志" else "未读取到运行日志",
+                            icon = Icons.Rounded.BugReport,
                         )
                     }
 
                     rows.isEmpty() && computing -> item(key = "state:computing") {
-                        LogLoadingCard("正在筛选日志…")
+                        LogLoadingCard("正在筛选…")
                     }
 
-                    rows.isEmpty() -> item(key = "state:no-match") {
+                    rows.isEmpty() && runtime.error == null -> item(key = "state:no-match") {
                         EmptyResultCard(
                             query = base?.query.orEmpty(),
                             searchedAll = fullSearchActive,
@@ -934,27 +1254,31 @@ private fun RuntimeLogList(
                     else -> items(
                         count = rows.size,
                         key = { index -> rows[index].key },
+                        contentType = { index -> rows[index]::class },
                     ) { index ->
                         when (val row = rows[index]) {
-                            is LogRow.Header -> ModuleHeaderRow(
-                                group = row.group,
-                                showTarget = base?.multiApp == true,
-                                labelOf = labelOf,
-                                onOpen = { onOpenModule(row.group) },
-                            )
+                            is LogRow.Header -> LogListSurface {
+                                ModuleHeaderRow(
+                                    group = row.group,
+                                    showTarget = base?.multiApp == true,
+                                    labelOf = labelOf,
+                                    targetLabels = targetLabels,
+                                    onOpen = { onOpenModule(row.group) },
+                                )
+                            }
 
                             is LogRow.Day -> DayRow(row.day)
 
-                            is LogRow.EntryRow -> LogEntryItem(
-                                entry = row.entry,
-                                query = base?.query.orEmpty(),
-                                expanded = expandedEntries[row.entry.id] ?: false,
-                                timeline = state.view == LogViewMode.Timeline,
-                                modal = state.view == LogViewMode.Module,
-                                last = row.last,
-                                onToggle = { onToggleEntry(row.entry.id) },
-                                onCopy = { onCopy(row.entry) },
-                            )
+                            is LogRow.EntryRow -> LogListSurface {
+                                LogEntryItem(
+                                    entry = row.entry,
+                                    query = base?.query.orEmpty(),
+                                    expanded = expandedEntries[row.entry.id] ?: false,
+                                    timeline = state.view == LogViewMode.Timeline,
+                                    onToggle = { onToggleEntry(row.entry.id) },
+                                    onCopy = { onCopy(row.entry) },
+                                )
+                            }
                         }
                     }
                 }
@@ -964,7 +1288,6 @@ private fun RuntimeLogList(
                         LoadMoreFooter(
                             loadingMore = runtime.loadingMore,
                             hasMore = runtime.pendingFiles > 0,
-                            loaded = runtime.entries.size,
                             pendingFiles = runtime.pendingFiles,
                             onLoadMore = onLoadMore,
                         )
@@ -973,18 +1296,14 @@ private fun RuntimeLogList(
             }
 
             if (hasNew) {
-                Text(
-                    if (state.timeOrder == TimeOrder.NewestFirst) "有新日志 · 跳到最新 ↑"
-                    else "有新日志 · 跳到末尾 ↓",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSecondaryContainer,
+                XpCompactButton(
+                    text = if (state.timeOrder == TimeOrder.NewestFirst) "有新日志 ↑" else "有新日志 ↓",
+                    onClick = onJumpLatest,
+                    container = MiuixTheme.colorScheme.secondaryContainer,
+                    contentColor = MiuixTheme.colorScheme.onSecondaryContainer,
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(end = 16.dp, bottom = 24.dp)
-                        .clip(xpShape(18.dp))
-                        .background(MiuixTheme.colorScheme.secondaryContainer)
-                        .combinedClickable(onClick = onJumpLatest, onLongClick = null)
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                        .padding(end = PagePad.content, bottom = bottom),
                 )
             }
         }
@@ -1002,24 +1321,36 @@ private fun CrashList(
     onRefresh: () -> Unit,
     onReset: () -> Unit,
 ) {
+    var crashRefreshing by remember { mutableStateOf(false) }
+    LaunchedEffect(crashes, crashImportError) { crashRefreshing = false }
     PullRefreshBox(
-        refreshing = false,
-        onRefresh = onRefresh,
+        refreshing = crashRefreshing,
+        onRefresh = {
+            crashRefreshing = true
+            onRefresh()
+        },
         modifier = modifier.fillMaxSize(),
     ) {
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = 6.dp, bottom = 120.dp),
+            contentPadding = PaddingValues(
+                top = Space.xs,
+                bottom = rememberListBottomPadding(true),
+            ),
         ) {
             when {
-                total == 0 -> item(key = "state:empty-crash") {
-                    LogStateCard(
-                        title = if (crashImportError != null) "崩溃记录导入失败" else "暂无崩溃记录",
-                        body = crashImportError ?: "被注入应用崩溃或管理器异常退出后会生成记录。下拉可刷新。",
-                        action = if (crashImportError != null) "重试" else null,
-                        onAction = onRefresh,
-                    )
+                total == 0 || crashImportError != null -> item(key = "state:empty-crash") {
+                    if (crashImportError != null) {
+                        LogStateCard(
+                            title = "崩溃导入失败",
+                            body = crashImportError,
+                            action = "重试",
+                            onAction = onRefresh,
+                        )
+                    } else {
+                        EmptyState("暂无崩溃记录", icon = Icons.Rounded.BugReport)
+                    }
                 }
 
                 crashes.isEmpty() -> item(key = "state:no-match-crash") {
@@ -1030,7 +1361,9 @@ private fun CrashList(
                     count = crashes.size,
                     key = { index -> "crash:" + crashes[index].path },
                 ) { index ->
-                    CrashCard(report = crashes[index], query = query)
+                    LogListSurface {
+                        CrashCard(report = crashes[index], query = query)
+                    }
                 }
             }
         }
@@ -1038,33 +1371,73 @@ private fun CrashList(
 }
 
 @Composable
+internal fun LogListSurface(content: @Composable () -> Unit) {
+    val colors = MiuixTheme.colorScheme
+    val background = if (colors.surfaceContainer == colors.background) {
+        colors.surfaceContainerHigh
+    } else {
+        colors.surfaceContainer
+    }
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = PagePad.gutter)
+            .padding(bottom = Space.s)
+            .clip(ShapeTokens.card)
+            .background(background),
+    ) {
+        content()
+    }
+}
+
+@Composable
 private fun CrashCard(report: CrashReport, query: String) {
     var expanded by remember(report.path) { mutableStateOf(false) }
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+    val showMessage = rememberShowMessage()
     val source = remember(report.path) {
         if (CrashCatalog.isOwn(report.path)) "管理器"
         else CrashCatalog.hostPackageOf(report.path) ?: "宿主"
     }
     val time = remember(report.path) { CrashCatalog.timeText(CrashCatalog.timeOf(report)) }
     val highlight = MiuixTheme.colorScheme.primary
+    val copyReport = remember(report) { formatCrashForCopy(report, source, time) }
+
     Column(
         Modifier
             .fillMaxWidth()
-            .combinedClickable(onClick = { expanded = !expanded }, onLongClick = null)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .combinedClickable(
+                onClick = { expanded = !expanded },
+                onLongClick = {
+                    scope.launch {
+                        clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("XPatch", copyReport)))
+                    }
+                    showMessage("已复制崩溃报告")
+                },
+            )
+            .padding(start = PagePad.content, end = PagePad.content, top = Space.xs, bottom = Space.s),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            SourceBadge(source)
-            Spacer(Modifier.width(8.dp))
+            XpTag(
+                text = source,
+                color = MiuixTheme.colorScheme.onPrimaryContainer,
+                container = MiuixTheme.colorScheme.primaryContainer,
+            )
+            Spacer(Modifier.width(Space.s))
             Text(
                 time,
-                style = MiuixTheme.textStyles.footnote2,
+                style = MiuixTheme.textStyles.footnote2.tabularNumbers(),
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
+            TinyTextButton("复制") {
+                scope.launch {
+                    clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("XPatch", copyReport)))
+                }
+                showMessage("已复制崩溃报告")
+            }
         }
-        Spacer(Modifier.height(6.dp))
         when (report) {
             is CrashReport.Parsed -> CrashParsedBody(report, expanded, query, highlight)
             is CrashReport.Unreadable -> Text(
@@ -1076,23 +1449,44 @@ private fun CrashCard(report: CrashReport, query: String) {
             is CrashReport.OwnText -> CrashTextBody(report, expanded, query, highlight)
         }
     }
-    HorizontalDivider(color = MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.3f))
 }
 
-@Composable
-private fun SourceBadge(text: String) {
-    Text(
-        text,
-        style = MiuixTheme.textStyles.footnote2,
-        fontWeight = FontWeight.SemiBold,
-        color = MiuixTheme.colorScheme.onPrimaryContainer,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier
-            .clip(xpShape(6.dp))
-            .background(MiuixTheme.colorScheme.primaryContainer)
-            .padding(horizontal = 8.dp, vertical = 2.dp),
-    )
+private fun formatCrashForCopy(
+    report: CrashReport,
+    source: String,
+    time: String,
+): String = buildString {
+    append("[").append(source).append("] ").append(time).append("\n")
+    append("Path: ").append(report.path).append("\n")
+    when (report) {
+        is CrashReport.Parsed -> {
+            val h = report.header
+            append("Signal: ").append(CrashCatalog.signalName(h.signal))
+            if (h.sigCode != 0L) append(" (code ").append(h.sigCode).append(")")
+            append("\nFaultAddr: ").append(CrashCatalog.hex(h.faultAddr))
+            append("\nProcess: ").append(h.process)
+            append("\nThread: ").append(h.threadName).append(" pid=").append(h.pid).append(" tid=").append(h.tid)
+            append("\nABI: ").append(CrashCatalog.abiName(h.abi)).append(" SDK=").append(h.sdkInt)
+            if (report.modules.isNotEmpty()) {
+                append("\nModules: ").append(report.modules.joinToString(", ") { it.packageName })
+            }
+            if (report.resolvedFrames.isNotEmpty()) {
+                append("\nFrames:\n")
+                report.resolvedFrames.forEachIndexed { idx, frame ->
+                    append("  #").append(idx).append(" ").append(CrashCatalog.frameText(frame)).append("\n")
+                }
+            }
+            if (report.crumbs.isNotEmpty()) {
+                append("Breadcrumbs:\n")
+                report.crumbs.forEach { crumb ->
+                    append("  ").append(CrashCatalog.crumbText(crumb, h.timeMillis)).append("\n")
+                }
+            }
+        }
+
+        is CrashReport.Unreadable -> append("Unreadable: ").append(report.reason)
+        is CrashReport.OwnText -> append(report.text)
+    }
 }
 
 @Composable
@@ -1104,38 +1498,47 @@ private fun CrashParsedBody(
 ) {
     val header = report.header
     val signal = CrashCatalog.signalName(header.signal)
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            text = highlightMatches(signal, query, highlight),
-            style = MiuixTheme.textStyles.body2,
-            fontWeight = FontWeight.SemiBold,
-            color = MiuixTheme.colorScheme.error,
-        )
-        Spacer(Modifier.width(6.dp))
-        Text(
-            text = " · " + header.process,
-            style = MiuixTheme.textStyles.body2,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
-        )
-    }
+    Text(
+        text = highlightMatches(signal + " · " + header.process, query, highlight),
+        style = MiuixTheme.textStyles.body2,
+        fontWeight = FontWeight.SemiBold,
+        color = MiuixTheme.colorScheme.error,
+    )
     Text(
         text = "故障地址 " + CrashCatalog.hex(header.faultAddr) + " · " + countText(report.frames.size) + " 帧",
-        style = MiuixTheme.textStyles.footnote2.copy(fontFeatureSettings = "tnum"),
+        style = MiuixTheme.textStyles.footnote2.tabularNumbers(),
         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
     )
-    if (report.autoRemoved) {
+    if (report.modules.isNotEmpty()) {
         Text(
-            text = "已自动移出作用域",
+            text = "涉事模块：" + report.modules.joinToString("、") { it.packageName },
             style = MiuixTheme.textStyles.footnote2,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            modifier = Modifier.padding(top = 2.dp),
+        )
+    }
+    if (report.autoRemoved) {
+        Spacer(Modifier.height(Space.xs))
+        XpTag(
+            text = "已自动移出作用域",
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            container = MiuixTheme.colorScheme.surfaceContainerHigh,
+        )
+    }
+    if (!expanded && report.resolvedFrames.isNotEmpty()) {
+        Spacer(Modifier.height(Space.xs))
+        Text(
+            text = "#0  " + CrashCatalog.frameText(report.resolvedFrames.first()),
+            style = MiuixTheme.textStyles.footnote2.copy(fontFamily = FontFamily.Monospace),
+            color = MiuixTheme.colorScheme.onSurface,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(xpShape(Radius.tag))
+                .background(MiuixTheme.colorScheme.surfaceContainerHigh)
+                .padding(horizontal = Space.s, vertical = Space.xs),
         )
     }
     if (expanded) {
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(Space.s))
         DetailLine("信号", signal + if (header.sigCode != 0L) " · code " + header.sigCode else "")
         DetailLine("故障地址", CrashCatalog.hex(header.faultAddr))
         DetailLine(
@@ -1147,6 +1550,7 @@ private fun CrashParsedBody(
             header.process.ifBlank { "未知" } + " · " + CrashCatalog.abiName(header.abi) +
                 " · SDK " + header.sdkInt,
         )
+        DetailLine("文件", report.path)
         if (report.truncated) {
             Text(
                 "记录不完整（已截断）",
@@ -1155,22 +1559,31 @@ private fun CrashParsedBody(
             )
         }
         if (report.resolvedFrames.isNotEmpty()) {
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(Space.s))
             Text(
-                "帧",
+                "调用栈",
                 style = MiuixTheme.textStyles.footnote1,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
-            report.resolvedFrames.forEachIndexed { index, frame ->
-                Text(
-                    text = index.toString() + "  " + CrashCatalog.frameText(frame),
-                    style = MiuixTheme.textStyles.footnote2.copy(fontFamily = FontFamily.Monospace),
-                    color = MiuixTheme.colorScheme.onSurface,
-                )
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = Space.xs)
+                    .clip(xpShape(Radius.control))
+                    .background(MiuixTheme.colorScheme.surfaceContainerHigh)
+                    .padding(Space.s),
+            ) {
+                report.resolvedFrames.forEachIndexed { index, frame ->
+                    Text(
+                        text = "#$index  " + CrashCatalog.frameText(frame),
+                        style = MiuixTheme.textStyles.footnote2.copy(fontFamily = FontFamily.Monospace),
+                        color = MiuixTheme.colorScheme.onSurface,
+                    )
+                }
             }
         }
         if (report.crumbs.isNotEmpty()) {
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(Space.s))
             Text(
                 "面包屑",
                 style = MiuixTheme.textStyles.footnote1,
@@ -1206,24 +1619,24 @@ private fun CrashTextBody(
     )
     if (!expanded && text.length > summary.length) {
         Text(
-            "展开查看完整记录",
+            "展开全文",
             style = MiuixTheme.textStyles.footnote2,
             color = MiuixTheme.colorScheme.primary,
-            modifier = Modifier.padding(top = 2.dp),
+            modifier = Modifier.padding(top = Space.xxs),
         )
     }
 }
 
 @Composable
 private fun DetailLine(label: String, value: String) {
-    Row(Modifier.padding(vertical = 1.dp)) {
+    Row(Modifier.padding(vertical = Space.xxs)) {
         Text(
             label,
             style = MiuixTheme.textStyles.footnote2,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            modifier = Modifier.width(52.dp),
+            modifier = Modifier.width(ListMetrics.labelWidth),
         )
-        Text(value, style = MiuixTheme.textStyles.footnote2)
+        Text(value, style = MiuixTheme.textStyles.footnote2, modifier = Modifier.weight(1f))
     }
 }
 
@@ -1234,49 +1647,28 @@ internal fun LogStateCard(
     action: String?,
     onAction: () -> Unit,
 ) {
-    Column(
-        Modifier
+    MiuixCard(
+        modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp)
-            .clip(xpShape(16.dp))
-            .background(MiuixTheme.colorScheme.surfaceContainer)
-            .padding(horizontal = 20.dp, vertical = 24.dp),
+            .padding(horizontal = PagePad.gutter, vertical = Space.s),
     ) {
-        Text(
-            title,
-            style = MiuixTheme.textStyles.subtitle,
-            fontWeight = FontWeight.SemiBold,
-        )
-        if (body.isNotBlank()) {
-            Spacer(Modifier.height(6.dp))
+        Column(Modifier.padding(PagePad.content)) {
             Text(
-                body,
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                title,
+                style = MiuixTheme.textStyles.subtitle,
+                fontWeight = FontWeight.SemiBold,
             )
-        }
-        if (action != null) {
-            Spacer(Modifier.height(14.dp))
-            Row(
-                Modifier
-                    .clip(xpShape(14.dp))
-                    .background(MiuixTheme.colorScheme.primaryContainer)
-                    .combinedClickable(onClick = onAction, onLongClick = null)
-                    .padding(horizontal = 16.dp, vertical = 11.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    Icons.Rounded.Refresh,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp),
-                    tint = MiuixTheme.colorScheme.onPrimaryContainer,
-                )
-                Spacer(Modifier.width(6.dp))
+            if (body.isNotBlank()) {
+                Spacer(Modifier.height(Space.xxs))
                 Text(
-                    action,
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onPrimaryContainer,
+                    body,
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
+            }
+            if (action != null) {
+                Spacer(Modifier.height(Space.m))
+                XpCompactButton(text = action, onClick = onAction)
             }
         }
     }
@@ -1287,12 +1679,12 @@ private fun LogLoadingCard(text: String) {
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 36.dp),
+            .padding(horizontal = PagePad.content, vertical = Space.xxl),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
-        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-        Spacer(Modifier.width(10.dp))
+        Spinner()
+        Spacer(Modifier.width(Space.s))
         Text(
             text,
             style = MiuixTheme.textStyles.footnote1,
@@ -1307,13 +1699,15 @@ private fun EmptyResultCard(
     onReset: () -> Unit,
     searchedAll: Boolean = false,
 ) {
-    LogStateCard(
-        title = if (query.isBlank()) "当前筛选下没有日志" else "没有匹配「" + query + "」的日志",
-        body = if (searchedAll) "已在全部日志中搜索，没有命中。"
-        else "搜索只覆盖已加载的日志，可重置筛选后再试。",
-        action = "重置筛选",
-        onAction = onReset,
-    )
+    EmptyState(
+        text = buildString {
+            append(if (query.isBlank()) "当前筛选无日志" else "无匹配「$query」的日志")
+            if (searchedAll) append("\n已扫描全部日志文件")
+        },
+        icon = Icons.Rounded.BugReport,
+    ) {
+        XpCompactButton(text = "重置筛选", onClick = onReset)
+    }
 }
 
 @Composable
@@ -1321,6 +1715,7 @@ private fun ModuleHeaderRow(
     group: LogGroup,
     showTarget: Boolean,
     labelOf: (String) -> String,
+    targetLabels: Map<String, String>,
     onOpen: () -> Unit,
 ) {
     val title = if (group.framework) {
@@ -1328,65 +1723,48 @@ private fun ModuleHeaderRow(
     } else {
         remember(group.key) { labelOf(group.module) }
     }
-    val subtitle = remember(group.key, showTarget) {
-        buildString {
-            if (!group.framework) {
-                append(group.module)
-                append(" · ")
-            }
-            if (showTarget) {
-                append(group.targets.joinToString("、"))
-                append(" · ")
-            }
-            append(countText(group.entries.size))
-            append(" 条")
-        }
+    val subtitle = when {
+        showTarget -> group.targets.joinToString("、") { target -> targetLabels[target] ?: target }
+        !group.framework && title != group.module -> group.module
+        else -> ""
     }
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 6.dp)
-            .clip(xpShape(18.dp))
-            .background(MiuixTheme.colorScheme.surfaceContainerHigh)
             .clickable(onClick = onOpen)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .heightIn(min = RowMetrics.singleLine)
+            .padding(horizontal = PagePad.content, vertical = Space.m),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Space.s),
     ) {
-        Text(
-            if (group.framework) LogLayer.Framework.label else LogLayer.Module.label,
-            style = MiuixTheme.textStyles.footnote2,
-            fontWeight = FontWeight.SemiBold,
-            color = if (group.framework) MiuixTheme.colorScheme.onSurfaceVariantSummary
-            else MiuixTheme.colorScheme.onPrimaryContainer,
-            modifier = Modifier
-                .clip(xpShape(6.dp))
-                .background(
-                    if (group.framework) MiuixTheme.colorScheme.surfaceContainer
-                    else MiuixTheme.colorScheme.primaryContainer,
-                )
-                .padding(horizontal = 6.dp, vertical = 2.dp),
-        )
-        Spacer(Modifier.size(8.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 title,
                 style = MiuixTheme.textStyles.body1,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(
-                subtitle,
-                style = MiuixTheme.textStyles.footnote2.copy(fontFeatureSettings = "tnum"),
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            if (subtitle.isNotEmpty()) {
+                Spacer(Modifier.height(Space.xxs))
+                Text(
+                    subtitle,
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
+        Text(
+            countText(group.entries.size) + " 条",
+            style = MiuixTheme.textStyles.footnote2.tabularNumbers(),
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        )
         Icon(
             Icons.Rounded.ChevronRight,
-            contentDescription = "查看该模块日志",
-            modifier = Modifier.size(20.dp),
+            contentDescription = null,
+            modifier = Modifier.size(IconSize.medium),
             tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
     }
@@ -1401,7 +1779,7 @@ internal fun DayRow(day: String) {
         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 26.dp, end = 16.dp, top = 14.dp, bottom = 4.dp),
+            .padding(horizontal = PagePad.content, vertical = Space.xs),
     )
 }
 
@@ -1411,21 +1789,16 @@ internal fun LogEntryItem(
     query: String,
     expanded: Boolean,
     timeline: Boolean,
-    modal: Boolean,
-    last: Boolean,
     onToggle: () -> Unit,
     onCopy: () -> Unit,
 ) {
-    val truncated = remember(entry.id) { summaryTruncated(entry) }
     val level = remember(entry.id) { levelOf(entry) }
+    val isError = level == LogLevel.Error
+    val truncated = remember(entry.id) { summaryTruncated(entry) }
     val levelTint = levelColor(level)
-    val dotSize = when (level) {
-        LogLevel.Error -> 8.dp
-        LogLevel.Warn -> 6.dp
-        LogLevel.Info -> 5.dp
-        else -> 4.dp
-    }
-    val description = remember(entry.id, timeline, truncated) {
+    val dotSize = if (isError) ListMetrics.busyDotSize else Space.xs
+    val reduced = LocalAnimationQuality.current == AnimationQuality.REDUCED
+    val description = remember(entry.id, timeline) {
         buildString {
             append(entry.timeText)
             append(' ')
@@ -1439,39 +1812,30 @@ internal fun LogEntryItem(
             }
             if (entry.framework) append("框架层 ")
             append(entry.message.take(120))
-            if (truncated) append("，可展开查看全文")
         }
     }
     val highlight = MiuixTheme.colorScheme.primary
-    val body = remember(entry.id, expanded, query, highlight) {
-        highlightMatches(if (expanded) entry.message else summaryOf(entry), query, highlight)
+    val body = remember(entry.id, expanded, query, highlight, isError) {
+        highlightMatches(
+            if (expanded || isError) entry.message else summaryOf(entry),
+            query,
+            highlight,
+        )
     }
-    val detailText = remember(entry.id, expanded, query, highlight) {
-        if (expanded && entry.hasDetail) highlightMatches(entry.detail, query, highlight) else null
+    val detailText = remember(entry.id, expanded, query, highlight, isError) {
+        if ((expanded || isError) && entry.hasDetail) highlightMatches(entry.detail, query, highlight) else null
     }
     Column(
         Modifier
             .fillMaxWidth()
-            .animateContentSize()
-            .padding(
-                start = if (modal) 12.dp else 0.dp,
-                end = if (modal) 12.dp else 0.dp,
-                bottom = if (last) 5.dp else 0.dp,
-            )
+            .animateContentSize(if (reduced) snap() else tween(Motion.normalMs))
             .combinedClickable(onClick = onToggle, onLongClick = onCopy)
-            .semantics {
-                contentDescription = description
-            }
-            .padding(
-                start = if (modal) 24.dp else 18.dp,
-                end = 16.dp,
-                top = 10.dp,
-                bottom = 10.dp,
-            ),
+            .semantics { contentDescription = description }
+            .padding(start = PagePad.content, end = PagePad.content, bottom = Space.s),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
-                Modifier.size(8.dp),
+                Modifier.size(ListMetrics.busyDotSize),
                 contentAlignment = Alignment.Center,
             ) {
                 Box(
@@ -1481,68 +1845,62 @@ internal fun LogEntryItem(
                         .background(levelTint),
                 )
             }
-            Spacer(Modifier.width(4.dp))
+            Spacer(Modifier.width(Space.xs))
             Text(
                 levelLetter(level),
-                style = MiuixTheme.textStyles.footnote2.copy(
-                    fontFeatureSettings = "tnum",
+                style = MiuixTheme.textStyles.footnote2.tabularNumbers().copy(
                     textAlign = TextAlign.Center,
                 ),
-                fontWeight = if (level == LogLevel.Error || level == LogLevel.Warn) FontWeight.SemiBold else FontWeight.Medium,
+                fontWeight = if (isError || level == LogLevel.Warn) FontWeight.SemiBold else FontWeight.Medium,
                 color = levelTint,
-                modifier = Modifier.width(12.dp),
+                modifier = Modifier.width(Space.m),
             )
-            Spacer(Modifier.width(4.dp))
+            Spacer(Modifier.width(Space.xs))
             Text(
                 entry.timeText,
-                style = MiuixTheme.textStyles.footnote2.copy(fontFamily = FontFamily.Monospace, fontFeatureSettings = "tnum"),
-                fontWeight = if (level == LogLevel.Error || level == LogLevel.Warn) FontWeight.SemiBold else FontWeight.Normal,
+                style = MiuixTheme.textStyles.footnote2.tabularNumbers().copy(
+                    fontFamily = FontFamily.Monospace,
+                ),
+                fontWeight = if (isError || level == LogLevel.Warn) FontWeight.SemiBold else FontWeight.Normal,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                modifier = Modifier.weight(1f),
             )
-            if (timeline) {
-                Spacer(Modifier.size(6.dp))
-                Text(
-                    entry.module,
-                    style = MiuixTheme.textStyles.footnote2,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MiuixTheme.colorScheme.primary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                Spacer(Modifier.size(6.dp))
-                Text(
-                    entry.target,
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            if (truncated && !isError) TinyTextButton(if (expanded) "收起" else "展开全文", onToggle)
+            TinyTextButton("复制", onCopy)
+        }
+        if (timeline) {
+            Text(
+                entry.module + " · " + entry.target,
+                style = MiuixTheme.textStyles.footnote2,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                maxLines = if (expanded) Int.MAX_VALUE else 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
         Text(
             text = body,
             style = MiuixTheme.textStyles.footnote1.copy(
                 lineHeight = MiuixTheme.textStyles.footnote1.fontSize * 1.55f,
             ),
-            modifier = Modifier.padding(top = 4.dp),
-            maxLines = if (expanded) Int.MAX_VALUE else LOGS_SUMMARY_MAX_LINES,
+            modifier = Modifier.padding(top = Space.xxs),
+            maxLines = if (expanded || isError) Int.MAX_VALUE else LOGS_SUMMARY_MAX_LINES,
             overflow = TextOverflow.Ellipsis,
         )
         if (detailText != null) {
             Text(
                 text = detailText,
-                style = MiuixTheme.textStyles.footnote1.copy(
-                    lineHeight = MiuixTheme.textStyles.footnote1.fontSize * 1.55f,
+                style = MiuixTheme.textStyles.footnote2.copy(
+                    fontFamily = FontFamily.Monospace,
+                    lineHeight = MiuixTheme.textStyles.footnote2.fontSize * 1.5f,
                 ),
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                modifier = Modifier.padding(top = 4.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = Space.xs)
+                    .clip(xpShape(Radius.tag))
+                    .background(MiuixTheme.colorScheme.surfaceContainerHigh)
+                    .padding(horizontal = Space.s, vertical = Space.xs),
             )
-        }
-        if (truncated) {
-            Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                TinyTextButton(if (expanded) "收起" else "查看全文", onToggle)
-            }
         }
     }
 }

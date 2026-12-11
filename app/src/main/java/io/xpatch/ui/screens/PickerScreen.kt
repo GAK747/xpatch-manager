@@ -1,4 +1,5 @@
 package io.xpatch.ui.screens
+
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -9,12 +10,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
@@ -39,15 +43,24 @@ import io.xpatch.ui.components.SortMenu
 import io.xpatch.ui.components.SortOption
 import io.xpatch.ui.components.StickySearchBar
 import io.xpatch.ui.components.TrailingText
+import io.xpatch.ui.format.formatTime
 import io.xpatch.ui.format.readableSize
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
+import io.xpatch.ui.format.tabularNumbers
+import io.xpatch.ui.theme.ControlHeight
+import io.xpatch.ui.theme.IconSize
+import io.xpatch.ui.theme.PagePad
+import io.xpatch.ui.theme.Radius
+import io.xpatch.ui.theme.Space
 import io.xpatch.ui.theme.xpShape
+import io.xpatch.ui.util.PinyinIndex
+import io.xpatch.ui.util.rememberListBottomPadding
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Card as MiuixCard
-import top.yukonga.miuix.kmp.basic.HorizontalDivider as MiuixDivider
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.Text as MiuixText
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun PickerScreen(
@@ -91,7 +104,7 @@ internal fun PickerScreen(
             .let { filtered ->
                 when (sortId) {
                     "recent" -> filtered.sortedByDescending { it.installTime }
-                    "letter" -> filtered.sortedBy { io.xpatch.ui.util.PinyinIndex.sortKey(it.label) }
+                    "letter" -> filtered.sortedBy { PinyinIndex.sortKey(it.label) }
                     "size" -> filtered.sortedBy { it.size }
                     else -> filtered
                 }
@@ -112,7 +125,7 @@ internal fun PickerScreen(
     val scope = rememberCoroutineScope()
     val letterHeaders = remember(groups) {
         var idx = 0
-        groups.map { (letter, group) ->
+        groups.map { (letter, _) ->
             val header = idx
             idx += 2
             letter to header
@@ -120,10 +133,7 @@ internal fun PickerScreen(
     }
 
     val sortLabel = remember(sortId, reversed, options) {
-        when {
-            reversed -> (options.firstOrNull { it.id == sortId }?.label ?: "排序") + " ↓"
-            else -> (options.firstOrNull { it.id == sortId }?.label ?: "排序") + " ↑"
-        }
+        (options.firstOrNull { it.id == sortId }?.label ?: "排序") + if (reversed) " ↓" else " ↑"
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -131,21 +141,14 @@ internal fun PickerScreen(
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(
-                    start = 16.dp,
-                    end = 12.dp,
-                    top = 2.dp,
-                    bottom = 4.dp,
-                ),
+                .padding(horizontal = PagePad.content, vertical = Space.xs),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-
-                MiuixText(
-                    "共 ${ordered.size} 个应用",
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
-
+            MiuixText(
+                "共 ${ordered.size} 个应用",
+                style = MiuixTheme.textStyles.footnote1.tabularNumbers(),
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
             Spacer(Modifier.weight(1f))
             SortMenu(
                 options = options,
@@ -157,7 +160,7 @@ internal fun PickerScreen(
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 6.dp),
+                            .padding(horizontal = PagePad.content, vertical = Space.s),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
@@ -169,29 +172,35 @@ internal fun PickerScreen(
                     }
                 },
                 trigger = { open ->
-                    val chip = MiuixTheme.colorScheme.surfaceContainerHigh
-                    val tint = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                    Row(
+                    Box(
                         Modifier
-                            .clip(xpShape(10.dp))
-                            .background(chip)
-                            .clickable { open() }
-                            .padding(horizontal = 10.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                            .heightIn(min = ControlHeight.min)
+                            .clip(xpShape(Radius.control))
+                            .clickable { open() },
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Icon(
-                            Icons.Rounded.Tune,
-                            contentDescription = "排序",
-                            modifier = Modifier.size(16.dp),
-                            tint = tint,
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            sortLabel,
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = tint,
-                            maxLines = 1,
-                        )
+                        Row(
+                            Modifier
+                                .height(ControlHeight.compact)
+                                .clip(xpShape(Radius.control))
+                                .background(MiuixTheme.colorScheme.surfaceContainerHigh)
+                                .padding(horizontal = Space.m),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                Icons.Rounded.Tune,
+                                contentDescription = "排序",
+                                modifier = Modifier.size(IconSize.small),
+                                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            )
+                            Spacer(Modifier.width(Space.s))
+                            Text(
+                                sortLabel,
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 },
             )
@@ -200,12 +209,12 @@ internal fun PickerScreen(
             LazyColumn(
                 state = listState,
                 contentPadding = PaddingValues(
-                    bottom = 24.dp,
-                    end = if (letterHeaders.isNotEmpty()) 30.dp else 0.dp,
+                    bottom = rememberListBottomPadding(false),
+                    end = if (letterHeaders.isNotEmpty()) Space.xl else 0.dp,
                 ),
             ) {
                 if (ordered.isEmpty()) {
-                    item { EmptyState("没有找到应用") }
+                    item { EmptyState("无匹配应用", icon = Icons.Rounded.Apps) }
                 } else if (sortId == "letter") {
                     groups.forEach { (letter, group) ->
                         stickyHeader(key = "letter-$letter") {
@@ -217,35 +226,31 @@ internal fun PickerScreen(
                                 GroupHeader(letter)
                             }
                         }
-
-                            item(key = "card-$letter") {
-                                MiuixCard(
-                                    modifier = Modifier
-                                        .padding(start = 12.dp)
-                                        .padding(bottom = 12.dp),
-                                ) {
-                                    group.forEachIndexed { index, app ->
-                                        PickerRow(app, sortId) { onPick(app) }
-                                        if (index != group.lastIndex) MiuixDivider()
-                                    }
+                        item(key = "card-$letter") {
+                            MiuixCard(
+                                modifier = Modifier
+                                    .padding(horizontal = PagePad.gutter)
+                                    .padding(bottom = Space.m),
+                            ) {
+                                group.forEach { app ->
+                                    PickerRow(app, sortId) { onPick(app) }
                                 }
-                            }
-
-                    }
-                } else
-                    item {
-                        MiuixCard(
-                            modifier = Modifier
-                                .padding(horizontal = 12.dp)
-                                .padding(bottom = 12.dp),
-                        ) {
-                            ordered.forEachIndexed { index, app ->
-                                PickerRow(app, sortId) { onPick(app) }
-                                if (index != ordered.lastIndex) MiuixDivider()
                             }
                         }
                     }
-
+                } else {
+                    item {
+                        MiuixCard(
+                            modifier = Modifier
+                                .padding(horizontal = PagePad.gutter)
+                                .padding(bottom = Space.m),
+                        ) {
+                            ordered.forEach { app ->
+                                PickerRow(app, sortId) { onPick(app) }
+                            }
+                        }
+                    }
+                }
             }
             if (letterHeaders.isNotEmpty()) {
                 val activeLetter by remember(letterHeaders) {
@@ -256,12 +261,10 @@ internal fun PickerScreen(
                 Column(
                     Modifier
                         .align(Alignment.CenterEnd)
-                        .padding(end = 3.dp)
-                        .clip(xpShape(14.dp))
-                        .background(
-                            MiuixTheme.colorScheme.surfaceContainerHighest,
-                        )
-                        .padding(horizontal = 4.dp, vertical = 8.dp),
+                        .padding(end = Space.xs)
+                        .clip(xpShape(Radius.control))
+                        .background(MiuixTheme.colorScheme.surfaceContainerHigh)
+                        .padding(horizontal = Space.xs, vertical = Space.s),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     letterHeaders.forEach { (letter, header) ->
@@ -273,9 +276,9 @@ internal fun PickerScreen(
                             color = if (active) MiuixTheme.colorScheme.primary
                             else MiuixTheme.colorScheme.onSurfaceVariantSummary,
                             modifier = Modifier
-                                .clip(xpShape(10.dp))
+                                .clip(xpShape(Radius.tag))
                                 .clickable { scope.launch { listState.scrollToItem(header) } }
-                                .padding(horizontal = 5.dp, vertical = 1.dp),
+                                .padding(horizontal = Space.xs, vertical = Space.xxs),
                         )
                     }
                 }
@@ -294,7 +297,7 @@ private fun PickerRow(app: AppInfo, sortId: String, onPick: () -> Unit) {
         caption = buildList {
             if (patched) add("已打包")
             if (sortId == "recent" && app.installTime > 0L) {
-                add("安装于 " + io.xpatch.ui.format.formatTime(app.installTime))
+                add("安装于 " + formatTime(app.installTime))
             }
         }.joinToString(" · ").takeIf { it.isNotEmpty() },
         onClick = onPick,
@@ -306,4 +309,4 @@ private fun PickerRow(app: AppInfo, sortId: String, onPick: () -> Unit) {
     )
 }
 
-internal fun letterOf(label: String): String = io.xpatch.ui.util.PinyinIndex.key(label)
+internal fun letterOf(label: String): String = PinyinIndex.key(label)

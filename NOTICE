@@ -2,7 +2,7 @@
 
 XPatch is released under the GNU General Public License v3.0 (see LICENSE).
 It incorporates third-party components under their own licenses. This file
-records the notices required by those licenses. Last updated: 2026-12-09.
+records the notices required by those licenses. Last updated: 2026-12-11.
 
 ## Apache License 2.0 components
 
@@ -16,7 +16,9 @@ The following components are licensed under the Apache License, Version 2.0:
 
 Their source files are located under hook/native-core/third_party/dobby/,
 core/runtime/java/org/lsposed/hidden/, wrapper/xp89/, wrapper/xp100-102/,
-and app/src/main/java/com/kyant/backdrop/catalog/.
+and app/src/main/java/io/xpatch/ui/components/LiquidBottomTabs.kt and
+app/src/main/java/io/xpatch/ui/components/LiquidDrag.kt. The
+AndroidLiquidGlass-derived code in those two files has been modified for XPatch.
 
 Apache License 2.0 full text follows at the end of this file.
 

@@ -35,7 +35,7 @@ XPatch 建立在许多优秀项目之上。本文件说明来源、许可以及�
 
 | 项目 | 许可 | 用途 |
 |---|---|---|
-| [Kyant0 / AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass) | Apache-2.0 | 液体玻璃组件（`com.kyant.backdrop.catalog.*`，部分文件有修改） |
+| [Kyant0 / AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass) | Apache-2.0 | 液体玻璃底栏、拖拽与按压高光（派生代码位于 `app/src/main/java/io/xpatch/ui/components/LiquidBottomTabs.kt`、`LiquidDrag.kt`，有修改） |
 | [compose-miuix-ui / Miuix](https://github.com/compose-miuix-ui/miuix) | Apache-2.0 | Compose Multiplatform UI 组件库 |
 | [RikkaApps / Shizuku](https://github.com/RikkaApps/Shizuku) | Apache-2.0 | 免 Root 安装通道 |
 | [apksig](https://developer.android.com/studio/command-line/apksigner) | Apache-2.0 | APK 签名 |

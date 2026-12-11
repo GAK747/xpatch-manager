@@ -21,34 +21,78 @@ object Space {
 }
 
 object PagePad {
-    val horizontal: Dp = 20.dp
-    val container: Dp = 16.dp
+    val gutter: Dp = 12.dp
+    val content: Dp = 16.dp
 }
 
 object RowMetrics {
     val icon: Dp = 40.dp
+    val iconLarge: Dp = 48.dp
+    val iconHero: Dp = 96.dp
+    const val iconInt: Int = 40
+    const val iconLargeInt: Int = 48
+    val compact: Dp = 48.dp
     val singleLine: Dp = 56.dp
+    val control: Dp = 64.dp
     val twoLine: Dp = 72.dp
 }
 
-object HitArea {
-    val minimum: Dp = 48.dp
-    val icon: Dp = 20.dp
-    val searchHeight: Dp = 48.dp
+object ControlHeight {
+    val tag: Dp = 24.dp
+    val compact: Dp = 28.dp
+    val chip: Dp = 32.dp
+    val min: Dp = 40.dp
+    val search: Dp = 44.dp
+    val primary: Dp = 48.dp
 }
 
 object IconSize {
-    val tiny: Dp = 14.dp
     val small: Dp = 16.dp
-    val compact: Dp = 18.dp
-    val normal: Dp = 22.dp
+    val medium: Dp = 20.dp
+    val large: Dp = 24.dp
+    val badge: Dp = 32.dp
+    val emptyBox: Dp = 56.dp
+    val emptyIcon: Dp = 28.dp
     val stroke: Dp = 2.dp
 }
 
+object StrokeWidth {
+    val hairline: Dp = 1.dp
+    val stroke: Dp = 2.dp
+    val indicator: Dp = 4.dp
+}
+
 object Radius {
-    val chip: Dp = 6.dp
+    val tag: Dp = 8.dp
     val control: Dp = 12.dp
     val card: Dp = 16.dp
+    val dialog: Dp = 28.dp
+}
+
+object Alpha {
+    const val disabled: Float = 0.45f
+    const val subtleSurface: Float = 0.08f
+    const val containerSoft: Float = 0.65f
+    const val track: Float = 0.2f
+    const val handle: Float = 0.35f
+    const val scrim: Float = 0.34f
+}
+
+object SheetMetrics {
+    val handleWidth: Dp = 36.dp
+    val handleHeight: Dp = 4.dp
+    val handleHitHeight: Dp = ControlHeight.min
+    const val maxHeightFraction: Float = 0.5f
+    const val dismissFraction: Float = 0.22f
+}
+
+object ListMetrics {
+    val emptyVerticalPad: Dp = 64.dp
+    val busyDotSize: Dp = 8.dp
+    val progressBarHeight: Dp = 4.dp
+    val logMinHeight: Dp = 140.dp
+    const val logMaxHeightFraction: Float = 0.4f
+    val labelWidth: Dp = 52.dp
 }
 
 object DialogMetrics {
@@ -60,12 +104,6 @@ object DialogMetrics {
     const val LIST_FRACTION: Float = 0.62f
     const val LOADING_FRACTION: Float = 0.18f
 }
-
-@Composable
-fun rememberScreenHeightDp(): Int = LocalConfiguration.current.screenHeightDp
-
-@Composable
-fun rememberScreenWidthDp(): Int = LocalConfiguration.current.screenWidthDp
 
 @Composable
 fun adaptiveDialogWidth(): Dp {

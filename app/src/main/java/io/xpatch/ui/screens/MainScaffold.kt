@@ -1,8 +1,11 @@
 package io.xpatch.ui.screens
+
 import android.content.BroadcastReceiver
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -14,9 +17,9 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,11 +30,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -49,18 +52,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import android.content.ClipData
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import io.xpatch.BuildConfig
 import io.xpatch.data.BackupArchive
 import io.xpatch.data.CrashStore
 import io.xpatch.data.DiagLog
@@ -80,6 +88,7 @@ import io.xpatch.data.RuntimeLogStore
 import io.xpatch.data.SettingsStore
 import io.xpatch.data.ShellStatus
 import io.xpatch.data.SoftwareSource
+import io.xpatch.data.ThemeColor
 import io.xpatch.data.UpdateChecker
 import io.xpatch.data.UserDirectory
 import io.xpatch.data.UserSelectionStore
@@ -92,29 +101,40 @@ import io.xpatch.patch.PatchOptions
 import io.xpatch.patch.PatchService
 import io.xpatch.patch.SilentInstaller
 import io.xpatch.ui.components.DialogAction
-import io.xpatch.ui.components.LiquidBar
+import io.xpatch.ui.components.LiquidBottomTabs
 import io.xpatch.ui.components.PatchProgress
 import io.xpatch.ui.components.PatchProgressDialog
 import io.xpatch.ui.components.StandardBottomBar
 import io.xpatch.ui.components.UserTargetDialog
 import io.xpatch.ui.components.UserTargetRows
 import io.xpatch.ui.components.XPatchDialog
+import io.xpatch.ui.components.XpBanner
+import io.xpatch.ui.components.XpDiagnosticDialog
+import io.xpatch.ui.components.rememberDownloadFlight
 import io.xpatch.ui.components.userTargetText
 import io.xpatch.ui.format.formatDateTime
+import io.xpatch.ui.format.formatVersion
 import io.xpatch.ui.theme.AnimationQuality
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
-import top.yukonga.miuix.kmp.basic.Text
+import io.xpatch.ui.theme.ControlHeight
+import io.xpatch.ui.theme.IconSize
+import io.xpatch.ui.theme.ListMetrics
 import io.xpatch.ui.theme.LocalAnimationQuality
 import io.xpatch.ui.theme.Motion
+import io.xpatch.ui.theme.PagePad
 import io.xpatch.ui.theme.Space
+import io.xpatch.ui.theme.StrokeWidth
 import io.xpatch.ui.theme.xpShape
 import io.xpatch.ui.util.AdaptiveWidth
-import io.xpatch.ui.util.LocalSnackbarHostState
+import io.xpatch.ui.util.LocalBottomBarPadding
 import io.xpatch.ui.util.LocalPageKey
 import io.xpatch.ui.util.LocalScrollStateStore
+import io.xpatch.ui.util.ScrollStateStore
+import io.xpatch.ui.util.rememberShowMessage
 import java.io.BufferedOutputStream
+import java.io.BufferedWriter
 import java.io.File
+import java.io.OutputStreamWriter
+import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.CancellationException
@@ -122,21 +142,29 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
+import top.yukonga.miuix.kmp.basic.DropdownImpl
+import top.yukonga.miuix.kmp.basic.DropdownItem
+import top.yukonga.miuix.kmp.basic.FloatingActionButton as MiuixFloatingActionButton
 import top.yukonga.miuix.kmp.basic.Icon as MiuixIcon
 import top.yukonga.miuix.kmp.basic.IconButton as MiuixIconButton
+import top.yukonga.miuix.kmp.basic.ListPopupColumn
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
-import top.yukonga.miuix.kmp.basic.TopAppBar as MiuixTopAppBar
-import top.yukonga.miuix.kmp.basic.FloatingActionButton as MiuixFloatingActionButton
 import top.yukonga.miuix.kmp.basic.Scaffold as MiuixScaffold
-import top.yukonga.miuix.kmp.basic.SnackbarHost
-import top.yukonga.miuix.kmp.basic.SnackbarHostState
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton as MiuixTextButton
+import top.yukonga.miuix.kmp.basic.TopAppBar as MiuixTopAppBar
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.window.WindowListPopup
+
 @Composable
 fun MainScaffold(
     onlineTaskRequest: Int = -1,
     onOnlineTaskHandled: () -> Unit = {},
     onThemeModeChange: (Int) -> Unit = {},
-    onThemeColorChange: (io.xpatch.data.ThemeColor) -> Unit = {},
+    onThemeColorChange: (ThemeColor) -> Unit = {},
     onCustomSeedChange: (Long) -> Unit = {},
     onMonetChange: (Boolean) -> Unit = {},
     onPaletteStyleChange: (Int) -> Unit = {},
@@ -170,11 +198,12 @@ fun MainScaffold(
     val scope = rememberCoroutineScope()
 
     val nav = rememberNavigator()
-    val scrollStore = remember { io.xpatch.ui.util.ScrollStateStore() }
+    val scrollStore = remember { ScrollStateStore() }
     val saveableStateHolder = rememberSaveableStateHolder()
     val retainedKeys = remember { mutableSetOf<String>() }
     val clipboard = LocalClipboard.current
-    val snackbarHostState = remember { SnackbarHostState() }
+    val uriHandler = LocalUriHandler.current
+    val showMessage = rememberShowMessage()
     val logsState = remember { LogsState() }
     var logDetailState by remember { mutableStateOf(LogDetailState()) }
     val logDetailList = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -190,7 +219,7 @@ fun MainScaffold(
         mutableStateOf<(suspend ((String) -> Unit) -> Unit)?>(null)
     }
     var pendingLogArchive by remember { mutableStateOf<(suspend () -> File)?>(null) }
-    val labelCache = remember { java.util.concurrent.ConcurrentHashMap<String, String>() }
+    val labelCache = remember { ConcurrentHashMap<String, String>() }
     val labelOf: (String) -> String = { packageName ->
         labelCache.getOrPut(packageName) {
             runCatching {
@@ -205,8 +234,8 @@ fun MainScaffold(
     var scopeSort by remember { mutableIntStateOf(0) }
     var scopeReversed by remember { mutableStateOf(false) }
     val scopeListState = androidx.compose.foundation.lazy.rememberLazyListState()
-    var includeSystem = catalogState.includeSystem
-    var showAddDialog by remember { mutableStateOf(false) }
+    val includeSystem = catalogState.includeSystem
+    var showAddMenu by remember { mutableStateOf(false) }
     val patchState by patchCenter.state.collectAsState()
     val busyText = patchState.busyText
     val patchRunning = patchState.running
@@ -217,7 +246,6 @@ fun MainScaffold(
     val result = patchState.result
     val failure = patchState.pageFailure
     val pendingInstall = patchState.pendingInstall
-    val pendingInstallProfileName = patchState.pendingInstallProfileName
     val pendingInstallUsers = patchState.pendingInstallUsers
     val showPendingUserDialog = patchState.showPendingUserDialog
     val confirmInstall = patchState.confirmInstall
@@ -235,6 +263,7 @@ fun MainScaffold(
         RuntimeLogStore(
             userId = logsUser,
             pfdReader = services.registry.shell::openRead,
+            context = services.context,
         )
     }
 
@@ -273,7 +302,7 @@ fun MainScaffold(
     LaunchedEffect(onboardingDone) {
         if (!onboardingDone || startupPrompted) return@LaunchedEffect
         val result = runCatching {
-            kotlinx.coroutines.withTimeoutOrNull(20_000) { UpdateChecker.check(context, force = false) }
+            withTimeoutOrNull(20_000) { UpdateChecker.check(context, force = false) }
         }.getOrNull()
         if (result is UpdateChecker.CheckResult.Available) {
             startupPrompted = true
@@ -284,10 +313,6 @@ fun MainScaffold(
     val repoState by repoCenter.state.collectAsState()
     val repoModules = repoState.modules
     val repoBusy = repoState.busy
-    val repoDownloadPkg = repoState.downloadPkg
-    val repoDownloadProgress = repoState.downloadProgress
-    val repoDownloadDoneTick = repoState.downloadDoneTick
-    val repoDownloadTaskId = repoState.downloadTaskId
     val onlineState by onlineCenter.state.collectAsState()
     val onlineApp = onlineState.app
     val onlineVersions = onlineState.versions
@@ -405,7 +430,7 @@ fun MainScaffold(
             if (info == null) {
                 patchCenter.setPageFailure("无法读取该 APK 的信息，文件可能已损坏")
             } else {
-                val app = io.xpatch.model.AppInfo(
+                val app = AppInfo(
                     packageName = info.packageName,
                     label = info.applicationInfo?.loadLabel(context.packageManager).toString(),
                     versionName = info.versionName.orEmpty(),
@@ -446,7 +471,7 @@ fun MainScaffold(
             }
             patchCenter.setBusy(null)
             if (!file.isFile || file.length() == 0L) {
-                patchCenter.setPageFailure("读取所选文件失败，请重新选择")
+                patchCenter.setPageFailure("读取所选文件失败")
                 return@launch
             }
             openApkFile(file)
@@ -499,7 +524,7 @@ fun MainScaffold(
                 }
             }
             patchCenter.setBusy(null)
-            outcome.onSuccess { written ->
+            outcome.onSuccess {
                 DiagLog.add(1, 4)
             }.onFailure {
                 withContext(Dispatchers.IO) { exportStore.delete(uri.toString()) }
@@ -588,7 +613,7 @@ fun MainScaffold(
                                             targets.size to failed
                                         }
                                     }
-                                    synced.onSuccess { (total, failed) ->
+                                    synced.onSuccess { (_, failed) ->
                                         DiagLog.add(if (failed > 0) 3 else 1, 6)
                                     }.onFailure {
                                         DiagLog.add(3, 6)
@@ -621,12 +646,12 @@ fun MainScaffold(
             )
             if (preview.createdAt > 0) {
                 Text(
-                    "创建于 " + formatDateTime(preview.createdAt),
+                    formatDateTime(preview.createdAt),
                     style = MiuixTheme.textStyles.footnote1,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
             }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(Space.s))
             preview.scopes.forEach { item ->
                 val count = preview.counts[item.key] ?: 0
                 Text(
@@ -634,9 +659,9 @@ fun MainScaffold(
                     style = MiuixTheme.textStyles.footnote1,
                 )
             }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(Space.s))
             Text(
-                "恢复会覆盖当前对应数据且无法撤销。",
+                "覆盖当前对应数据，不可撤销",
                 style = MiuixTheme.textStyles.footnote1,
                 color = MiuixTheme.colorScheme.error,
             )
@@ -651,7 +676,7 @@ fun MainScaffold(
             val target = withContext(Dispatchers.IO) { exportStore.saveTarget(uri.toString()) }
             if (target == null) {
                 DiagLog.add(3, 7)
-                patchCenter.setPageFailure("无法写入所选目录，请换一个目录")
+                patchCenter.setPageFailure("无法写入所选目录")
                 return@launch
             }
             settingsCenter.reload()
@@ -709,8 +734,8 @@ fun MainScaffold(
                             }
                             if (stream != null) {
                                 zip.putNextEntry(ZipEntry("logs/" + baseName + ".log"))
-                                val buffered = java.io.BufferedWriter(
-                                    java.io.OutputStreamWriter(zip, Charsets.UTF_8),
+                                val buffered = BufferedWriter(
+                                    OutputStreamWriter(zip, Charsets.UTF_8),
                                     64 * 1024,
                                 )
                                 var first = true
@@ -738,7 +763,7 @@ fun MainScaffold(
             }.onSuccess {
                 DiagLog.add(1, 7)
             }.onFailure {
-                patchCenter.setPageFailure("日志导出失败：写入导出文件失败：" + (it.message ?: "未知错误"))
+                patchCenter.setPageFailure("日志导出失败：" + (it.message ?: "未知错误"))
                 DiagLog.add(3, 7)
             }
         }
@@ -827,7 +852,7 @@ fun MainScaffold(
         }
     }
 
-    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -868,11 +893,11 @@ fun MainScaffold(
             addAction(Intent.ACTION_PACKAGE_CHANGED)
             addDataScheme("package")
         }
-        androidx.core.content.ContextCompat.registerReceiver(
+        ContextCompat.registerReceiver(
             context,
             receiver,
             filter,
-            androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
+            ContextCompat.RECEIVER_NOT_EXPORTED,
         )
         onDispose { context.unregisterReceiver(receiver) }
     }
@@ -921,11 +946,13 @@ fun MainScaffold(
     val miuixBehavior = MiuixScrollBehavior()
     val scrollConnection = miuixBehavior.nestedScrollConnection
 
-    val showMessage: (String) -> Unit = { message ->
-        scope.launch { snackbarHostState.showSnackbar(message) }
+    val openStorageSettings: () -> Unit = {
+        PermissionCenter.openSettingsPage(context, PermissionCenter.Id.ALL_FILES) { message ->
+            if (message != null) showMessage(message)
+        }
     }
 
-    val applyOnlineTarget: (PatchTarget, java.io.File) -> Unit = apply@{ target, file ->
+    val applyOnlineTarget: (PatchTarget, File) -> Unit = apply@{ target, file ->
         onlineCenter.setCapsule(OnlineCapsuleState.DONE)
         val label = when (target) {
             is PatchTarget.Installed -> target.app.label
@@ -943,7 +970,7 @@ fun MainScaffold(
             },
         )
         nav.navigate(Page.Config(fromFile))
-        showMessage("已用在线原包替换，确认后开始打包")
+        showMessage("已切换在线原包")
     }
 
     val installerLabel = remember(settings.installerPackage) {
@@ -951,19 +978,19 @@ fun MainScaffold(
         else InstallHelper.installerLabel(context, settings.installerPackage)
     }
 
-    val fallbackModuleInstall: (String, java.io.File, String) -> Unit = { name, file, pkg ->
+    val fallbackModuleInstall: (String, File, String) -> Unit = { _, file, pkg ->
         if (!InstallHelper.canInstall(context)) {
             patchCenter.setInstallBlocked(InstallBlock(pkg))
         } else {
             when (InstallHelper.installWithPreferred(context, file, settings.installerPackage)) {
                 InstallLaunch.LAUNCHED -> Unit
-                InstallLaunch.LAUNCHED_FALLBACK -> showMessage("指定的安装器不可用，已改用系统安装器")
-                InstallLaunch.NO_INSTALLER -> showMessage("没有可用的安装器")
+                InstallLaunch.LAUNCHED_FALLBACK -> showMessage("指定安装器不可用，已使用系统安装器")
+                InstallLaunch.NO_INSTALLER -> showMessage("无可用安装器")
             }
         }
     }
 
-    val installModuleFile: (String, java.io.File, String) -> Unit = { name, file, pkg ->
+    val installModuleFile: (String, File, String) -> Unit = { name, file, pkg ->
         fallbackModuleInstall(name, file, pkg)
     }
 
@@ -974,8 +1001,8 @@ fun MainScaffold(
         }
         when (InstallHelper.installWithPreferred(context, outcome.apk, settings.installerPackage)) {
             InstallLaunch.LAUNCHED -> Unit
-            InstallLaunch.LAUNCHED_FALLBACK -> showMessage("指定的安装器不可用，已改用系统安装器")
-            InstallLaunch.NO_INSTALLER -> showMessage("没有可用的安装器")
+            InstallLaunch.LAUNCHED_FALLBACK -> showMessage("指定安装器不可用，已使用系统安装器")
+            InstallLaunch.NO_INSTALLER -> showMessage("无可用安装器")
         }
     }
 
@@ -1008,19 +1035,16 @@ fun MainScaffold(
 
     val beginInstall: (PatchService.Outcome, Set<Int>) -> Unit = beginInstall@{ outcome, picked ->
         val users2 = picked.ifEmpty { setOf(UserDirectory.currentUserId()) }
-        val profile = signatureStore.defaultProfile()
         val matched = InstallHelper.signatureMatches(
             context,
             outcome.packageName,
-            signatureStore.certificateBytes(profile),
+            InstallHelper.apkCertificate(context, outcome.apk),
         )
         val target = outcome.copy(installUsers = users2)
         patchCenter.setResult(null)
-        patchCenter.clearLog()
         token++
         if (matched == false) {
             patchCenter.setPendingInstall(target)
-            patchCenter.setPendingInstallProfileName(profile.name)
             patchCenter.setPendingInstallUsers(users2)
         } else {
             installOutcome(target)
@@ -1057,10 +1081,6 @@ fun MainScaffold(
         }
     }
 
-    val onRepoDownloadProgress: (Int) -> Unit = { percent ->
-        if (percent != repoDownloadProgress) repoCenter.setDownloadProgress(percent)
-    }
-
     LaunchedEffect(onlineTaskRequest) {
         if (onlineTaskRequest > 0) {
             val id = onlineTaskRequest.toLong()
@@ -1084,28 +1104,17 @@ fun MainScaffold(
     }
 
     val downloadTasks by DownloadCenter.tasks.collectAsState()
-    LaunchedEffect(downloadTasks, repoDownloadTaskId) {
-        val id = repoDownloadTaskId ?: return@LaunchedEffect
-        val task = downloadTasks[id] ?: return@LaunchedEffect
-        if (task.percent != repoDownloadProgress) {
-            repoCenter.setDownloadProgress(task.percent)
-        }
-    }
     LaunchedEffect(Unit) {
         DownloadCenter.events.collect { event ->
             when (event) {
                 is DownloadCenter.Event.ModuleReady -> {
-                    repoCenter.setDownloadPkg(null)
-                    repoCenter.setDownloadTaskId(null)
-                    repoCenter.bumpDownloadDoneTick()
-                    showMessage("已下载 " + event.module.name + "，请到下载管理安装")
+                    showMessage("已下载 " + event.module.name)
                     token++
                 }
 
                 is DownloadCenter.Event.Failed -> {
-                    repoCenter.setDownloadPkg(null)
-                    repoCenter.setDownloadTaskId(null)
                     DiagLog.add(3, 10)
+                    showMessage(event.module?.let { event.message + "：" + it.name } ?: event.message)
                 }
 
                 is DownloadCenter.Event.OnlineReady -> {
@@ -1120,7 +1129,7 @@ fun MainScaffold(
                         }
                     } else {
                         onlineCenter.setUseOnlyDownload(false)
-                        showMessage("原包已保存到下载管理")
+                        showMessage("原包已保存")
                     }
                 }
 
@@ -1159,12 +1168,12 @@ fun MainScaffold(
     ) {
         val display = seed.copy(source = source)
         onlineCenter.bumpPromptToken()
-        val token = onlineState.promptToken
+        val promptToken = onlineState.promptToken
         onlineCenter.setApp(display)
         onlineCenter.setPrompt(buildOnlinePrompt(display, emptyList(), target = target, loading = true))
         scope.launch {
             val resolved = runCatching { onlineCenter.onlineStore.resolve(seed.packageName, source) }.getOrNull()
-            if (token != onlineCenter.state.value.promptToken) return@launch
+            if (promptToken != onlineCenter.state.value.promptToken) return@launch
             if (onlineCenter.state.value.prompt == null) return@launch
             if (resolved == null) {
                 onlineCenter.setCapsule(OnlineCapsuleState.HIDDEN)
@@ -1172,14 +1181,14 @@ fun MainScaffold(
                     display,
                     emptyList(),
                     target = target,
-                    error = "这个源没有收录该应用",
+                    error = "当前软件源未收录该应用",
                 ))
                 return@launch
             }
             onlineCenter.setApp(resolved)
             val listResult = runCatching { onlineCenter.onlineStore.history(resolved) }
             val list = listResult.getOrNull().orEmpty()
-            if (token != onlineCenter.state.value.promptToken) return@launch
+            if (promptToken != onlineCenter.state.value.promptToken) return@launch
             if (onlineCenter.state.value.prompt == null) return@launch
             onlineCenter.setVersions(list)
             if (list.isEmpty()) {
@@ -1188,7 +1197,7 @@ fun MainScaffold(
                     resolved,
                     emptyList(),
                     target = target,
-                    error = listResult.exceptionOrNull()?.message ?: "这个源暂时没有可用版本",
+                    error = listResult.exceptionOrNull()?.message ?: "无可用版本",
                 ))
             } else {
                 onlineCenter.setCapsule(OnlineCapsuleState.FOUND)
@@ -1209,9 +1218,9 @@ fun MainScaffold(
                 if (reportFailure) {
                     val error = resolveResult.exceptionOrNull()
                     if (error != null) {
-                        showOnlineNotice("查询在线版本失败", "无法获取该应用的在线版本，请检查网络后重试。", error.toString())
+                        showOnlineNotice("查询在线版本失败", "网络异常，无法获取版本列表。", error.toString())
                     } else {
-                        showOnlineNotice("未找到在线版本", "没有找到「" + pkg + "」的在线版本。", "在线源未收录该应用")
+                        showOnlineNotice("未找到在线版本", "未收录 $pkg。", "在线源未收录该应用")
                     }
                 }
                 return@launch
@@ -1223,9 +1232,9 @@ fun MainScaffold(
                 if (reportFailure) {
                     val error = historyResult.exceptionOrNull()
                     if (error != null) {
-                        showOnlineNotice("获取历史版本失败", "已找到「" + app.name + "」，但读取版本列表失败。", error.toString())
+                        showOnlineNotice("读取历史版本失败", "无法解析 ${app.name} 的版本列表。", error.toString())
                     } else {
-                        showOnlineNotice("没有可用版本", "「" + app.name + "」暂时没有可下载的版本。", "版本列表为空")
+                        showOnlineNotice("无可用版本", "${app.name} 暂无可下载版本。", "版本列表为空")
                     }
                 }
                 return@launch
@@ -1240,12 +1249,17 @@ fun MainScaffold(
     }
 
     val openOriginal: (OnlinePackageStore.OnlineEntry) -> Unit = open@{ entry ->
+        val file = File(entry.path)
+        val code = runCatching {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageArchiveInfo(file.absolutePath, 0)?.versionCode?.toLong()
+        }.getOrNull() ?: 0L
         val target = PatchTarget.FromFile(
-            file = java.io.File(entry.path),
+            file = file,
             label = entry.name,
             packageName = entry.packageName,
             versionName = entry.version,
-            versionCode = entry.size,
+            versionCode = code,
         )
         val entryApp = OnlinePackageStore.OnlineApp(entry.packageName, "", entry.name)
         onlineCenter.setApp(entryApp)
@@ -1301,10 +1315,52 @@ fun MainScaffold(
     }
 
     val liquidBottomBar = settings.bottomBarStyle == SettingsStore.BOTTOM_BAR_LIQUID
+    val showAddButton = nav.page is Page.Home && nav.tab == Tab.Home
     val moduleDownloadTask = downloadTasks.values.firstOrNull {
         it.kind == DownloadCenter.Kind.MODULE && it.failed == null && !it.done
     }
     val moduleDownloadPercent = moduleDownloadTask?.percent
+    val reducedMotion = LocalAnimationQuality.current == AnimationQuality.REDUCED
+    val flight = if (nav.page is Page.Repo && !reducedMotion) rememberDownloadFlight() else null
+
+    fun downloadModule(module: RepoStore.RepoModule, version: RepoStore.RemoteVersion? = null, start: Offset? = null) {
+        val source = nav.page
+        scope.launch {
+            val requested = if (version == null) module else module.copy(version = version.version)
+            val cached = try {
+                withContext(Dispatchers.IO) { repoStore.cachedApk(requested) != null }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                repoCenter.setError(error.message)
+                DiagLog.add(3, 10)
+                showMessage("无法读取下载记录")
+                return@launch
+            }
+            if (cached) {
+                if (version == null && nav.page == source) nav.navigate(Page.RepoDownloads)
+                else showMessage("该版本已在下载管理中")
+                return@launch
+            }
+            val started = try {
+                repoCenter.startDownload(module, version)
+            } catch (error: Exception) {
+                repoCenter.setError(error.message)
+                DiagLog.add(3, 10)
+                showMessage("下载失败：" + module.name)
+                return@launch
+            }
+            if (!started) {
+                showMessage("该版本正在下载")
+                return@launch
+            }
+            DiagLog.add(2, 10)
+            if (start == null || nav.page != source || flight?.launchFrom(start) != true) {
+                val label = if (version == null) module.name else module.name + " " + formatVersion(version.version)
+                showMessage("开始下载 $label")
+            }
+        }
+    }
 
     val configTarget = nav.page as? Page.Config
     val configPackage = configTarget?.let { patchPackageName(it.target) }.orEmpty()
@@ -1343,10 +1399,10 @@ fun MainScaffold(
                         val state = services.registry.state.value
                         showMessage(
                             when {
-                                state.status == ShellStatus.NOT_INSTALLED -> "未安装 Shizuku。可在权限管理中前往安装，或使用「打开方式」自行选择安装器。"
-                                !services.registry.managerInstalled -> "Shizuku 未安装在当前用户，请先在主用户打开 XPatch。"
-                                state.available -> "Shizuku 未授权。请在弹出的授权提示中选择允许，或使用「打开方式」自行选择安装器。"
-                                else -> "Shizuku 未运行。请先在后台启动 Shizuku，或使用「打开方式」自行选择安装器。"
+                                state.status == ShellStatus.NOT_INSTALLED -> "未安装 Shizuku"
+                                !services.registry.managerInstalled -> "Shizuku 未安装在当前用户"
+                                state.available -> "Shizuku 未授权"
+                                else -> "Shizuku 未启动"
                             },
                         )
                     }
@@ -1447,91 +1503,123 @@ fun MainScaffold(
     }
 
     MiuixScaffold(
+        modifier = flight?.overlay ?: Modifier,
         containerColor = MiuixTheme.colorScheme.background,
-        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-
-                MiuixTopAppBar(
-                    title = title,
-                    titleColor = MiuixTheme.colorScheme.onSurface,
-                    largeTitleColor = MiuixTheme.colorScheme.onSurface,
-                    scrollBehavior = miuixBehavior,
-                    navigationIcon = {
-                        if (nav.page !is Page.Home) {
-                            MiuixIconButton(onClick = { nav.back() }) {
-                                MiuixIcon(
-                                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                    contentDescription = "返回",
-                                    modifier = Modifier.size(24.dp),
-                                    tint = MiuixTheme.colorScheme.onSurface,
-                                )
-                            }
-                        }
-                    },
-                    actions = {
-                        if (nav.page is Page.Home && nav.tab == Tab.Home) {
-                            MiuixIconButton(onClick = { nav.navigate(Page.PatchHistory) }) {
-                                MiuixIcon(
-                                    imageVector = Icons.Rounded.History,
-                                    contentDescription = "打包历史",
-                                    modifier = Modifier.size(24.dp),
-                                    tint = MiuixTheme.colorScheme.onSurface,
-                                )
-                            }
-                        }
-                        if (nav.page is Page.Repo) {
-                            DownloadAction(
-                                progress = moduleDownloadPercent,
-                                badge = repoSnapshot.value.badge,
-                                onClick = { nav.navigate(Page.RepoDownloads) },
+            MiuixTopAppBar(
+                title = title,
+                expandable = !(nav.page is Page.Home && nav.tab == Tab.Logs),
+                titleColor = MiuixTheme.colorScheme.onSurface,
+                largeTitleColor = MiuixTheme.colorScheme.onSurface,
+                scrollBehavior = miuixBehavior,
+                navigationIcon = {
+                    if (nav.page !is Page.Home) {
+                        MiuixIconButton(onClick = { nav.back() }) {
+                            MiuixIcon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = "返回",
+                                modifier = Modifier.size(IconSize.large),
+                                tint = MiuixTheme.colorScheme.onSurface,
                             )
                         }
-                    },
-                )
-
+                    }
+                },
+                actions = {
+                    if (nav.page is Page.Home && nav.tab == Tab.Home) {
+                        MiuixIconButton(onClick = { nav.navigate(Page.PatchHistory) }) {
+                            MiuixIcon(
+                                imageVector = Icons.Rounded.History,
+                                contentDescription = "打包历史",
+                                modifier = Modifier.size(IconSize.large),
+                                tint = MiuixTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                    if (nav.page is Page.Repo) {
+                        DownloadAction(
+                            progress = moduleDownloadPercent,
+                            badge = repoSnapshot.value.badge,
+                            modifier = flight?.receiver ?: Modifier,
+                            onClick = { nav.navigate(Page.RepoDownloads) },
+                        )
+                    }
+                },
+            )
         },
         floatingActionButton = {
-            if (nav.page is Page.Home && nav.tab == Tab.Home) {
-                MiuixFloatingActionButton(
-                    onClick = { showAddDialog = true },
-                    shape = xpShape(26.dp),
-                    minWidth = 52.dp,
-                    minHeight = 52.dp,
-                ) {
-                    Row(
-                        Modifier.padding(horizontal = 18.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+            if (showAddButton) {
+                Box {
+                    MiuixFloatingActionButton(
+                        onClick = { showAddMenu = true },
+                        shape = xpShape(ControlHeight.primary / 2),
+                        minWidth = ControlHeight.primary,
+                        minHeight = ControlHeight.primary,
                     ) {
-                        MiuixIcon(
-                            Icons.Rounded.Add,
-                            contentDescription = "添加应用",
-                            modifier = Modifier.size(24.dp),
-                            tint = MiuixTheme.colorScheme.onPrimary,
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            "添加应用",
-                            style = MiuixTheme.textStyles.body1,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MiuixTheme.colorScheme.onPrimary,
-                            maxLines = 1,
-                        )
+                        Row(
+                            Modifier.padding(horizontal = PagePad.content),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            MiuixIcon(
+                                Icons.Rounded.Add,
+                                contentDescription = "添加应用",
+                                modifier = Modifier.size(IconSize.large),
+                                tint = MiuixTheme.colorScheme.onPrimary,
+                            )
+                            Spacer(Modifier.width(Space.s))
+                            Text(
+                                "添加应用",
+                                style = MiuixTheme.textStyles.body1,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MiuixTheme.colorScheme.onPrimary,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                    WindowListPopup(
+                        show = showAddMenu,
+                        onDismissRequest = { showAddMenu = false },
+                    ) {
+                        ListPopupColumn {
+                            val options = listOf(
+                                DropdownItem(text = "选择已安装应用", summary = "从本机应用列表选取"),
+                                DropdownItem(text = "选择 APK 文件", summary = "从设备存储挑选安装包"),
+                            )
+                            options.forEachIndexed { index, item ->
+                                DropdownImpl(
+                                    item = item,
+                                    optionSize = options.size,
+                                    isSelected = false,
+                                    index = index,
+                                    onSelectedIndexChange = {
+                                        showAddMenu = false
+                                        if (index == 0) {
+                                            nav.navigate(Page.Picker)
+                                        } else if (settings.filePickerMode == SettingsStore.PICKER_MODE_BUILTIN) {
+                                            nav.navigate(Page.FileBrowser)
+                                        } else {
+                                            apkPicker.launch(
+                                                arrayOf("application/vnd.android.package-archive", "*/*"),
+                                            )
+                                        }
+                                    },
+                                )
+                            }
+                        }
                     }
                 }
             }
         },
         bottomBar = {
             if (nav.page is Page.Home) {
-                Box(Modifier.background(androidx.compose.ui.graphics.Color.Transparent)) {
-                    when {
-                        liquidBottomBar -> LiquidBar(
-                            current = nav.tab,
-                            backdrop = backdrop,
-                            glassLevel = settings.liquidGlassLevel,
-                        ) { nav.select(it) }
-
-                        else -> StandardBottomBar(nav.tab) { nav.select(it) }
-                    }
+                if (liquidBottomBar) {
+                    LiquidBottomTabs(
+                        current = nav.tab,
+                        backdrop = backdrop,
+                        glassLevel = settings.liquidGlassLevel,
+                        onSelect = { nav.select(it) },
+                    )
+                } else {
+                    StandardBottomBar(nav.tab) { nav.select(it) }
                 }
             }
         },
@@ -1541,7 +1629,7 @@ fun MainScaffold(
                 .fillMaxSize()
                 .nestedScroll(scrollConnection)
                 .padding(
-                    androidx.compose.foundation.layout.PaddingValues(
+                    PaddingValues(
                         top = innerPadding.calculateTopPadding(),
                         bottom = 0.dp,
                     ),
@@ -1551,7 +1639,6 @@ fun MainScaffold(
                 )
                 .then(if (liquidBottomBar) Modifier.layerBackdrop(backdrop) else Modifier),
         ) {
-            val reducedMotion = LocalAnimationQuality.current == AnimationQuality.REDUCED
             AnimatedContent(
                 targetState = nav.page,
                 transitionSpec = {
@@ -1576,17 +1663,18 @@ fun MainScaffold(
                     nav.stackPages.forEach { add(navKeyOf(it, nav.tab)) }
                 }
             }
-            remember(liveKeys) {
+            LaunchedEffect(liveKeys) {
                 scrollStore.retain(liveKeys)
                 val stale = retainedKeys - liveKeys
                 stale.forEach { saveableStateHolder.removeState(it) }
                 retainedKeys.clear()
                 retainedKeys.addAll(liveKeys)
-                liveKeys
             }
+            val bottomPadding = innerPadding.calculateBottomPadding() +
+                if (showAddButton) ControlHeight.primary + Space.l else 0.dp
             CompositionLocalProvider(
                 LocalPageKey provides pageKey,
-                LocalSnackbarHostState provides snackbarHostState,
+                LocalBottomBarPadding provides bottomPadding,
                 LocalScrollStateStore provides scrollStore,
             ) {
             saveableStateHolder.SaveableStateProvider(pageKey) {
@@ -1602,7 +1690,7 @@ fun MainScaffold(
                                 requestCatalogRefresh(true, true)
                             }
                         },
-                        onAdd = { showAddDialog = true },
+                        onAdd = { showAddMenu = true },
                         onOpen = { nav.navigate(Page.AppScope(it)) },
                         onOpenGuardLogs = { app, module ->
                             logsState.tab = LogsTab.Runtime
@@ -1633,12 +1721,6 @@ fun MainScaffold(
                         onQueryChange = { query = it },
                         onOpen = { nav.navigate(Page.ModuleScope(it)) },
                         refreshing = modulesRefreshing,
-                        users = users,
-                        viewUser = moduleUser,
-                        onViewUserChange = { userId ->
-                            selectionStore.set(UserSelectionStore.MODULES, userId)
-                            catalogCenter.setModuleUser(userId)
-                        },
                         onRefresh = {
                             if (!modulesRefreshing) {
                                 modulesRefreshing = true
@@ -1669,11 +1751,16 @@ fun MainScaffold(
 
                     Tab.Logs -> Column(modifier = Modifier.fillMaxSize()) {
                         if (diagLogUnwritable) {
-                            Text(
-                                text = "诊断记录不可写",
-                                color = MiuixTheme.colorScheme.error,
-                                style = MiuixTheme.textStyles.footnote1,
-                                modifier = Modifier.padding(horizontal = Space.m, vertical = Space.xs),
+                            XpBanner(
+                                icon = Icons.Rounded.Warning,
+                                title = "诊断记录不可写",
+                                subtitle = "目录写入受限，部分异常码未持久化",
+                                onClick = openStorageSettings,
+                                modifier = Modifier
+                                    .padding(horizontal = PagePad.gutter)
+                                    .padding(bottom = Space.xs),
+                                accent = MiuixTheme.colorScheme.error,
+                                accentContainer = MiuixTheme.colorScheme.errorContainer,
                             )
                         }
                         LogsScreen(
@@ -1689,31 +1776,8 @@ fun MainScaffold(
                             catalogCenter.setLogsUser(userId)
                         },
                         onRefreshRuntime = { loadRuntimeLogs(logsUser) },
-                        onRequestStorage = {
-                            PermissionCenter.openSettingsPage(context, PermissionCenter.Id.ALL_FILES) { message ->
-                                if (message != null) showMessage(message)
-                            }
-                        },
+                        onRequestStorage = openStorageSettings,
                         onLoadMoreRuntime = { scope.launch { loadMoreRuntimeLogs() } },
-                        onClearRuntime = {
-                            val result = runCatching {
-                                withContext(Dispatchers.IO) { activeLogStore.clear() }
-                            }
-                            val cleared = result.getOrElse { error ->
-                                RuntimeLogStore.ClearResult(
-                                    deletedFiles = 0,
-                                    affectedApps = 0,
-                                    failed = listOf(
-                                        RuntimeLogStore.Failure(
-                                            path = "logs",
-                                            reason = error.message ?: "未知错误",
-                                        ),
-                                    ),
-                                )
-                            }
-                            loadRuntimeLogs(logsUser)
-                            cleared
-                        },
                         onClearCrashes = { own, host ->
                             val ok = withContext(Dispatchers.IO) {
                                 var success = true
@@ -1810,10 +1874,8 @@ fun MainScaffold(
                     busy = repoBusy,
                     snapshot = repoSnapshot.value,
                     readmeText = { pkg -> repoStore.readmeText(pkg) },
-                    downloadingPkg = repoDownloadPkg,
-                    downloadProgress = { repoDownloadProgress },
-                    downloadDoneTick = repoDownloadDoneTick,
-                    onOpenDownloads = { nav.navigate(Page.RepoDownloads) },
+                    downloadTaskIds = repoState.downloadTaskIds,
+                    downloadTask = { id -> downloadTasks[id] },
                     onRefresh = {
                         scope.launch {
                             repoCenter.setBusy(true)
@@ -1829,31 +1891,7 @@ fun MainScaffold(
                     onOpenDetail = { module ->
                         nav.navigate(Page.RepoDetail(module))
                     },
-                    onAction = { module ->
-                        scope.launch {
-                            repoCenter.setBusy(true)
-                            repoCenter.setError(null)
-                            runCatching {
-                                val cached = repoStore.cachedApk(module)
-                                if (cached != null) {
-                                    nav.navigate(Page.RepoDownloads)
-                                } else {
-                                    showMessage("开始下载 " + module.name)
-                                    DiagLog.add(2, 10)
-                                    repoCenter.setDownloadPkg(module.packageName)
-                                    repoCenter.setDownloadProgress(0)
-                                    repoCenter.setDownloadTaskId(DownloadCenter.startModule(context, repoStore, module))
-                                }
-                            }.onFailure {
-                                repoCenter.setError(it.message ?: "下载失败")
-                                DiagLog.add(3, 10)
-                                showMessage("下载失败：" + (it.message ?: "未知错误"))
-                            }
-                            patchCenter.setBusy(null)
-                            repoCenter.setBusy(false)
-                            token++
-                        }
-                    },
+                    onAction = { module, start -> downloadModule(module, start = start) },
                 )
 
                 is Page.RepoDownloads -> DownloadsScreen(
@@ -1865,7 +1903,7 @@ fun MainScaffold(
                         val module = repoModules.firstOrNull { it.packageName == entry.packageName }
                         installModuleFile(
                             module?.name ?: entry.fileName,
-                            java.io.File(entry.path),
+                            File(entry.path),
                             entry.packageName,
                         )
                     },
@@ -1878,7 +1916,7 @@ fun MainScaffold(
                     onClearAll = {
                         runCatching { repoStore.clearCache() }
                         DiagLog.add(1, 24)
-                        showMessage("已清空模块下载缓存")
+                        showMessage("已清空缓存")
                         token++
                     },
                     onOpenRepo = { nav.replace(Page.Repo) },
@@ -1919,6 +1957,8 @@ fun MainScaffold(
                         cached = detailSnapshot.isCached(current.module),
                         busy = repoBusy,
                         readme = detailReadme,
+                        downloadTaskIds = repoState.downloadTaskIds,
+                        downloadTask = { id -> downloadTasks[id] },
                         versions = detailVersions,
                         versionsLoading = versionsLoading,
                         onLoadVersions = {
@@ -1934,54 +1974,12 @@ fun MainScaffold(
                                 }
                             }
                         },
-                        onOpenVersion = { version ->
-                            showMessage("开始下载 " + current.module.name + " v" + version.version)
-                            DiagLog.add(2, 10)
-                            scope.launch {
-                                repoCenter.setBusy(true)
-                                repoCenter.setError(null)
-                                runCatching {
-                                    repoCenter.setDownloadPkg(current.module.packageName)
-                                    repoCenter.setDownloadProgress(0)
-                                    repoCenter.setDownloadTaskId(DownloadCenter.startModule(
-                                        context,
-                                        repoStore,
-                                        current.module,
-                                        version,
-                                    ))
-                                }.onFailure {
-                                    repoCenter.setError(it.message ?: "下载失败")
-                                    DiagLog.add(3, 10)
-                                    showMessage("下载失败：" + (it.message ?: "未知错误"))
-                                }
-                                patchCenter.setBusy(null)
-                                repoCenter.setBusy(false)
-                                token++
-                            }
+                        onOpenVersion = { version -> downloadModule(current.module, version) },
+                        onAction = { downloadModule(current.module) },
+                        onOpenGitHub = {
+                            val url = "https://github.com/Xposed-Modules-Repo/" + Uri.encode(current.module.packageName)
+                            runCatching { uriHandler.openUri(url) }.onFailure { showMessage("无法打开 GitHub 链接") }
                         },
-                        onAction = {
-                            scope.launch {
-                                repoCenter.setBusy(true)
-                                repoCenter.setError(null)
-                                runCatching {
-                                    val cached = repoStore.cachedApk(current.module)
-                                    if (cached != null) {
-                                        nav.navigate(Page.RepoDownloads)
-                                    } else {
-                                        repoCenter.setDownloadPkg(current.module.packageName)
-                                        repoCenter.setDownloadProgress(0)
-                                        repoCenter.setDownloadTaskId(DownloadCenter.startModule(context, repoStore, current.module))
-                                    }
-                                }.onFailure {
-                                    repoCenter.setError(it.message ?: "下载失败")
-                                    DiagLog.add(3, 10)
-                                }
-                                patchCenter.setBusy(null)
-                                repoCenter.setBusy(false)
-                                token++
-                            }
-                        },
-                        onOpenStore = { nav.navigate(Page.Repo) },
                     )
                 }
 
@@ -1999,11 +1997,15 @@ fun MainScaffold(
                         framework = current.framework,
                         targets = current.targets,
                         entries = groupEntries,
-                        labelOf = labelOf,
                         state = logDetailState,
                         listState = logDetailList,
                         onCopy = { entry ->
-                            scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("XPatch", entry.fullText))) }
+                            scope.launch {
+                                clipboard.setClipEntry(
+                                    ClipEntry(ClipData.newPlainText("XPatch", entry.fullText)),
+                                )
+                            }
+                            showMessage("已复制 " + entry.timeText)
                         },
                     )
                 }
@@ -2057,7 +2059,7 @@ fun MainScaffold(
                     },
                     onReuse = { record ->
                         patchCenter.clearLog()
-                        appendLog("复用已打包产物：" + record.apkPath)
+                        appendLog("复用产物：" + record.apkPath)
                         patchCenter.setProgress(100)
                         patchCenter.setPageFailure(null)
                         patchCenter.setRunning(false)
@@ -2100,7 +2102,7 @@ fun MainScaffold(
                             OnlineCapsuleState.DONE -> {
                                 onlineTargetPending?.let { target ->
                                     val entry = onlineCenter.onlineStore.findAny(patchPackageName(target))
-                                    if (entry != null) applyOnlineTarget(target, java.io.File(entry.path))
+                                    if (entry != null) applyOnlineTarget(target, File(entry.path))
                                 } ?: run { nav.navigate(Page.OnlineDownloads) }
                             }
 
@@ -2124,7 +2126,7 @@ fun MainScaffold(
                         val shared = runCatching {
                             InstallHelper.shareApk(context, patchService.outcomeOf(record).apk)
                         }.getOrDefault(false)
-                        showMessage(if (shared) "已调起系统分享" else "没有可分享安装包的应用")
+                        showMessage(if (shared) "已调起系统分享" else "无可用分享应用")
                     },
                     onExport = { record ->
                         scope.launch {
@@ -2160,9 +2162,9 @@ fun MainScaffold(
                             historyCenter.refresh()
                             showMessage(
                                 when (removed) {
-                                    null -> "导出记录已不存在"
+                                    null -> "记录不存在"
                                     true -> "已删除导出文件"
-                                    false -> "记录已删除，文件未删除"
+                                    false -> "记录已删，文件保留"
                                 },
                             )
                         }
@@ -2183,7 +2185,7 @@ fun MainScaffold(
                         scope.launch {
                             val removed = withContext(Dispatchers.IO) { historyStore.clearMissing() }
                             historyCenter.refresh()
-                            showMessage(if (removed > 0) "已清理 " + removed + " 条无效记录" else "没有需要清理的记录")
+                            showMessage(if (removed > 0) "已清理 $removed 条失效记录" else "无失效记录")
                         }
                     },
                     onOpenSettings = { nav.select(Tab.Settings) },
@@ -2216,7 +2218,6 @@ fun MainScaffold(
                         signatureStore.deleteCustom(profile.id)
                         settingsCenter.reloadSignatures()
                     },
-                    onOpenPicker = { },
                     onImported = {
                         settingsCenter.reloadSignatures()
                     },
@@ -2274,7 +2275,7 @@ fun MainScaffold(
                                 context,
                                 app.packageName,
                                 app.label,
-                                "模块作用域已更新，重启 " + app.label + " 后生效",
+                                "模块作用域已更新",
                                 scopeUser,
                             )
                         },
@@ -2306,7 +2307,7 @@ fun MainScaffold(
                             context,
                             current.app.packageName,
                             current.app.label,
-                            "模块 " + module.label + " 的 API 级别已改为 " + ModuleApiStore.label(api) + "，重启后生效",
+                            "${module.label} API 改为 ${ModuleApiStore.label(api)}",
                             scopeUser,
                         )
                     },
@@ -2316,7 +2317,7 @@ fun MainScaffold(
                                 services.commands.launch(current.app.packageName, scopeUser)
                             }
                             DiagLog.add(if (ok) 1 else 3, 14)
-                            if (!ok) showMessage("无法启动该应用，请确认应用已安装")
+                            if (!ok) showMessage("无法启动应用")
                             token++
                         }
                     },
@@ -2324,7 +2325,7 @@ fun MainScaffold(
                         services.registry.ensureReady { ready ->
                             if (!ready) {
                                 services.commands.openAppDetails(current.app.packageName)
-                                showMessage("Shizuku 不可用，请在系统设置中强制停止该应用")
+                                showMessage("Shizuku 不可用")
                                 return@ensureReady
                             }
                             scope.launch {
@@ -2332,7 +2333,7 @@ fun MainScaffold(
                                     services.commands.forceStop(current.app.packageName, scopeUser)
                                 }
                                 DiagLog.add(if (ok) 1 else 3, 15)
-                                if (!ok) showMessage("强制停止失败，请在系统设置中操作")
+                                if (!ok) showMessage("强制停止失败")
                                 token++
                             }
                         }
@@ -2341,7 +2342,7 @@ fun MainScaffold(
                         services.registry.ensureReady { ready ->
                             if (!ready) {
                                 services.commands.openAppDetails(current.app.packageName)
-                                showMessage("Shizuku 不可用，请在系统设置中手动重启该应用")
+                                showMessage("Shizuku 不可用")
                                 return@ensureReady
                             }
                             scope.launch {
@@ -2350,7 +2351,7 @@ fun MainScaffold(
                                     services.commands.restart(current.app.packageName, scopeUser)
                                 }
                                 DiagLog.add(if (ok) 1 else 3, 16)
-                                if (!ok) showMessage("重启失败，请在系统设置中操作")
+                                if (!ok) showMessage("重启失败")
                                 token++
                             }
                         }
@@ -2358,7 +2359,7 @@ fun MainScaffold(
                     onDexopt = {
                         services.registry.ensureReady { ready ->
                             if (!ready) {
-                                patchCenter.setPageFailure("优化启动速度需要 Shizuku。请先安装并授权 Shizuku 后重试。")
+                                patchCenter.setPageFailure("优化启动速度需要 Shizuku 授权")
                                 return@ensureReady
                             }
                             scope.launch {
@@ -2366,10 +2367,7 @@ fun MainScaffold(
                                     services.commands.dexopt(current.app.packageName)
                                 }
                                 DiagLog.add(if (ok) 1 else 3, 17)
-                                showMessage(
-                                    if (ok) "已开始在后台优化，可正常使用应用"
-                                    else "Dexopt 调度失败，请检查 Shizuku 授权",
-                                )
+                                showMessage(if (ok) "已调度 Dexopt 优化" else "Dexopt 调度失败")
                                 token++
                             }
                         }
@@ -2410,7 +2408,7 @@ fun MainScaffold(
                             context,
                             current.app.packageName,
                             current.app.label,
-                            "模块作用域已更新，重启 " + current.app.label + " 后生效",
+                            "模块作用域已更新",
                             scopeUser,
                         )
                     },
@@ -2429,7 +2427,7 @@ fun MainScaffold(
                             context,
                             current.app.packageName,
                             current.app.label,
-                            "模块作用域已更新，重启 " + current.app.label + " 后生效",
+                            "模块作用域已更新",
                             homeUser,
                         )
                     },
@@ -2522,52 +2520,15 @@ fun MainScaffold(
             title = "发现新版本 v" + release.version,
             actions = listOf(
                 DialogAction("稍后") { startupUpdate = null },
-                DialogAction("去更新") {
+                DialogAction("查看") {
                     startupUpdate = null
                     nav.navigate(Page.About)
                 },
             ),
         ) {
             Text(
-                "当前版本 v" + io.xpatch.BuildConfig.VERSION_NAME + "，可在「关于」页下载安装。",
+                "当前 v" + BuildConfig.VERSION_NAME + " → 最新 v" + release.version,
                 style = MiuixTheme.textStyles.body2,
-            )
-        }
-    }
-
-    if (showAddDialog) {        XPatchDialog(
-            onDismiss = { showAddDialog = false },
-            title = "添加应用",
-            actions = listOf(DialogAction("取消") { showAddDialog = false }),
-        ) {
-            Text(
-                "选择已安装的应用",
-                style = MiuixTheme.textStyles.body1,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable {
-                        showAddDialog = false
-                        nav.navigate(Page.Picker)
-                    }
-                    .padding(vertical = 14.dp),
-            )
-            HorizontalDivider(color = MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.4f))
-            Text(
-                "选择 APK 文件",
-                style = MiuixTheme.textStyles.body1,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable {
-                        showAddDialog = false
-                        if (settings.filePickerMode == SettingsStore.PICKER_MODE_BUILTIN) {
-                            nav.navigate(Page.FileBrowser)
-                        } else {
-                            apkPicker.launch(
-                                arrayOf("application/vnd.android.package-archive", "*/*"),
-                            )
-                        }
-                    }
-                    .padding(vertical = 14.dp),
             )
         }
     }
@@ -2580,8 +2541,8 @@ fun MainScaffold(
             dismissible = false,
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator(Modifier.width(28.dp), strokeWidth = 3.dp)
-                Spacer(Modifier.width(16.dp))
+                CircularProgressIndicator(Modifier.size(IconSize.emptyIcon), strokeWidth = StrokeWidth.stroke)
+                Spacer(Modifier.width(Space.l))
                 Text(text)
             }
         }
@@ -2620,7 +2581,7 @@ fun MainScaffold(
                             }
                             historyCenter.refresh()
                         }
-                        appendLog("已导出到 " + exported.path)
+                        appendLog("已导出：" + exported.path)
                         showMessage("已导出 " + exported.name)
                     }.onFailure {
                         val msg = "导出失败：" + (it.message ?: "未知错误")
@@ -2637,17 +2598,15 @@ fun MainScaffold(
                 if (shared) {
                     showMessage("已调起系统分享")
                 } else {
-                    showMessage("没有可分享安装包的应用")
+                    showMessage("无可用分享应用")
                 }
                 patchCenter.setResult(null)
-                patchCenter.clearLog()
             },
             onInstall = {
                 val outcome = result ?: return@PatchProgressDialog
                 if (users.size > 1 && outcome.installUsers.isEmpty()) {
                     patchCenter.setPendingInstallUsers(setOf(UserDirectory.currentUserId()))
                     patchCenter.setResult(null)
-                    patchCenter.clearLog()
                     token++
                     patchCenter.setConfirmInstall(outcome)
                 } else {
@@ -2657,7 +2616,15 @@ fun MainScaffold(
             onDismiss = {
                 patchCenter.setResult(null)
                 patchCenter.setPageFailure(null)
-                patchCenter.clearLog()
+                patchCenter.setFailure(null)
+            },
+            onCopyLog = {
+                val lines = patchLog.joinToString("\n")
+                val text = if (patchFailure.isNullOrBlank()) lines else patchFailure + "\n\n" + lines
+                scope.launch {
+                    clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("XPatch", text)))
+                    showMessage("已复制打包日志")
+                }
             },
         )
     }
@@ -2688,15 +2655,15 @@ fun MainScaffold(
         ) {
             Column {
                 Text(app.label, style = MiuixTheme.textStyles.body2)
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(Space.xxs))
                 Text(
                     app.packageName,
                     style = MiuixTheme.textStyles.footnote2,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(Space.s))
                 Text(
-                    "系统不会弹出确认框，确认后立即安装。应用数据不受影响，已打包的补丁保持生效。",
+                    "静默覆盖安装至目标用户，应用数据保留。",
                     style = MiuixTheme.textStyles.footnote1,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
@@ -2710,7 +2677,7 @@ fun MainScaffold(
             title = "安装到",
             actions = listOf(
                 DialogAction("取消") { patchCenter.setConfirmInstall(null) },
-                DialogAction("开始安装") {
+                DialogAction("安装") {
                     val picked = pendingInstallUsers
                     patchCenter.setConfirmInstall(null)
                     beginInstall(outcome, picked)
@@ -2719,13 +2686,13 @@ fun MainScaffold(
         ) {
             Column {
                 Text(outcome.label, style = MiuixTheme.textStyles.body2)
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(Space.xxs))
                 Text(
                     outcome.packageName,
                     style = MiuixTheme.textStyles.footnote2,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(Space.s))
                 UserTargetRows(users, pendingInstallUsers) { id ->
                     patchCenter.setPendingInstallUsers(if (id in pendingInstallUsers && pendingInstallUsers.size > 1) {
                             pendingInstallUsers - id
@@ -2767,35 +2734,27 @@ fun MainScaffold(
             ),
         ) {
             Column {
-                Text(
-                    "签名：" + pendingInstallProfileName,
-                    style = MiuixTheme.textStyles.body2,
-                )
-                Spacer(Modifier.height(10.dp))
-                InstallFact(label = "数据", value = if (outcome.forceOverwrite) "保留" else "删除且不可恢复")
+                InstallFact(label = "数据", value = if (outcome.forceOverwrite) "保留" else "清空且不可恢复")
                 InstallFact(label = "方式", value = if (outcome.forceOverwrite) {
-                    "保留数据卸载原应用后安装新包"
+                    "保留数据卸载后重装"
                 } else {
-                    "卸载原应用后自动继续安装"
+                    "卸载原包后安装新包"
                 })
                 if (outcome.forceOverwrite) {
                     InstallFact(label = "条件", value = "需要 Shizuku")
                 }
                 if (users.size > 1) {
                     InstallFact(label = "安装到", value = userTargetText(pendingInstallUsers))
-                    Spacer(Modifier.height(8.dp))
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clickable { patchCenter.setShowPendingUserDialog(true) },
-                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            "更改安装用户",
-                            style = MiuixTheme.textStyles.body2,
-                            color = MiuixTheme.colorScheme.primary,
-                        )
-                    }
+                    Spacer(Modifier.height(Space.xs))
+                    MiuixTextButton(
+                        text = "更改安装用户",
+                        onClick = { patchCenter.setShowPendingUserDialog(true) },
+                        colors = ButtonDefaults.textButtonColors(
+                            color = Color.Transparent,
+                            textColor = MiuixTheme.colorScheme.primary,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
             }
         }
@@ -2804,7 +2763,7 @@ fun MainScaffold(
     pendingUninstall?.let { outcome ->
         XPatchDialog(
             onDismiss = { patchCenter.setPendingUninstall(null) },
-            title = "卸载原应用？",
+            title = "卸载原应用",
             actions = listOf(
                 DialogAction("取消") { patchCenter.setPendingUninstall(null) },
                 DialogAction("继续卸载", destructive = true) {
@@ -2817,14 +2776,14 @@ fun MainScaffold(
                     }.isSuccess
                     if (!launched) {
                         patchCenter.setUninstallingTarget(null)
-                        patchCenter.setPageFailure("没有可用的卸载界面，请在系统设置中手动卸载 " + outcome.packageName)
+                        patchCenter.setPageFailure("无可用卸载界面，请在系统设置手动卸载 " + outcome.packageName)
                     }
                 },
             ),
         ) {
             Column {
-                InstallFact(label = "数据", value = "删除且不可恢复")
-                InstallFact(label = "方式", value = "调用系统卸载")
+                InstallFact(label = "数据", value = "清空且不可恢复")
+                InstallFact(label = "方式", value = "系统卸载")
             }
         }
     }
@@ -2842,8 +2801,8 @@ fun MainScaffold(
             ),
         ) {
             Text(
-                "系统尚未允许 XPatch 安装应用，点「去授权」开启后即可安装 " +
-                    pending.packageName + "。",
+                "需开启「安装未知应用」权限后才能安装 " +
+                    pending.packageName,
                 style = MiuixTheme.textStyles.body2,
             )
         }
@@ -2855,7 +2814,7 @@ fun MainScaffold(
             onDismiss = { RestartCenter.dismissDialog() },
             title = "需要重启 " + request.label,
             actions = listOf(
-                DialogAction("稍后处理") { RestartCenter.dismissDialog() },
+                DialogAction("稍后") { RestartCenter.dismissDialog() },
                 DialogAction("立即重启") {
                     RestartCenter.restartNow(context, request.packageName, request.userId)
                 },
@@ -2866,13 +2825,14 @@ fun MainScaffold(
     }
 
     failure?.let { message ->
-        XPatchDialog(
-            onDismiss = { patchCenter.setPageFailure(null) },
+        XpDiagnosticDialog(
             title = failureTitleOf(message),
-            actions = listOf(DialogAction("关闭") { patchCenter.setPageFailure(null) }),
-        ) {
-            Text(message, style = MiuixTheme.textStyles.footnote1)
-        }
+            summary = message.lineSequence().firstOrNull { it.isNotBlank() } ?: message,
+            onDismiss = { patchCenter.setPageFailure(null) },
+            code = failureCodeOf(message),
+            technicalDetail = message,
+            onCopied = { showMessage("已复制诊断信息") },
+        )
     }
 }
 
@@ -2883,7 +2843,7 @@ private fun InstallFact(label: String, value: String) {
             label + "：",
             style = MiuixTheme.textStyles.footnote1,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            modifier = Modifier.width(40.dp),
+            modifier = Modifier.width(ListMetrics.labelWidth),
         )
         Text(
             value,
@@ -2892,21 +2852,36 @@ private fun InstallFact(label: String, value: String) {
             else MiuixTheme.colorScheme.onSurface,
         )
     }
-    Spacer(Modifier.height(6.dp))
+    Spacer(Modifier.height(Space.s))
 }
 
 private fun failureTitleOf(message: String): String = when {
     "签名" in message && ("安装" in message || "卸载" in message) -> "安装失败"
     "优化" in message || "Dexopt" in message -> "优化失败"
     "安装" in message -> "安装失败"
+    "卸载" in message -> "卸载失败"
+    "日志导出" in message -> "日志导出失败"
     "日志" in message -> "日志读取失败"
+    "备份" in message || "恢复" in message -> "备份恢复失败"
     "导入" in message || "配置" in message -> "配置导入失败"
     else -> "操作失败"
 }
 
+private fun failureCodeOf(message: String): String = when {
+    "签名" in message && ("安装" in message || "卸载" in message) -> "ERR-SIGN"
+    "优化" in message || "Dexopt" in message -> "ERR-DEXOPT"
+    "安装" in message -> "ERR-INSTALL"
+    "卸载" in message -> "ERR-UNINSTALL"
+    "日志导出" in message -> "ERR-EXPORT"
+    "日志" in message -> "ERR-LOG"
+    "备份" in message || "恢复" in message -> "ERR-BACKUP"
+    "导入" in message || "配置" in message -> "ERR-IMPORT"
+    else -> "ERR-OP"
+}
+
 @Suppress("DEPRECATION")
 private fun buildRepoSnapshot(
-    context: android.content.Context,
+    context: Context,
     repoStore: RepoStore,
     repoModules: List<RepoStore.RepoModule>,
     patchedApps: List<AppInfo>,
@@ -2948,31 +2923,30 @@ private fun buildRepoSnapshot(
 private fun DownloadAction(
     progress: Int?,
     badge: Int,
+    modifier: Modifier,
     onClick: () -> Unit,
 ) {
-    Box(contentAlignment = Alignment.Center) {
-
-            MiuixIconButton(onClick = onClick) {
-                MiuixIcon(
-                    imageVector = Icons.Rounded.Download,
-                    contentDescription = "下载管理",
-                    modifier = Modifier.size(24.dp),
-                    tint = MiuixTheme.colorScheme.onSurface,
-                )
-            }
-
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        MiuixIconButton(onClick = onClick) {
+            MiuixIcon(
+                imageVector = Icons.Rounded.Download,
+                contentDescription = "下载管理",
+                modifier = Modifier.size(if (progress != null) IconSize.medium else IconSize.large),
+                tint = MiuixTheme.colorScheme.onSurface,
+            )
+        }
         if (progress != null) {
             CircularProgressIndicator(
                 progress = { progress / 100f },
-                modifier = Modifier.size(38.dp),
-                strokeWidth = 2.dp,
+                modifier = Modifier.size(ControlHeight.min),
+                strokeWidth = StrokeWidth.stroke,
             )
         } else if (badge > 0) {
             Box(
                 Modifier
                     .align(Alignment.TopEnd)
-                    .padding(top = 6.dp, end = 6.dp)
-                    .size(8.dp)
+                    .padding(top = Space.xs, end = Space.xs)
+                    .size(ListMetrics.busyDotSize)
                     .clip(CircleShape)
                     .background(MiuixTheme.colorScheme.primary),
             )

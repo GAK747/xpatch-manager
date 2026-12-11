@@ -8,13 +8,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.xpatch.ui.theme.Space
 
 enum class WindowClass { COMPACT, MEDIUM, EXPANDED }
+
+internal val LocalBottomBarPadding = staticCompositionLocalOf { 0.dp }
 
 @Composable
 fun currentWindowClass(): WindowClass {
@@ -48,5 +52,6 @@ fun AdaptiveWidth(
 @Composable
 fun rememberListBottomPadding(withBottomBar: Boolean): Dp {
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    return bottom + if (withBottomBar) 96.dp else 24.dp
+    val bar = LocalBottomBarPadding.current
+    return if (withBottomBar && bar > bottom) bar + Space.s else bottom + Space.xl
 }

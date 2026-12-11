@@ -1,7 +1,10 @@
 package io.xpatch.ui.screens
+
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,7 +17,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,15 +36,17 @@ import io.xpatch.ui.components.AppIcon
 import io.xpatch.ui.components.DialogAction
 import io.xpatch.ui.components.GroupHeader
 import io.xpatch.ui.components.XPatchDialog
-import io.xpatch.ui.theme.HitArea
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
+import io.xpatch.ui.theme.IconSize
+import io.xpatch.ui.theme.PagePad
 import io.xpatch.ui.theme.Radius
+import io.xpatch.ui.theme.RowMetrics
 import io.xpatch.ui.theme.Space
 import io.xpatch.ui.theme.xpShape
 import top.yukonga.miuix.kmp.basic.Card as MiuixCard
-import top.yukonga.miuix.kmp.basic.HorizontalDivider as MiuixDivider
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+
 internal fun moduleTypeText(module: ModuleInfo): String = when {
     module.modernModule && module.legacyModule -> "新版 + 旧版"
     module.modernModule -> "新版 API"
@@ -77,11 +81,11 @@ internal fun ModuleHeader(module: ModuleInfo, metaLine: String? = null) {
     Column(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+            .padding(horizontal = PagePad.gutter + PagePad.content, vertical = Space.m),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            AppIcon(module.icon, size = 54)
-            Spacer(Modifier.width(14.dp))
+            AppIcon(module.icon, size = RowMetrics.iconLargeInt)
+            Spacer(Modifier.width(Space.m))
             Column(Modifier.weight(1f)) {
                 Text(
                     module.label,
@@ -90,7 +94,7 @@ internal fun ModuleHeader(module: ModuleInfo, metaLine: String? = null) {
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.height(Space.xxs))
                 Text(
                     module.packageName,
                     style = MiuixTheme.textStyles.footnote1,
@@ -101,7 +105,7 @@ internal fun ModuleHeader(module: ModuleInfo, metaLine: String? = null) {
             }
         }
         if (!metaLine.isNullOrBlank()) {
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(Space.s))
             val annotated = buildAnnotatedString {
                 var cursor = 0
                 Regex("\\d+").findAll(metaLine).forEach { match ->
@@ -122,26 +126,23 @@ internal fun ModuleHeader(module: ModuleInfo, metaLine: String? = null) {
 internal fun ModuleInfoCard(module: ModuleInfo, title: String = "模块信息") {
     var missingOpen by remember(module.packageName) { mutableStateOf(false) }
     GroupHeader(title)
-
-        MiuixCard(
-            modifier = Modifier
-                .padding(horizontal = 12.dp)
-                .padding(bottom = 12.dp),
-        ) {
-            val rows = moduleInfoRows(module)
-            rows.forEachIndexed { index, (label, value) ->
-                DetailRow(label, value, Modifier.padding(horizontal = 16.dp))
-                if (index != rows.lastIndex) MiuixDivider()
-            }
-            if (module.missingRecommended.isNotEmpty()) {
-                MiuixDivider()
-                MissingEntryRow(
-                    count = module.missingRecommended.size,
-                    onClick = { missingOpen = true },
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                )
-            }
+    MiuixCard(
+        modifier = Modifier
+            .padding(horizontal = PagePad.gutter)
+            .padding(bottom = Space.m),
+        insideMargin = PaddingValues(vertical = Space.xs),
+    ) {
+        moduleInfoRows(module).forEach { (label, value) ->
+            DetailRow(label, value)
         }
+        if (module.missingRecommended.isNotEmpty()) {
+            MissingEntryRow(
+                count = module.missingRecommended.size,
+                onClick = { missingOpen = true },
+                modifier = Modifier.padding(horizontal = PagePad.content),
+            )
+        }
+    }
 
     if (missingOpen) {
         MissingRecommendedDialog(
@@ -157,7 +158,7 @@ private fun MissingEntryRow(count: Int, onClick: () -> Unit, modifier: Modifier 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = HitArea.minimum)
+            .heightIn(min = RowMetrics.compact)
             .clip(xpShape(Radius.control))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -176,7 +177,7 @@ private fun MissingEntryRow(count: Int, onClick: () -> Unit, modifier: Modifier 
             imageVector = Icons.Rounded.ChevronRight,
             contentDescription = null,
             tint = primary,
-            modifier = Modifier.size(HitArea.icon),
+            modifier = Modifier.size(IconSize.medium),
         )
     }
 }
@@ -213,7 +214,7 @@ internal fun ModuleIntro(module: ModuleInfo) {
     Text(
         module.description,
         style = MiuixTheme.textStyles.body2,
-        modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
+        modifier = Modifier.padding(horizontal = PagePad.gutter + PagePad.content, vertical = Space.xs),
     )
 }
 

@@ -1,90 +1,83 @@
 package io.xpatch.ui.components
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import com.kyant.backdrop.Backdrop
-import com.kyant.backdrop.catalog.components.LiquidBottomTab
-import com.kyant.backdrop.catalog.components.LiquidBottomTabs
-import io.xpatch.data.LiquidGlassLevel
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import com.kyant.shapes.Capsule
 import io.xpatch.ui.screens.Tab
-import io.xpatch.ui.theme.AnimationQuality
-import io.xpatch.ui.theme.LocalAnimationQuality
-import top.yukonga.miuix.kmp.basic.Icon as MiuixIcon
-import top.yukonga.miuix.kmp.basic.Text as MiuixText
-import top.yukonga.miuix.kmp.basic.NavigationBar as MiuixNavigationBar
+import io.xpatch.ui.theme.IconSize
+import io.xpatch.ui.theme.RowMetrics
+import io.xpatch.ui.theme.Space
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.NavigationBar
 import top.yukonga.miuix.kmp.basic.NavigationBarDefaults
-import top.yukonga.miuix.kmp.basic.NavigationBarItem as MiuixNavigationBarItem
+import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+
 @Composable
 internal fun StandardBottomBar(current: Tab, onSelect: (Tab) -> Unit) {
-    val colors = NavigationBarDefaults.navigationBarItemColors(
-        unselectedContentColor = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        selectedContentColor = MiuixTheme.colorScheme.primary,
-    )
-    MiuixNavigationBar {
-        Tab.entries.forEach { entry ->
-            MiuixNavigationBarItem(
-                selected = current == entry,
-                onClick = { onSelect(entry) },
-                icon = entry.icon,
-                label = entry.label,
-                colors = colors,
-            )
-        }
+    NavigationBar(showDivider = false) {
+        BottomBarItems(current, onSelect, minHeight = NavigationBarDefaults.ItemHeight)
     }
 }
 
+private val Tab.iconScale: Float
+    get() = when (this) {
+        Tab.Home -> 1.125f
+        Tab.Modules -> 0.8f
+        Tab.Logs -> 1f
+        Tab.Settings -> 0.88f
+    }
+
 @Composable
-internal fun LiquidBar(
+internal fun RowScope.BottomBarItems(
     current: Tab,
-    backdrop: Backdrop,
-    glassLevel: LiquidGlassLevel = LiquidGlassLevel.ENHANCED,
-    onSelect: (Tab) -> Unit
+    onSelect: ((Tab) -> Unit)?,
+    minHeight: Dp = RowMetrics.compact,
 ) {
-    val lowPower = LocalAnimationQuality.current == AnimationQuality.REDUCED
-    val primary = MiuixTheme.colorScheme.primary
-    val idle = MiuixTheme.colorScheme.onSurfaceVariantSummary
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-    ) {
-        LiquidBottomTabs(
-            selectedTabIndex = { current.ordinal },
-            onTabSelected = { index -> Tab.entries.getOrNull(index)?.let(onSelect) },
-            backdrop = backdrop,
-            tabsCount = Tab.entries.size,
-            accentColor = primary,
-            glassLevel = glassLevel,
-            lowPower = lowPower,
-            containerColor = MiuixTheme.colorScheme.surface,
+    val scheme = MiuixTheme.colorScheme
+    Tab.entries.forEach { tab ->
+        val selected = tab == current
+        val tint = if (selected || onSelect == null) scheme.primary else scheme.onSurface
+        val action = if (onSelect == null) Modifier else Modifier
+            .clip(Capsule())
+            .selectable(selected = selected, role = Role.Tab, onClick = { onSelect(tab) })
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .then(action)
+                .heightIn(min = minHeight)
+                .padding(vertical = Space.xs),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Tab.entries.forEach { entry ->
-                val selected = current == entry
-                LiquidBottomTab(onClick = { onSelect(entry) }) {
-
-                        MiuixIcon(
-                            entry.icon,
-                            contentDescription = entry.label,
-                            modifier = Modifier.size(24.dp),
-                            tint = if (selected) primary else idle,
-                        )
-                        MiuixText(
-                            entry.label,
-                            fontSize = MiuixTheme.textStyles.footnote1.fontSize,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (selected) primary else idle,
-                        )
-
-                }
-            }
+            Icon(
+                imageVector = tab.icon,
+                contentDescription = null,
+                modifier = Modifier.size(IconSize.large).scale(tab.iconScale),
+                tint = tint,
+            )
+            Text(
+                text = tab.label,
+                color = tint,
+                textAlign = TextAlign.Center,
+                fontSize = NavigationBarDefaults.LabelFontSize,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                maxLines = 1,
+            )
         }
     }
 }

@@ -1,4 +1,7 @@
 package io.xpatch.ui.screens
+
+import android.content.ClipData
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -13,51 +16,66 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldBuffer
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ChevronRight
 import io.xpatch.data.HookCore
 import io.xpatch.data.PatchRecord
 import io.xpatch.data.SettingsStore
 import io.xpatch.data.SignatureStore
+import io.xpatch.data.UserDirectory
 import io.xpatch.data.XpUser
 import io.xpatch.patch.PatchOptions
 import io.xpatch.ui.components.AppIcon
 import io.xpatch.ui.components.DialogAction
 import io.xpatch.ui.components.SettingGroup
-import io.xpatch.ui.components.UserTargetDialog
+import io.xpatch.ui.components.SettingItem
+import io.xpatch.ui.components.SettingSwitchItem
 import io.xpatch.ui.components.XPatchDialog
+import io.xpatch.ui.components.XpCompactButton
+import io.xpatch.ui.components.XpDiagnosticDialog
+import io.xpatch.ui.components.XpPrimaryButton
+import io.xpatch.ui.components.rememberSyncedTextFieldState
 import io.xpatch.ui.components.userTargetText
 import io.xpatch.ui.format.formatDateTime
 import io.xpatch.ui.format.readableSize
-import top.yukonga.miuix.kmp.window.WindowListPopup
-import top.yukonga.miuix.kmp.basic.TextButton as MiuixTextButton
-import top.yukonga.miuix.kmp.basic.ListPopupColumn
-import top.yukonga.miuix.kmp.basic.DropdownImpl
-import top.yukonga.miuix.kmp.basic.Text
-import io.xpatch.ui.theme.xpShape
-import java.io.File
+import io.xpatch.ui.theme.IconSize
+import io.xpatch.ui.theme.PagePad
+import io.xpatch.ui.theme.RowMetrics
+import io.xpatch.ui.theme.ShapeTokens
 import io.xpatch.ui.theme.Space
-import top.yukonga.miuix.kmp.basic.Button as MiuixButton
-import top.yukonga.miuix.kmp.basic.Icon as MiuixIcon
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import io.xpatch.ui.util.rememberShowMessage
+import java.io.File
+import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Card as MiuixCard
+import top.yukonga.miuix.kmp.basic.DropdownImpl
+import top.yukonga.miuix.kmp.basic.DropdownItem
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.ListPopupColumn
+import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.Text as MiuixText
 import top.yukonga.miuix.kmp.basic.TextField as MiuixTextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.window.WindowListPopup
+
 internal const val NO_SIGN_ID = "__no_sign__"
 
 private val NO_SIGN_PROFILE = SignatureStore.Profile(id = NO_SIGN_ID, name = "不签名", kind = SignatureStore.Kind.BUILTIN)
@@ -71,73 +89,23 @@ private data class BypassMode(
 )
 
 private val BYPASS_MODES = listOf(
-    BypassMode(
-        key = "none",
-        name = "None（关闭）",
-        desc = "关闭签名伪装：不安装任何签名 hook，也不接管文件读写。应用只要校验签名就会失败。",
-        sigMode = SettingsStore.SIG_MODE_OFF,
-        bypassLevel = 3,
-    ),
-    BypassMode(
-        key = "nosource",
-        name = "无 source（Java 过签）",
-        desc = "仅覆盖 Java 签名查询。",
-        sigMode = SettingsStore.SIG_MODE_JAVA,
-        bypassLevel = 0,
-    ),
-    BypassMode(
-        key = "basic",
-        name = "Basic（Java 层）",
-        desc = "Java 层签名伪装：Signature 比较、PackageInfo、checkSignatures 都返回原证书，覆盖大多数应用（默认档）。",
-        sigMode = SettingsStore.SIG_MODE_JAVA,
-        bypassLevel = 3,
-    ),
-    BypassMode(
-        key = "strict",
-        name = "Strict（+ 严格校验）",
-        desc = "在 Basic 之上打开 hasSigningCertificate 严格校验（Android 11+ 自校验常用 API），应对更严格的签名查询。",
-        sigMode = SettingsStore.SIG_MODE_JAVA,
-        bypassLevel = 2,
-    ),
-    BypassMode(
-        key = "plt",
-        name = "PLT（GOT 重定向，实验性）",
-        desc = "实验性档位：在 Java 层之外改写已加载库的 open/openat/fopen GOT 槽，" +
-            "把按路径读取签名指回原包。覆盖率随宿主实现浮动，部分宿主 patched=0 后仅剩 Java 层，" +
-            "排障请先看 _framework 日志里的「扫描 N 个库 / 改写 M 个槽」",
-        sigMode = SettingsStore.SIG_MODE_JAVA,
-        bypassLevel = 4,
-    ),
-    BypassMode(
-        key = "file",
-        name = "File（+ 文件层）",
-        desc = "在 Strict 之上接管文件读写：按 APK 路径读到的字节与文件大小都是原包，处理按文件读取签名的校验；路径本身保持真实，不影响宿主用路径构建资源表",
-        sigMode = SettingsStore.SIG_MODE_JAVA_FILE,
-        bypassLevel = 2,
-    ),
-    BypassMode(
-        key = "seccomp",
-        name = "Seccomp（native 重定向）",
-        desc = "在 Java 层之上用 native 层 openat 重定向替换签名块读取，并同时接管文件读写；不含 hasSigningCertificate 严格校验",
-        sigMode = SettingsStore.SIG_MODE_JAVA,
-        bypassLevel = 1,
-    ),
-    BypassMode(
-        key = "extreme",
-        name = "Extreme（最高档）",
-        desc = "最高档：严格签名校验（hasSigningCertificate）+ 文件读写接管（open/openat/fopen/openat2/stat）+ dobby/inline 混合 native 重定向三层叠加",
-        sigMode = SettingsStore.SIG_MODE_DEEP,
-        bypassLevel = 3,
-    ),
+    BypassMode("none", "None（关闭）", "不安装签名伪装", SettingsStore.SIG_MODE_OFF, 3),
+    BypassMode("nosource", "无 source（Java 过签）", "只覆盖 Java 签名查询", SettingsStore.SIG_MODE_JAVA, 0),
+    BypassMode("basic", "Basic（Java 层）", "Java 层伪装（默认）", SettingsStore.SIG_MODE_JAVA, 3),
+    BypassMode("strict", "Strict（+ 严格校验）", "额外拦截严格签名查询", SettingsStore.SIG_MODE_JAVA, 2),
+    BypassMode("plt", "PLT（GOT 重定向，实验性）", "改写已加载库的 GOT 槽", SettingsStore.SIG_MODE_JAVA, 4),
+    BypassMode("file", "File（+ 文件层）", "伪造按路径读取字节", SettingsStore.SIG_MODE_JAVA_FILE, 2),
+    BypassMode("seccomp", "Seccomp（native 重定向）", "原生层重定向读取", SettingsStore.SIG_MODE_JAVA, 1),
+    BypassMode("extreme", "Extreme（最高档）", "三层叠加覆盖", SettingsStore.SIG_MODE_DEEP, 3),
 )
 
 private fun bypassModeKey(sigMode: String, bypassLevel: Int): String? =
     BYPASS_MODES.firstOrNull { it.sigMode == sigMode && it.bypassLevel == bypassLevel }?.key
 
 private fun hookCoreDesc(core: HookCore): String = when (core) {
-    HookCore.XPLANT -> "默认注入引擎，兼容性最好。"
-    HookCore.NOINLINE -> "内联优化更保守，适合个别异常应用。"
-    HookCore.PINE -> "备选引擎，适合特殊加固与兼容场景。"
+    HookCore.XPLANT -> "默认引擎，兼容性最佳"
+    HookCore.NOINLINE -> "保守内联优化"
+    HookCore.PINE -> "备选引擎"
 }
 
 @Composable
@@ -170,16 +138,16 @@ internal fun ConfigScreen(
     var injectObfuscate by remember { mutableStateOf(defaults.injectObfuscate) }
     var injectKeepCrashPermission by remember { mutableStateOf(defaults.injectKeepCrashPermission) }
     var forceOverwriteError by remember { mutableStateOf<String?>(null) }
-    var showHookDialog by remember { mutableStateOf(false) }
-    var showBypassDialog by remember { mutableStateOf(false) }
-    var showUserDialog by remember { mutableStateOf(false) }
+    var hookMenuOpen by remember { mutableStateOf(false) }
+    var bypassMenuOpen by remember { mutableStateOf(false) }
+    var userMenuOpen by remember { mutableStateOf(false) }
     var moreExpanded by remember { mutableStateOf(false) }
     var targetUsers by remember(defaults.installUsers) {
         mutableStateOf(
-            defaults.installUsers.ifEmpty { setOf(io.xpatch.data.UserDirectory.currentUserId()) }
+            defaults.installUsers.ifEmpty { setOf(UserDirectory.currentUserId()) }
                 .filter { id -> users.isEmpty() || users.any { it.id == id } }
                 .toSet()
-                .ifEmpty { setOf(io.xpatch.data.UserDirectory.currentUserId()) },
+                .ifEmpty { setOf(UserDirectory.currentUserId()) },
         )
     }
     val bypassKey = bypassModeKey(sigMode, bypass)
@@ -208,24 +176,24 @@ internal fun ConfigScreen(
         is PatchTarget.Installed -> target.app.icon
         is PatchTarget.FromFile -> target.icon
     }
-
     val sourceSize = when (target) {
         is PatchTarget.Installed -> runCatching { File(target.app.apkPath).length() }.getOrDefault(0L)
         is PatchTarget.FromFile -> runCatching { target.file.length() }.getOrDefault(0L)
     }
     val context = LocalContext.current
-    val estimatedSize = remember(context, sourceSize) {
-        estimateApkSize(context, sourceSize)
-    }
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+    val showMessage = rememberShowMessage()
+    val estimatedSize = remember(context, sourceSize) { estimateApkSize(context, sourceSize) }
     val selectedProfile = when {
-        injectSignature -> signatures.firstOrNull { it.id == defaultSignatureId }
+        injectSignature || forceOverwrite -> signatures.firstOrNull { it.id == defaultSignatureId }
             ?: signatures.firstOrNull()
         else -> null
     }
     val options = PatchOptions(
         hookCore = hookCore,
         bypassLevel = bypass,
-        injectSignature = if (forceOverwrite) true else injectSignature,
+        injectSignature = selectedProfile != null,
         fileProvider = fileProvider,
         signatureProfile = selectedProfile,
         forceOverwrite = forceOverwrite,
@@ -244,7 +212,7 @@ internal fun ConfigScreen(
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                    .padding(horizontal = PagePad.gutter, vertical = Space.xs),
                 contentAlignment = Alignment.Center,
             ) {
                 OnlineStatusCapsule(
@@ -254,48 +222,159 @@ internal fun ConfigScreen(
                 )
             }
         }
-        AppHeaderCard(icon, name, packageName)
-        if (showUserDialog) {
-            UserTargetDialog(
-                users = users,
-                selected = targetUsers,
-                onConfirm = { picked ->
-                    showUserDialog = false
-                    targetUsers = picked
-                },
-                onDismiss = { showUserDialog = false },
-            )
+        AppHeaderCard(icon, name, packageName) {
+            scope.launch {
+                clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("XPatch", packageName)))
+            }
+            showMessage("已复制 " + packageName)
         }
         LazyColumn(
             Modifier.weight(1f),
-            contentPadding = PaddingValues(bottom = 12.dp),
+            contentPadding = PaddingValues(bottom = Space.m),
         ) {
-            if (users.size > 1) {
-                item {
-                    SettingGroup("安装到") {
-                        ChoiceRow(userTargetText(targetUsers)) { showUserDialog = true }
+            if (reusable != null) {
+                item(key = "reusable") {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = PagePad.gutter)
+                            .padding(bottom = Space.m)
+                            .clip(ShapeTokens.card)
+                            .background(MiuixTheme.colorScheme.surfaceContainerHigh)
+                            .clickable {
+                                scope.launch {
+                                    clipboard.setClipEntry(
+                                        ClipEntry(ClipData.newPlainText("XPatch", reusable.apkPath)),
+                                    )
+                                }
+                                showMessage("已复制产物路径")
+                            }
+                            .padding(horizontal = PagePad.content, vertical = Space.m),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "已打包过相同配置 · " + formatDateTime(reusable.time) + " · " + readableSize(reusable.apkSize),
+                                style = MiuixTheme.textStyles.body2,
+                                fontWeight = FontWeight.Medium,
+                                color = MiuixTheme.colorScheme.onSurface,
+                            )
+                            Spacer(Modifier.height(Space.xxs))
+                            Text(
+                                reusable.optionSummary,
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            )
+                            Spacer(Modifier.height(Space.xxs))
+                            Text(
+                                reusable.apkPath,
+                                style = MiuixTheme.textStyles.footnote2.copy(fontFamily = FontFamily.Monospace),
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            )
+                        }
+                        Spacer(Modifier.width(Space.s))
+                        XpCompactButton(
+                            text = "复用",
+                            onClick = { onReuse(reusable) },
+                        )
                     }
                 }
             }
             item {
-                SettingGroup("Hook 核心") {
-                    ChoiceRow(hookCore.label) { showHookDialog = true }
-                }
-            }
-            item {
-                SettingGroup("过签方案") {
-                    ChoiceRow(bypassTitle) { showBypassDialog = true }
-                    if (bypassMode == null) {
-                        NoteText("预设档位见「过签方案」列表，重新选择任意档位会把它改回预设组合。", inset = 16.dp)
+                SettingGroup {
+                    if (users.size > 1) {
+                        Box {
+                            SettingItem(
+                                title = "安装到",
+                                value = userTargetText(targetUsers),
+                                arrow = true,
+                                onClick = { userMenuOpen = true },
+                            )
+                            WindowListPopup(
+                                show = userMenuOpen,
+                                onDismissRequest = { userMenuOpen = false },
+                            ) {
+                                ListPopupColumn {
+                                    users.forEachIndexed { index, user ->
+                                        val selected = user.id in targetUsers
+                                        DropdownImpl(
+                                            item = DropdownItem(text = user.label, summary = user.subtitle),
+                                            optionSize = users.size,
+                                            isSelected = selected,
+                                            index = index,
+                                            onSelectedIndexChange = {
+                                                targetUsers = if (selected && targetUsers.size > 1) {
+                                                    targetUsers - user.id
+                                                } else {
+                                                    targetUsers + user.id
+                                                }
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
-                }
-            }
-            item {
-                SettingGroup("签名") {
+                    Box {
+                        SettingItem(
+                            title = "Hook 核心",
+                            value = hookCore.label,
+                            arrow = true,
+                            onClick = { hookMenuOpen = true },
+                        )
+                        WindowListPopup(
+                            show = hookMenuOpen,
+                            onDismissRequest = { hookMenuOpen = false },
+                        ) {
+                            ListPopupColumn {
+                                HookCore.entries.forEachIndexed { index, entry ->
+                                    DropdownImpl(
+                                        item = DropdownItem(text = entry.label, summary = hookCoreDesc(entry)),
+                                        optionSize = HookCore.entries.size,
+                                        isSelected = entry == hookCore,
+                                        index = index,
+                                        onSelectedIndexChange = {
+                                            hookCore = entry
+                                            hookMenuOpen = false
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Box {
+                        SettingItem(
+                            title = "过签方案",
+                            value = bypassTitle,
+                            arrow = true,
+                            onClick = { bypassMenuOpen = true },
+                        )
+                        WindowListPopup(
+                            show = bypassMenuOpen,
+                            onDismissRequest = { bypassMenuOpen = false },
+                        ) {
+                            ListPopupColumn {
+                                BYPASS_MODES.forEachIndexed { index, mode ->
+                                    DropdownImpl(
+                                        item = DropdownItem(text = mode.name, summary = mode.desc),
+                                        optionSize = BYPASS_MODES.size,
+                                        isSelected = mode.key == bypassKey,
+                                        index = index,
+                                        onSelectedIndexChange = {
+                                            sigMode = mode.sigMode
+                                            bypass = mode.bypassLevel
+                                            onSignatureModeChange(mode.sigMode, mode.bypassLevel)
+                                            bypassMenuOpen = false
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
                     SignatureRow(
                         signatures = signatures,
-                        selectedId = if (injectSignature) defaultSignatureId else NO_SIGN_ID,
-                        enabled = true,
+                        selectedId = if (selectedProfile != null) defaultSignatureId else NO_SIGN_ID,
+                        allowNoSign = !forceOverwrite,
                         onSelect = { profile ->
                             if (profile.id == NO_SIGN_ID) {
                                 injectSignature = false
@@ -307,115 +386,77 @@ internal fun ConfigScreen(
                     )
                 }
             }
+            item { MoreHeader(moreExpanded) { moreExpanded = !moreExpanded } }
             item {
-                MoreHeader(moreExpanded) { moreExpanded = !moreExpanded }
-            }
-            if (moreExpanded) {
-                item {
-                    SettingGroup("版本信息") {
-                        VersionRow(
-                            title = "版本名",
-                            placeholder = if (installedName.isBlank()) "保持原值" else installedName,
-                            value = versionName,
-                            onValueChange = { versionName = it },
-                        )
-                        VersionRow(
-                            title = "版本号",
-                            placeholder = if (installedCode > 0) installedCode.toString() else "保持原值",
-                            value = versionCode,
-                            onValueChange = { versionCode = it.filter { ch -> ch.isDigit() } },
-                        )
-                        NoteText("留空则沿用当前应用的真实版本信息", inset = 16.dp)
-                    }
-                }
-                item {
-                    SettingGroup("打包选项") {
-                        SwitchLine(
-                            title = "文件提供器",
-                            subtitle = "提供给系统的文件访问组件，可在无 Root 权限时管理 data 目录文件（来自 MT 管理器）",
-                            checked = fileProvider,
-                            onChange = { fileProvider = it },
-                        )
-                    }
-                }
-                item {
-                    SettingGroup("实验性") {
-                        SwitchLine(
-                            title = "注入路径混淆",
-                            subtitle = "抹掉产物里的 xp/* 条目名与清单类名，静态检查看不出修补痕迹；重新打包后生效",
-                            checked = injectObfuscate,
-                            onChange = { on ->
-                                injectObfuscate = on
-                                onObfuscateChange(on, injectKeepCrashPermission)
-                            },
-                        )
-                        if (injectObfuscate) {
-                            SwitchLine(
-                                title = "保留模块崩溃通知权限",
-                                subtitle = "恢复模块崩溃通知，但清单里会留下 io.xpatch.permission.MODULE_CRASH 痕迹",
-                                checked = injectKeepCrashPermission,
-                                onChange = { on ->
-                                    injectKeepCrashPermission = on
-                                    onObfuscateChange(injectObfuscate, on)
-                                },
+                AnimatedVisibility(visible = moreExpanded) {
+                    Column {
+                        SettingGroup("版本信息") {
+                            VersionRow(
+                                title = "版本名",
+                                placeholder = if (installedName.isBlank()) "保持原值" else installedName,
+                                value = versionName,
+                                onValueChange = { versionName = it },
+                            )
+                            VersionRow(
+                                title = "版本号",
+                                placeholder = if (installedCode > 0) installedCode.toString() else "保持原值",
+                                value = versionCode,
+                                onValueChange = { versionCode = it.filter { ch -> ch.isDigit() } },
+                                digitsOnly = true,
                             )
                         }
-                        SwitchLine(
-                            title = "强行覆盖安装",
-                            subtitle = "签名不一致时保留数据卸载再安装，需要 Shizuku；开启后固定使用 XPatch 签名",
-                            checked = forceOverwrite,
-                            onChange = { on ->
-                                if (on && !forceOverwriteReady) {
-                                    forceOverwriteError = forceOverwriteBlockReason.ifBlank {
-                                        "当前环境不支持强行覆盖安装"
+                        SettingGroup("打包选项") {
+                            SettingSwitchItem(
+                                title = "文件提供器",
+                                subtitle = "注入 DocumentsProvider 访问组件",
+                                checked = fileProvider,
+                                onCheckedChange = { fileProvider = it },
+                            )
+                            SettingSwitchItem(
+                                title = "注入路径混淆",
+                                subtitle = "抹掉 xp/* 条目名与清单类名",
+                                checked = injectObfuscate,
+                                onCheckedChange = { on ->
+                                    injectObfuscate = on
+                                    onObfuscateChange(on, injectKeepCrashPermission)
+                                },
+                            )
+                            if (injectObfuscate) {
+                                SettingSwitchItem(
+                                    title = "保留模块崩溃通知权限",
+                                    subtitle = "保留权限声明以接收闪退通知",
+                                    checked = injectKeepCrashPermission,
+                                    onCheckedChange = { on ->
+                                        injectKeepCrashPermission = on
+                                        onObfuscateChange(injectObfuscate, on)
+                                    },
+                                )
+                            }
+                            SettingSwitchItem(
+                                title = "强行覆盖安装",
+                                subtitle = "签名不一致时保留数据重装（需 Shizuku）",
+                                checked = forceOverwrite,
+                                onCheckedChange = { on ->
+                                    if (on && !forceOverwriteReady) {
+                                        forceOverwriteError = forceOverwriteBlockReason.ifBlank {
+                                            "当前环境不支持强行覆盖安装"
+                                        }
+                                    } else {
+                                        forceOverwrite = on
+                                        onForceOverwriteChange(on)
                                     }
-                                } else {
-                                    forceOverwrite = on
-                                    onForceOverwriteChange(on)
-                                }
-                            },
-                        )
-                        if (forceOverwrite && !forceOverwriteReady) {
-                            NoteText(forceOverwriteBlockReason, inset = 16.dp)
+                                },
+                            )
+                            if (forceOverwrite && !forceOverwriteReady) {
+                                NoteText(forceOverwriteBlockReason, inset = PagePad.content)
+                            }
                         }
                     }
                 }
-            }
-        }
-        if (reusable != null) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 6.dp)
-                    .clip(xpShape(16.dp))
-                    .background(MiuixTheme.colorScheme.surfaceContainerHigh)
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        "已打包过相同配置",
-                        style = MiuixTheme.textStyles.body2,
-                        fontWeight = FontWeight.Medium,
-                        color = MiuixTheme.colorScheme.onSurface,
-                    )
-                    Spacer(Modifier.height(Space.xxs))
-                    Text(
-                        formatDateTime(reusable.time) + " · " + readableSize(reusable.apkSize) + " · " + reusable.optionSummary,
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                MiuixTextButton(
-                    text = "直接复用",
-                    onClick = { onReuse(reusable) },
-                )
             }
         }
         if (estimatedSize > 0L) {
-            NoteText("预计安装包大小：" + readableSize(estimatedSize) + "+")
+            NoteText("预计大小：" + readableSize(estimatedSize) + "+")
         }
         StartButton(busy) {
             if (reusable != null) {
@@ -426,56 +467,20 @@ internal fun ConfigScreen(
         }
     }
 
-    if (showHookDialog) {
-        ChoiceDialog(
-            title = "Hook 核心",
-            options = HookCore.entries.map { Triple(it, it.label, hookCoreDesc(it)) },
-            selected = hookCore,
-            onSelect = { hookCore = it },
-            onDismiss = { showHookDialog = false },
-        )
-    }
-    if (showBypassDialog) {
-        ChoiceDialog(
-            title = "过签方案",
-            options = BYPASS_MODES.map { Triple(it.key, it.name, it.desc) },
-            selected = bypassKey ?: "",
-            fixedHeight = 360.dp,
-            onSelect = { key ->
-                BYPASS_MODES.firstOrNull { it.key == key }?.let { mode ->
-                    sigMode = mode.sigMode
-                    bypass = mode.bypassLevel
-                    onSignatureModeChange(mode.sigMode, mode.bypassLevel)
-                }
-            },
-            onDismiss = { showBypassDialog = false },
-        )
-    }
-
     forceOverwriteError?.let { reason ->
-        XPatchDialog(
-            onDismiss = { forceOverwriteError = null },
+        XpDiagnosticDialog(
             title = "无法开启强行覆盖安装",
-            actions = listOf(
-                DialogAction("知道了") { forceOverwriteError = null },
-            ),
-        ) {
-            Column {
-                Text(reason, style = MiuixTheme.textStyles.footnote1)
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "该功能依赖 Shizuku 完成保留数据的卸载与重装，请先安装并授权 Shizuku 后再开启",
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
-            }
-        }
+            summary = reason,
+            code = "ENV-SHIZUKU",
+            technicalDetail = "ForceOverwrite requires active Shizuku binder permission.\nBlockReason: $reason",
+            onDismiss = { forceOverwriteError = null },
+        )
     }
 
     reuseConfirm?.let { record ->
         XPatchDialog(
             onDismiss = { reuseConfirm = null },
-            title = "已打包过相同配置",
+            title = "存在同配置产物",
             actions = listOf(
                 DialogAction("取消") { reuseConfirm = null },
                 DialogAction("重新打包") {
@@ -490,22 +495,21 @@ internal fun ConfigScreen(
         ) {
             Column {
                 Text(
-                    "检测到同配置的打包产物，可直接复用，省去重新打包的时间",
-                    style = MiuixTheme.textStyles.footnote1,
+                    formatDateTime(record.time) + " · " + readableSize(record.apkSize),
+                    style = MiuixTheme.textStyles.body2,
+                    fontWeight = FontWeight.Medium,
                 )
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(Space.xs))
                 Text(
-                    formatDateTime(record.time) + " · " + readableSize(record.apkSize) + " · " + record.optionSummary,
-                    style = MiuixTheme.textStyles.footnote2,
+                    record.optionSummary,
+                    style = MiuixTheme.textStyles.footnote1,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(Space.xs))
                 Text(
                     record.apkPath,
-                    style = MiuixTheme.textStyles.footnote2,
+                    style = MiuixTheme.textStyles.footnote2.copy(fontFamily = FontFamily.Monospace),
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -513,158 +517,114 @@ internal fun ConfigScreen(
 }
 
 @Composable
-private fun AppHeaderCard(icon: android.graphics.drawable.Drawable?, name: String, packageName: String) {
-
-        MiuixCard(
-            modifier = Modifier
+private fun AppHeaderCard(
+    icon: android.graphics.drawable.Drawable?,
+    name: String,
+    packageName: String,
+    onCopyPkg: () -> Unit,
+) {
+    MiuixCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = PagePad.gutter, vertical = Space.m),
+    ) {
+        Row(
+            Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp)
-                .padding(top = 12.dp, bottom = 8.dp),
+                .clickable(onClick = onCopyPkg)
+                .padding(horizontal = PagePad.content, vertical = Space.m),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                AppIcon(icon, size = 48)
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    MiuixText(
-                        name,
-                        style = MiuixTheme.textStyles.title3,
-                        color = MiuixTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(Modifier.height(3.dp))
-                    MiuixText(
-                        "包名：$packageName",
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+            AppIcon(icon, size = RowMetrics.iconLargeInt)
+            Spacer(Modifier.width(Space.m))
+            Column(Modifier.weight(1f)) {
+                MiuixText(
+                    name,
+                    style = MiuixTheme.textStyles.title3,
+                    color = MiuixTheme.colorScheme.onSurface,
+                )
+                Spacer(Modifier.height(Space.xxs))
+                MiuixText(
+                    packageName,
+                    style = MiuixTheme.textStyles.footnote1.copy(fontFamily = FontFamily.Monospace),
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
             }
         }
+    }
 }
 
 @Composable
 private fun SignatureRow(
     signatures: List<SignatureStore.Profile>,
     selectedId: String,
-    enabled: Boolean,
+    allowNoSign: Boolean = true,
     onSelect: (SignatureStore.Profile) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
     val selectedIsNone = selectedId == NO_SIGN_ID
     val current = signatures.firstOrNull { it.id == selectedId }
+    val offset = if (allowNoSign) 1 else 0
+    val displayValue = when {
+        selectedIsNone || current == null -> "不签名"
+        else -> current.name
+    }
+    val subtitle = when {
+        selectedIsNone || current == null -> "保持原签名"
+        current.kind == SignatureStore.Kind.BUILTIN -> "内置证书"
+        else -> "自定义证书"
+    }
     Box {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clickable(enabled = enabled) { expanded = true }
-                .padding(horizontal = 16.dp, vertical = Space.m),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {            Column(Modifier.weight(1f)) {
-
-                    MiuixText(
-                        when {
-                            selectedIsNone -> "不签名"
-                            current != null -> "使用「${current.name}」重新签名"
-                            else -> "不签名"
-                        },
-                        style = MiuixTheme.textStyles.body1,
-                        color = MiuixTheme.colorScheme.onSurface,
-                        fontWeight = if (selectedIsNone) FontWeight.Normal else FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(Modifier.height(Space.xxs))
-                    MiuixText(
-                        when {
-                            selectedIsNone || current == null -> "产物保持原签名"
-                            current.kind == SignatureStore.Kind.BUILTIN -> "内置证书"
-                            else -> "自定义证书"
-                        },
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    )
-
-            }
-            Spacer(Modifier.width(8.dp))
-            Box {
-                Text(
-                    "更改",
-                    style = MiuixTheme.textStyles.body2,
-                    fontWeight = FontWeight.Medium,
-                    color = MiuixTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier
-                        .clip(xpShape(16.dp))
-                        .background(MiuixTheme.colorScheme.primaryContainer)
-                        .clickable { expanded = true }
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                )
-                val options = remember(signatures) {
-                    listOf("不签名") + signatures.map { it.name }
-                }
-                WindowListPopup(
-                    show = expanded,
-                    onDismissRequest = { expanded = false },
-                ) {
-                    ListPopupColumn {
-                        options.forEachIndexed { index, label ->
-                            DropdownImpl(
-                                text = label,
-                                optionSize = options.size,
-                                isSelected = if (index == 0) {
-                                    selectedIsNone
-                                } else {
-                                    signatures.getOrNull(index - 1)?.id == selectedId
-                                },
-                                index = index,
-                                onSelectedIndexChange = {
-                                    expanded = false
-                                    if (index == 0) {
-                                        onSelect(NO_SIGN_PROFILE)
-                                    } else {
-                                        signatures.getOrNull(index - 1)?.let(onSelect)
-                                    }
-                                },
-                            )
-                        }
+        SettingItem(
+            title = "签名证书",
+            subtitle = subtitle,
+            value = displayValue,
+            arrow = true,
+            onClick = { expanded = true },
+        )
+        val options = remember(signatures, allowNoSign) {
+            (if (allowNoSign) listOf("不签名") else emptyList<String>()) + signatures.map { it.name }
+        }
+        WindowListPopup(
+            show = expanded,
+            onDismissRequest = { expanded = false },
+        ) {
+            ListPopupColumn {
+                options.forEachIndexed { index, label ->
+                    val summary = when {
+                        index < offset -> "保持安装包原始签名"
+                        signatures.getOrNull(index - offset)?.kind == SignatureStore.Kind.BUILTIN -> "内置证书"
+                        else -> "自定义证书"
                     }
+                    DropdownImpl(
+                        item = DropdownItem(text = label, summary = summary),
+                        optionSize = options.size,
+                        isSelected = if (index < offset) {
+                            selectedIsNone
+                        } else {
+                            signatures.getOrNull(index - offset)?.id == selectedId
+                        },
+                        index = index,
+                        onSelectedIndexChange = {
+                            expanded = false
+                            if (index < offset) {
+                                onSelect(NO_SIGN_PROFILE)
+                            } else {
+                                signatures.getOrNull(index - offset)?.let(onSelect)
+                            }
+                        },
+                    )
                 }
             }
         }
     }
 }
 
-@Composable
-private fun SwitchLine(
-    title: String,
-    subtitle: String?,
-    checked: Boolean,
-    onChange: (Boolean) -> Unit,
-) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = Space.m),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MiuixTheme.textStyles.body1, color = MiuixTheme.colorScheme.onSurface)
-            if (subtitle != null) {
-                Spacer(Modifier.height(Space.xxs))
-                Text(
-                    subtitle,
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
-            }
-        }
-        Spacer(Modifier.width(12.dp))
-        io.xpatch.ui.components.JellySwitch(checked = checked, onCheckedChange = onChange)
+private val digitsOnlyInputTransformation = object : InputTransformation {
+    override fun TextFieldBuffer.transformInput() {
+        val current = asCharSequence()
+        val filtered = current.filter { ch -> ch.isDigit() }
+        if (filtered.length != current.length) replace(0, length, filtered)
     }
 }
 
@@ -674,25 +634,26 @@ private fun VersionRow(
     placeholder: String,
     value: String,
     onValueChange: (String) -> Unit,
+    digitsOnly: Boolean = false,
 ) {
     Column(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = Space.m),
+            .padding(horizontal = PagePad.content, vertical = Space.m),
     ) {
         MiuixText(
             title,
             style = MiuixTheme.textStyles.body1,
             color = MiuixTheme.colorScheme.onSurface,
         )
-        Spacer(Modifier.height(Space.xxs))
+        Spacer(Modifier.height(Space.s))
         MiuixTextField(
-            value = value,
-            onValueChange = onValueChange,
+            state = rememberSyncedTextFieldState(value, onValueChange),
             modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
             label = placeholder,
             useLabelAsPlaceholder = true,
+            lineLimits = TextFieldLineLimits.SingleLine,
+            inputTransformation = if (digitsOnly) digitsOnlyInputTransformation else InputTransformation,
         )
     }
 }
@@ -703,11 +664,11 @@ private fun MoreHeader(expanded: Boolean, onClick: () -> Unit) {
         Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(start = 28.dp, end = 28.dp, top = 12.dp, bottom = 12.dp),
+            .padding(horizontal = PagePad.content + PagePad.gutter, vertical = Space.m),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            "更多",
+            "更多选项",
             style = MiuixTheme.textStyles.body2,
             color = MiuixTheme.colorScheme.primary,
             fontWeight = FontWeight.Medium,
@@ -718,151 +679,43 @@ private fun MoreHeader(expanded: Boolean, onClick: () -> Unit) {
             style = MiuixTheme.textStyles.footnote1,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
-    }
-}
-
-@Composable
-private fun ChoiceRow(value: String, subtitle: String = "", onClick: () -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = Space.m),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(
-                value,
-                style = MiuixTheme.textStyles.body1,
-                color = MiuixTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (subtitle.isNotBlank()) {
-                Text(
-                    subtitle,
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
-            }
-        }
-        Spacer(Modifier.width(12.dp))
-        MiuixIcon(
-            imageVector = Icons.Rounded.ChevronRight,
+        Spacer(Modifier.width(Space.xs))
+        Icon(
+            imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
             contentDescription = null,
-            tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
-            modifier = Modifier.size(18.dp),
+            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            modifier = Modifier.size(IconSize.small),
         )
     }
 }
 
 @Composable
-private fun <T> ChoiceDialog(
-    title: String,
-    options: List<Triple<T, String, String>>,
-    selected: T,
-    onSelect: (T) -> Unit,
-    onDismiss: () -> Unit,
-    fixedHeight: Dp? = null,
-) {
-    XPatchDialog(
-        onDismiss = onDismiss,
-        title = title,
-        actions = listOf(DialogAction("取消") { onDismiss() }),
-        fixedContentHeight = fixedHeight,
-    ) {
-        Column {
-            options.forEach { (value, name, desc) ->
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable { onSelect(value); onDismiss() }
-                        .padding(vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            name,
-                            style = MiuixTheme.textStyles.body2,
-                            fontWeight = if (value == selected) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (value == selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            desc,
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        )
-                    }
-                    if (value == selected) {
-                        Text(
-                            "✓",
-                            style = MiuixTheme.textStyles.headline2,
-                            color = MiuixTheme.colorScheme.primary,
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun NoteText(text: String, inset: Dp = 28.dp) {
-
-        MiuixText(
-            text,
-            style = MiuixTheme.textStyles.footnote1,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            modifier = Modifier.padding(start = inset, end = inset, top = Space.xxs, bottom = 8.dp),
-        )
-
+private fun NoteText(text: String, inset: Dp = PagePad.content + PagePad.gutter) {
+    MiuixText(
+        text,
+        style = MiuixTheme.textStyles.footnote1,
+        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        modifier = Modifier.padding(start = inset, end = inset, top = Space.xxs, bottom = Space.s),
+    )
 }
 
 @Composable
 private fun StartButton(busy: Boolean, onClick: () -> Unit) {
-
-        val dark = MiuixTheme.colorScheme.background.luminance() < 0.5f
-        val container = if (dark) {
-            MiuixTheme.colorScheme.surfaceContainerHigh
-        } else {
-            MiuixTheme.colorScheme.primary
-        }
-        val content = if (dark) {
-            MiuixTheme.colorScheme.onSurface
-        } else {
-            MiuixTheme.colorScheme.onPrimary
-        }
-        MiuixButton(
-            onClick = onClick,
-            enabled = !busy,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 12.dp)
-                .height(52.dp),
-            cornerRadius = 16.dp,
-            colors = ButtonDefaults.buttonColors(
-                color = container,
-                contentColor = content,
-                disabledColor = container,
-                disabledContentColor = content.copy(alpha = 0.55f),
-            ),
-        ) {
-            MiuixText(
-                "打包",
-                style = MiuixTheme.textStyles.button,
-            )
-        }
-        return
+    XpPrimaryButton(
+        text = "打包",
+        onClick = onClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = PagePad.gutter, end = PagePad.gutter, top = Space.s, bottom = Space.m),
+        busy = busy,
+    )
 }
 
 private fun estimateApkSize(
     context: android.content.Context,
     sourceSize: Long,
 ): Long {
-    if (sourceSize <= 0L) {
-        return 0L
-    }
+    if (sourceSize <= 0L) return 0L
     return sourceSize + injectedAssetBytes(context)
 }
 

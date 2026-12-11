@@ -1,4 +1,5 @@
 package io.xpatch.ui.screens
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,16 +23,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import io.xpatch.data.UserDirectory
 import io.xpatch.data.XpUser
-import io.xpatch.ui.components.GroupHeader
-import top.yukonga.miuix.kmp.basic.Text
+import io.xpatch.ui.components.SettingGroup
+import io.xpatch.ui.theme.PagePad
+import io.xpatch.ui.theme.RowMetrics
+import io.xpatch.ui.theme.Space
 import io.xpatch.ui.util.rememberListBottomPadding
 import io.xpatch.ui.util.rememberPageScrollState
-import top.yukonga.miuix.kmp.basic.Card as MiuixCard
-import top.yukonga.miuix.kmp.basic.HorizontalDivider as MiuixDivider
+import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+
 @Composable
 internal fun UsersScreen(
     users: List<XpUser>,
@@ -41,30 +44,27 @@ internal fun UsersScreen(
     val current = remember { UserDirectory.currentUserId() }
     LazyColumn(
         state = rememberPageScrollState(),
-        contentPadding = PaddingValues(top = 4.dp, bottom = rememberListBottomPadding(true)),
+        contentPadding = PaddingValues(top = Space.s, bottom = rememberListBottomPadding(true)),
     ) {
-        item { GroupHeader("${users.size} 个用户") }
-
-            item {
-                MiuixCard(modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp)) {
-                    users.forEachIndexed { index, user ->
-                        UserRow(
-                            user = user,
-                            isCurrent = user.id == current,
-                            hasManager = user.id in installedIn,
-                            onClick = if (user.id in installedIn) null else ({ onInstallManager(user.id) }),
-                        )
-                        if (index != users.lastIndex) MiuixDivider()
-                    }
+        item {
+            SettingGroup("${users.size} 个用户") {
+                users.forEach { user ->
+                    val hasManager = user.id in installedIn
+                    UserRow(
+                        user = user,
+                        isCurrent = user.id == current,
+                        hasManager = hasManager,
+                        onClick = if (hasManager) null else ({ onInstallManager(user.id) }),
+                    )
                 }
             }
-
+        }
         item {
             Text(
                 channelLabel,
                 style = MiuixTheme.textStyles.footnote2,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 14.dp),
+                modifier = Modifier.padding(horizontal = PagePad.gutter + PagePad.content),
             )
         }
     }
@@ -81,17 +81,13 @@ private fun UserRow(
         Modifier
             .fillMaxWidth()
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(
-                start = 16.dp,
-                end = 16.dp,
-                top = 12.dp,
-                bottom = 12.dp,
-            ),
+            .heightIn(min = RowMetrics.twoLine)
+            .padding(horizontal = PagePad.content, vertical = Space.m),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             Modifier
-                .size(42.dp)
+                .size(RowMetrics.icon)
                 .clip(CircleShape)
                 .background(if (isCurrent) MiuixTheme.colorScheme.primaryContainer
                 else MiuixTheme.colorScheme.surfaceContainerHighest),
@@ -105,7 +101,7 @@ private fun UserRow(
                 else MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
         }
-        Spacer(Modifier.width(14.dp))
+        Spacer(Modifier.width(Space.m))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
             Text(
                 user.label,
@@ -114,7 +110,7 @@ private fun UserRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Spacer(Modifier.height(2.dp))
+            Spacer(Modifier.height(Space.xxs))
             Text(
                 user.subtitle,
                 style = MiuixTheme.textStyles.footnote1,
@@ -123,21 +119,25 @@ private fun UserRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(Space.m))
         when {
-            isCurrent && hasManager -> Text(
-                "当前",
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.primary,
-            )
-
             !hasManager -> Text(
                 "安装到该用户",
                 style = MiuixTheme.textStyles.body2,
                 color = MiuixTheme.colorScheme.primary,
             )
 
-            else -> Unit
+            isCurrent -> Text(
+                "当前",
+                style = MiuixTheme.textStyles.body2,
+                color = MiuixTheme.colorScheme.primary,
+            )
+
+            else -> Text(
+                "已安装",
+                style = MiuixTheme.textStyles.body2,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
         }
     }
 }

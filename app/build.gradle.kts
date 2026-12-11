@@ -106,6 +106,7 @@ dependencies {
     implementation(libs.androidx.graphics.shapes)
     implementation(libs.apksig)
     implementation(libs.backdrop)
+    implementation(libs.shapes)
     implementation(libs.shizuku.api)
     implementation(libs.shizuku.provider)
     implementation(libs.miuix.ui)

@@ -1,8 +1,12 @@
 package io.xpatch.ui.screens
+
+import android.content.ClipData
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,20 +22,24 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.foundation.LocalIndication
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import io.xpatch.data.PatchExportRef
 import io.xpatch.data.PatchRecord
 import io.xpatch.ui.components.DialogAction
@@ -39,22 +47,35 @@ import io.xpatch.ui.components.EmptyState
 import io.xpatch.ui.components.PullRefreshBox
 import io.xpatch.ui.components.SegmentedControl
 import io.xpatch.ui.components.XPatchDialog
+import io.xpatch.ui.components.XpCompactButton
+import io.xpatch.ui.components.XpTag
 import io.xpatch.ui.format.formatDateTime
 import io.xpatch.ui.format.readableSize
-import io.xpatch.ui.theme.HitArea
-import top.yukonga.miuix.kmp.basic.TextButton as MiuixTextButton
-import top.yukonga.miuix.kmp.basic.Button as MiuixButton
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Checkbox
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
+import io.xpatch.ui.format.tabularNumbers
+import io.xpatch.ui.theme.Alpha
+import io.xpatch.ui.theme.ControlHeight
+import io.xpatch.ui.theme.IconSize
 import io.xpatch.ui.theme.PagePad
 import io.xpatch.ui.theme.Radius
 import io.xpatch.ui.theme.Space
 import io.xpatch.ui.theme.xpShape
+import io.xpatch.ui.util.rememberListBottomPadding
+import io.xpatch.ui.util.rememberPageScrollState
+import io.xpatch.ui.util.rememberShowMessage
+import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card as MiuixCard
+import top.yukonga.miuix.kmp.basic.Checkbox
+import top.yukonga.miuix.kmp.basic.DropdownImpl
+import top.yukonga.miuix.kmp.basic.DropdownItem
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.IconButton
+import top.yukonga.miuix.kmp.basic.ListPopupColumn
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton as MiuixTextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.window.WindowListPopup
+
 @Composable
 internal fun PatchHistoryScreen(
     records: List<PatchRecord>,
@@ -87,7 +108,7 @@ internal fun PatchHistoryScreen(
                 selectedIndex = tabIndex,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = PagePad.horizontal, vertical = Space.s),
+                    .padding(horizontal = PagePad.gutter, vertical = Space.s),
                 onSelect = onTabChange,
             )
         }
@@ -164,12 +185,15 @@ private fun PatchHistoryPanel(
             modifier = Modifier.fillMaxSize(),
         ) {
             LazyColumn(
-                state = io.xpatch.ui.util.rememberPageScrollState(),
-                contentPadding = PaddingValues(bottom = io.xpatch.ui.util.rememberListBottomPadding(false)),
+                state = rememberPageScrollState(),
+                contentPadding = PaddingValues(bottom = rememberListBottomPadding(false)),
             ) {
                 if (records.isEmpty()) {
                     item(key = "history-empty") {
-                        EmptyState("还没有打包过的产物\n回到首页添加应用，就能去打包了")
+                        EmptyState(
+                            text = "暂无打包记录",
+                            icon = Icons.Rounded.History,
+                        )
                     }
                 } else {
                     items(records, key = { it.id }) { record ->
@@ -204,26 +228,16 @@ private fun HistoryHeader(
     canClear: Boolean,
     onClearMissing: () -> Unit,
 ) {
-    val secondary = MiuixTheme.colorScheme.onSurfaceVariantSummary
-
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(start = PagePad.container, end = Space.s, top = Space.m, bottom = Space.xs),
+            .padding(start = PagePad.content, end = Space.s, top = Space.xs, bottom = Space.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            "共 " + count + " 条",
-            style = MiuixTheme.textStyles.body2,
-            fontWeight = FontWeight.Medium,
-            color = MiuixTheme.colorScheme.onSurface,
-            maxLines = 1,
-            modifier = Modifier.padding(end = Space.s),
-        )
-        Text(
-            "上限 " + limit + " 条 · 占用 " + readableSize(totalSize),
-            style = MiuixTheme.textStyles.footnote1,
-            color = secondary,
+            "共 $count 条 · 上限 $limit 条 · ${readableSize(totalSize)}",
+            style = MiuixTheme.textStyles.footnote1.tabularNumbers(),
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
@@ -232,6 +246,12 @@ private fun HistoryHeader(
             text = "清理失效",
             onClick = onClearMissing,
             enabled = canClear,
+            colors = ButtonDefaults.textButtonColors(
+                color = Color.Transparent,
+                textColor = MiuixTheme.colorScheme.primary,
+            ),
+            textStyle = MiuixTheme.textStyles.footnote1,
+            insideMargin = PaddingValues(horizontal = Space.m, vertical = Space.xs),
         )
     }
 }
@@ -245,17 +265,16 @@ private fun HistoryEntry(
     onDeleteExport: (PatchRecord, PatchExportRef) -> Unit,
     onDelete: (PatchRecord) -> Unit,
 ) {
-
-        MiuixCard(
-            modifier = Modifier
-                .padding(horizontal = PagePad.container)
-                .padding(bottom = Space.m),
-        ) {
-            HistoryEntryBody(record, onInstall, onShare, onExport, onDeleteExport, onDelete)
-        }
-
+    MiuixCard(
+        modifier = Modifier
+            .padding(horizontal = PagePad.gutter)
+            .padding(bottom = Space.m),
+    ) {
+        HistoryEntryBody(record, onInstall, onShare, onExport, onDeleteExport, onDelete)
+    }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun HistoryEntryBody(
     record: PatchRecord,
@@ -267,107 +286,154 @@ private fun HistoryEntryBody(
 ) {
     val primary = MiuixTheme.colorScheme.primary
     val secondary = MiuixTheme.colorScheme.onSurfaceVariantSummary
-
     val artifact = record.hasArtifact()
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
+    val showMessage = rememberShowMessage()
     var exportsOpen by remember(record.id) { mutableStateOf(false) }
+    var menuOpen by remember(record.id) { mutableStateOf(false) }
+
     Column(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = PagePad.horizontal, vertical = Space.m),
+            .padding(horizontal = PagePad.content, vertical = Space.m),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                record.label.ifBlank { record.packageName },
-                style = MiuixTheme.textStyles.body1,
-                fontWeight = FontWeight.SemiBold,
-                color = MiuixTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            Spacer(Modifier.width(8.dp))
-            HistoryBadge(
-                text = if (artifact) "可复用" else "仅记录",
-                color = if (artifact) primary else secondary,
-            )
-        }
-        Spacer(Modifier.height(Space.xs))
-        Text(
-            historySummary(record),
-            style = MiuixTheme.textStyles.footnote1,
-            fontWeight = FontWeight.Medium,
-            color = secondary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        if (record.optionSummary.isNotBlank()) {
-            var infoExpanded by remember(record.id) { mutableStateOf(false) }
-            var infoOverflow by remember(record.id) { mutableStateOf(false) }
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(xpShape(Radius.control))
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = if (infoOverflow) LocalIndication.current else null,
-                        enabled = infoOverflow,
-                    ) { infoExpanded = !infoExpanded }
-                    .heightIn(min = if (infoOverflow) HitArea.minimum else 0.dp)
-                    .padding(horizontal = Space.s, vertical = Space.s),
-                verticalAlignment = if (infoExpanded) Alignment.Top else Alignment.CenterVertically,
-            ) {
-                Text(
-                    record.optionSummary,
-                    style = if (infoExpanded) MiuixTheme.textStyles.footnote1 else MiuixTheme.textStyles.footnote2,
-                    color = if (infoExpanded) MiuixTheme.colorScheme.onSurface else secondary,
-                    maxLines = if (infoExpanded) Int.MAX_VALUE else 1,
-                    overflow = TextOverflow.Ellipsis,
-                    onTextLayout = { if (!infoExpanded) infoOverflow = it.hasVisualOverflow },
-                    modifier = Modifier.weight(1f),
-                )
-                if (infoOverflow) {
-                    Icon(
-                        imageVector = if (infoExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                        contentDescription = if (infoExpanded) "收起信息" else "展开信息",
-                        tint = primary,
-                        modifier = Modifier
-                            .padding(start = Space.xs)
-                            .size(HitArea.icon),
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        record.label.ifBlank { record.packageName },
+                        style = MiuixTheme.textStyles.body1,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MiuixTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
+                    Spacer(Modifier.width(Space.s))
+                    XpTag(
+                        text = if (artifact) "可复用" else "仅记录",
+                        color = if (artifact) primary else secondary,
+                        container = if (artifact) {
+                            MiuixTheme.colorScheme.primaryContainer.copy(alpha = Alpha.containerSoft)
+                        } else {
+                            MiuixTheme.colorScheme.surfaceContainerHigh
+                        },
+                    )
+                }
+                Spacer(Modifier.height(Space.xxs))
+                Text(
+                    record.packageName,
+                    style = MiuixTheme.textStyles.footnote2.copy(fontFamily = FontFamily.Monospace),
+                    color = secondary,
+                )
+                Spacer(Modifier.height(Space.xxs))
+                Text(
+                    historySummary(record),
+                    style = MiuixTheme.textStyles.footnote1.tabularNumbers(),
+                    color = secondary,
+                )
+            }
+            Spacer(Modifier.width(Space.s))
+            if (artifact) {
+                XpCompactButton(
+                    text = "安装",
+                    onClick = { onInstall(record) },
+                )
+            }
+            Box {
+                IconButton(onClick = { menuOpen = true }) {
+                    Icon(
+                        imageVector = Icons.Rounded.MoreVert,
+                        contentDescription = "更多操作",
+                        tint = secondary,
+                        modifier = Modifier.size(IconSize.medium),
+                    )
+                }
+                WindowListPopup(
+                    show = menuOpen,
+                    onDismissRequest = { menuOpen = false },
+                ) {
+                    ListPopupColumn {
+                        val items = buildList {
+                            if (artifact) {
+                                add(DropdownItem("分享安装包"))
+                                add(DropdownItem("导出"))
+                                add(DropdownItem("复制产物路径"))
+                            }
+                            add(DropdownItem("删除记录"))
+                        }
+                        items.forEachIndexed { index, item ->
+                            DropdownImpl(
+                                item = item,
+                                optionSize = items.size,
+                                isSelected = false,
+                                index = index,
+                                onSelectedIndexChange = {
+                                    menuOpen = false
+                                    if (artifact) {
+                                        when (index) {
+                                            0 -> onShare(record)
+                                            1 -> onExport(record)
+                                            2 -> {
+                                                scope.launch {
+                                                    clipboard.setClipEntry(
+                                                        ClipEntry(ClipData.newPlainText("XPatch", record.apkPath)),
+                                                    )
+                                                }
+                                                showMessage("已复制产物路径")
+                                            }
+                                            else -> onDelete(record)
+                                        }
+                                    } else {
+                                        onDelete(record)
+                                    }
+                                },
+                            )
+                        }
+                    }
                 }
             }
         }
-        HorizontalDivider(
-            modifier = Modifier.padding(top = Space.m),
-            color = MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.5f),
-        )
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(top = Space.xs),
-            horizontalArrangement = Arrangement.End,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            MiuixButton(
-                onClick = { onInstall(record) },
-                enabled = artifact,
-                modifier = Modifier.heightIn(min = HitArea.minimum),
-                colors = ButtonDefaults.buttonColorsPrimary(),
-            ) {
-                Text("安装")
+
+        if (record.optionSummary.isNotBlank()) {
+            val parts = remember(record.optionSummary) {
+                record.optionSummary.split(" · ", " / ", "|")
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
             }
-            HistoryAction("分享", enabled = artifact) { onShare(record) }
-            HistoryAction("导出", enabled = artifact) { onExport(record) }
-            HistoryAction("删除", destructive = true) { onDelete(record) }
+            Spacer(Modifier.height(Space.s))
+            if (parts.size > 1) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(Space.xs),
+                    verticalArrangement = Arrangement.spacedBy(Space.xs),
+                ) {
+                    parts.forEach { token ->
+                        XpTag(
+                            text = token,
+                            color = secondary,
+                            container = MiuixTheme.colorScheme.surfaceContainerHigh,
+                        )
+                    }
+                }
+            } else {
+                Text(
+                    record.optionSummary,
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = secondary,
+                )
+            }
         }
+
         if (record.exports.isNotEmpty()) {
-            Spacer(Modifier.height(Space.xs))
+            Spacer(Modifier.height(Space.s))
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .clip(xpShape(8.dp))
+                    .heightIn(min = ControlHeight.min)
+                    .clip(xpShape(Radius.tag))
                     .clickable { exportsOpen = !exportsOpen }
-                    .padding(horizontal = Space.xs, vertical = Space.s),
+                    .padding(vertical = Space.s),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -378,11 +444,11 @@ private fun HistoryEntryBody(
                 )
                 Icon(
                     imageVector = if (exportsOpen) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                    contentDescription = if (exportsOpen) "收起导出记录" else "展开导出记录",
+                    contentDescription = if (exportsOpen) "收起" else "展开",
                     tint = primary,
                     modifier = Modifier
-                        .padding(start = 2.dp)
-                        .size(16.dp),
+                        .padding(start = Space.xxs)
+                        .size(IconSize.small),
                 )
             }
             if (exportsOpen) {
@@ -409,7 +475,7 @@ private fun ExportLine(
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(start = Space.m, top = Space.xs, end = Space.xs, bottom = Space.s),
+            .padding(start = Space.s, top = Space.xs, bottom = Space.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
@@ -418,8 +484,6 @@ private fun ExportLine(
                 style = MiuixTheme.textStyles.footnote1,
                 fontWeight = FontWeight.Medium,
                 color = MiuixTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.height(Space.xxs))
             Text(
@@ -430,45 +494,19 @@ private fun ExportLine(
                 },
                 style = MiuixTheme.textStyles.footnote2,
                 color = if (exists) secondary else MiuixTheme.colorScheme.error,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
         }
-        HistoryAction("删除", destructive = true, onClick = onRemove)
+        MiuixTextButton(
+            text = "删除",
+            onClick = onRemove,
+            colors = ButtonDefaults.textButtonColors(
+                color = Color.Transparent,
+                textColor = MiuixTheme.colorScheme.error,
+            ),
+            textStyle = MiuixTheme.textStyles.footnote1,
+            insideMargin = PaddingValues(horizontal = Space.s, vertical = Space.xs),
+        )
     }
-}
-
-@Composable
-private fun HistoryBadge(text: String, color: Color) {
-    Text(
-        text,
-        style = MiuixTheme.textStyles.footnote1,
-        fontWeight = FontWeight.Normal,
-        color = color,
-        maxLines = 1,
-    )
-}
-
-@Composable
-private fun HistoryAction(
-    text: String,
-    enabled: Boolean = true,
-    destructive: Boolean = false,
-    onClick: () -> Unit,
-) {
-    MiuixTextButton(
-        text = text,
-        onClick = onClick,
-        enabled = enabled,
-        colors = ButtonDefaults.textButtonColors(
-            color = Color.Transparent,
-            textColor = if (destructive) {
-                MiuixTheme.colorScheme.error
-            } else {
-                MiuixTheme.colorScheme.onSurfaceVariantSummary
-            },
-        ),
-    )
 }
 
 @Composable
@@ -478,17 +516,17 @@ private fun HistorySettingsHint(
 ) {
     MiuixCard(
         modifier = Modifier
-            .padding(horizontal = PagePad.container)
+            .padding(horizontal = PagePad.gutter)
             .padding(bottom = Space.m),
     ) {
         Column(
             Modifier
                 .fillMaxWidth()
                 .clickable { onOpenSettings() }
-                .padding(horizontal = PagePad.horizontal, vertical = Space.m),
+                .padding(horizontal = PagePad.content, vertical = Space.m),
         ) {
             Text(
-                "已达到记录上限 " + limit + " 条，新记录会挤掉最旧的记录 · 前往设置调整",
+                "已达记录上限 $limit 条 · 点按调整上限",
                 style = MiuixTheme.textStyles.footnote1,
                 fontWeight = FontWeight.Medium,
                 color = MiuixTheme.colorScheme.error,
@@ -518,22 +556,16 @@ private fun DeleteRecordDialog(
             record.label.ifBlank { record.packageName } + " · " + readableSize(record.apkSize),
             style = MiuixTheme.textStyles.body2,
             fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(Space.xxs))
         Text(
-            if (deleteArtifact) {
-                "记录与产物文件将一起删除，删除后无法恢复。"
-            } else {
-                "只删除记录，产物文件会保留在设备上。"
-            },
-            style = MiuixTheme.textStyles.footnote1,
+            record.packageName,
+            style = MiuixTheme.textStyles.footnote2.copy(fontFamily = FontFamily.Monospace),
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(Space.s))
         CheckLine("同时删除产物文件", deleteArtifact) { deleteArtifact = it }
-        CheckLine("记住我的选择，下次不再询问", rememberChoice) { rememberChoice = it }
+        CheckLine("不再询问", rememberChoice) { rememberChoice = it }
     }
 }
 
@@ -546,7 +578,7 @@ private fun CheckLine(
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(xpShape(10.dp))
+            .clip(xpShape(Radius.control))
             .clickable { onCheckedChange(!checked) }
             .padding(horizontal = Space.xs, vertical = Space.s),
         verticalAlignment = Alignment.CenterVertically,
@@ -555,7 +587,7 @@ private fun CheckLine(
             state = if (checked) ToggleableState.On else ToggleableState.Off,
             onClick = { onCheckedChange(!checked) },
         )
-        Spacer(Modifier.width(4.dp))
+        Spacer(Modifier.width(Space.xs))
         Text(
             title,
             style = MiuixTheme.textStyles.body2,

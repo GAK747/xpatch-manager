@@ -1,4 +1,5 @@
 package io.xpatch.ui.screens
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,32 +22,44 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
+import io.xpatch.ui.theme.IconSize
+import io.xpatch.ui.theme.PagePad
+import io.xpatch.ui.theme.ShapeTokens
+import io.xpatch.ui.theme.Space
+import io.xpatch.ui.util.rememberListBottomPadding
+import top.yukonga.miuix.kmp.basic.Card as MiuixCard
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import io.xpatch.ui.theme.xpShape
-import io.xpatch.ui.util.rememberListBottomPadding
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-internal val DisclaimerSectionSpacing = 24.dp
+
+internal val DisclaimerSectionSpacing = Space.xl
+
 @Composable
 internal fun DisclaimerScreen(modifier: Modifier = Modifier) {
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(
-            start = 20.dp,
-            end = 20.dp,
-            top = 8.dp,
-            bottom = rememberListBottomPadding(false) + 16.dp,
+            start = PagePad.gutter,
+            end = PagePad.gutter,
+            top = Space.s,
+            bottom = rememberListBottomPadding(false),
         ),
     ) {
         item { DisclaimerIntroCard() }
-        item { Spacer(Modifier.height(DisclaimerSectionSpacing)) }
+        item { Spacer(Modifier.height(Space.m)) }
         DisclaimerData.sections.forEachIndexed { index, section ->
             item(key = section.title) {
-                DisclaimerSectionHeader(index + 1, section.title)
-                Spacer(Modifier.height(DisclaimerSectionSpacing))
-                DisclaimerParagraphs(section)
-                Spacer(Modifier.height(DisclaimerSectionSpacing))
+                MiuixCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = Space.m),
+                ) {
+                    Column(Modifier.padding(PagePad.content)) {
+                        DisclaimerSectionHeader(index + 1, section.title)
+                        Spacer(Modifier.height(Space.m))
+                        DisclaimerParagraphs(section)
+                    }
+                }
             }
         }
         item { DisclaimerFooter() }
@@ -60,18 +73,18 @@ internal fun DisclaimerIntroCard(modifier: Modifier = Modifier) {
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(xpShape(16.dp))
+            .clip(ShapeTokens.card)
             .background(container)
-            .padding(18.dp),
+            .padding(PagePad.content),
         verticalAlignment = Alignment.Top,
     ) {
         Icon(
             imageVector = Icons.Rounded.Gavel,
             contentDescription = null,
             tint = content,
-            modifier = Modifier.size(26.dp),
+            modifier = Modifier.size(IconSize.medium),
         )
-        Spacer(Modifier.width(14.dp))
+        Spacer(Modifier.width(Space.m))
         Text(
             DisclaimerData.INTRO,
             style = MiuixTheme.textStyles.footnote1,
@@ -88,7 +101,7 @@ internal fun DisclaimerSectionHeader(number: Int, title: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(
             modifier = Modifier
-                .size(30.dp)
+                .size(IconSize.badge)
                 .clip(CircleShape)
                 .background(container),
             contentAlignment = Alignment.Center,
@@ -100,7 +113,7 @@ internal fun DisclaimerSectionHeader(number: Int, title: String) {
                 fontWeight = FontWeight.SemiBold,
             )
         }
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(Space.m))
         Text(
             title,
             style = MiuixTheme.textStyles.title3,
@@ -113,7 +126,7 @@ internal fun DisclaimerSectionHeader(number: Int, title: String) {
 @Composable
 internal fun DisclaimerParagraphs(section: DisclaimerSection) {
     val bodyColor = MiuixTheme.colorScheme.onSurface
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
         section.paragraphs.forEachIndexed { index, text ->
             val emphasized = section.highlight && index == section.paragraphs.lastIndex
             Text(
@@ -130,7 +143,9 @@ internal fun DisclaimerParagraphs(section: DisclaimerSection) {
 internal fun DisclaimerFooter() {
     val hint = MiuixTheme.colorScheme.onSurfaceVariantSummary
     Column(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = Space.s),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
@@ -138,7 +153,7 @@ internal fun DisclaimerFooter() {
             style = MiuixTheme.textStyles.footnote2,
             color = hint,
         )
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(Space.xxs))
         Text(
             "开发者邮箱 " + DisclaimerData.CONTACT,
             style = MiuixTheme.textStyles.footnote2,

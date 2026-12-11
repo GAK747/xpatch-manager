@@ -7,6 +7,7 @@ import io.xpatch.data.ManagerSettings
 import io.xpatch.data.SignatureStore
 import io.xpatch.data.SoftwareSource
 import io.xpatch.data.ThemeColor
+import io.xpatch.patch.PatchLog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -116,8 +117,9 @@ internal class SettingsCenter(
     }
 
     fun setPatchLogLevel(level: Int) {
-        store.setPatchLogLevel(level)
-        update { it.copy(patchLogLevel = level) }
+        val normalized = PatchLog.normalize(level)
+        store.setPatchLogLevel(normalized)
+        update { it.copy(patchLogLevel = normalized) }
     }
 
     fun setSoftwareSource(source: SoftwareSource) {

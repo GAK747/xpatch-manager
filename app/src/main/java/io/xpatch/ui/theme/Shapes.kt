@@ -162,9 +162,7 @@ internal class SmoothCornerShape(
 }
 
 internal object ShapeTokens {
-    val card: CornerBasedShape = xpShape(16.dp)
-    val dialog: CornerBasedShape = xpShape(28.dp)
-    val sheet: CornerBasedShape = xpShape(topStart = 28.dp, topEnd = 28.dp)
-    val input: CornerBasedShape = xpShape(topStart = 4.dp, topEnd = 4.dp)
-    val badge: CornerBasedShape = xpShape(16.dp)
+    val card: CornerBasedShape = xpShape(Radius.card)
+    val tag: CornerBasedShape = xpShape(Radius.tag)
+    val control: CornerBasedShape = xpShape(Radius.control)
 }

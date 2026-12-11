@@ -9,6 +9,7 @@ materialIcons = "1.7.8"
 graphicsShapes = "1.1.0"
 apksig = "8.7.2"
 backdrop = "2.0.2"
+shapes = "1.2.1"
 shizuku = "13.1.5"
 miuix = "0.9.5-rc06"
 junit = "4.13.2"
@@ -28,6 +29,7 @@ androidx-compose-material-icons-extended = { module = "androidx.compose.material
 androidx-graphics-shapes = { module = "androidx.graphics:graphics-shapes", version.ref = "graphicsShapes" }
 apksig = { module = "com.android.tools.build:apksig", version.ref = "apksig" }
 backdrop = { module = "io.github.kyant0:backdrop", version.ref = "backdrop" }
+shapes = { module = "io.github.kyant0:shapes", version.ref = "shapes" }
 shizuku-api = { module = "dev.rikka.shizuku:api", version.ref = "shizuku" }
 shizuku-provider = { module = "dev.rikka.shizuku:provider", version.ref = "shizuku" }
 miuix-ui = { module = "top.yukonga.miuix.kmp:miuix-ui", version.ref = "miuix" }

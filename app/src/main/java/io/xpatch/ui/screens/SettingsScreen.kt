@@ -1,61 +1,70 @@
 package io.xpatch.ui.screens
-import io.xpatch.data.ManagerServices
+
 import android.content.Context
 import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.xpatch.BuildConfig
 import io.xpatch.data.BackupArchive
 import io.xpatch.data.LiquidGlassLevel
+import io.xpatch.data.ManagerServices
 import io.xpatch.data.ManagerSettings
-import io.xpatch.data.ModuleApiStore
 import io.xpatch.data.PermissionCenter
 import io.xpatch.data.SettingsStore
 import io.xpatch.data.ShellStatus
 import io.xpatch.data.SoftwareSource
 import io.xpatch.data.ThemeColor
+import io.xpatch.data.UserDirectory
 import io.xpatch.data.XpUser
-import io.xpatch.model.ModuleInfo
 import io.xpatch.patch.InstallHelper
 import io.xpatch.patch.PatchLog
 import io.xpatch.ui.components.DialogAction
@@ -63,21 +72,19 @@ import io.xpatch.ui.components.SettingGroup
 import io.xpatch.ui.components.SettingItem
 import io.xpatch.ui.components.SettingSelectRow
 import io.xpatch.ui.components.SettingSwitchItem
-import io.xpatch.ui.components.UserTargetDialog
 import io.xpatch.ui.components.XPatchDialog
+import io.xpatch.ui.components.XpCompactButton
+import io.xpatch.ui.components.XpTag
 import io.xpatch.ui.components.userTargetText
 import io.xpatch.ui.format.readableSize
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.DropdownImpl
-import top.yukonga.miuix.kmp.basic.ListPopupColumn
-import top.yukonga.miuix.kmp.basic.ColorPicker
-import top.yukonga.miuix.kmp.basic.Checkbox as MiuixCheckbox
-import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
+import io.xpatch.ui.format.tabularNumbers
+import io.xpatch.ui.theme.IconSize
+import io.xpatch.ui.theme.PagePad
+import io.xpatch.ui.theme.Radius
+import io.xpatch.ui.theme.RowMetrics
+import io.xpatch.ui.theme.ShapeTokens
+import io.xpatch.ui.theme.Space
+import io.xpatch.ui.theme.StrokeWidth
 import io.xpatch.ui.theme.seedOf
 import io.xpatch.ui.theme.xpShape
 import io.xpatch.ui.util.rememberListBottomPadding
@@ -85,16 +92,27 @@ import io.xpatch.ui.util.rememberPageScrollState
 import io.xpatch.ui.util.rememberShowMessage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.Checkbox as MiuixCheckbox
+import top.yukonga.miuix.kmp.basic.ColorPicker
+import top.yukonga.miuix.kmp.basic.DropdownImpl
+import top.yukonga.miuix.kmp.basic.DropdownItem
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.ListPopupColumn
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField as MiuixTextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.window.WindowListPopup
+
 @Composable
 internal fun SettingsScreen(
     settings: ManagerSettings,
     defaultSignatureName: String,
     exportLabel: String,
     exportLost: Boolean,
-    shellStatus: io.xpatch.data.ShellStatus,
+    shellStatus: ShellStatus,
     onRequestShell: () -> Unit,
     onRecheckShell: () -> Unit,
     onOpenSignatures: () -> Unit,
@@ -127,12 +145,13 @@ internal fun SettingsScreen(
     onInstallUsersChange: (Set<Int>) -> Unit = {},
     onOpenUsers: () -> Unit = {},
 ) {
+    val context = LocalContext.current
     var showLimitDialog by remember { mutableStateOf(false) }
     var showPermissionDialog by remember { mutableStateOf(false) }
     var showBackupDialog by remember { mutableStateOf(false) }
     var showThemeColorDialog by remember { mutableStateOf(false) }
-    var showInstallUserDialog by remember { mutableStateOf(false) }
-    var showInstallerDialog by remember { mutableStateOf(false) }
+    var installerMenuOpen by remember { mutableStateOf(false) }
+    var installUserMenuOpen by remember { mutableStateOf(false) }
     val multiUser = users.size > 1
     val effectiveMonet = settings.monet && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val appearanceIsDark = when (settings.themeMode) {
@@ -140,7 +159,8 @@ internal fun SettingsScreen(
         SettingsStore.THEME_DARK -> true
         else -> isSystemInDarkTheme()
     }
-    val defaultInstallUsers = settings.installUsers.ifEmpty { setOf(io.xpatch.data.UserDirectory.currentUserId()) }
+    val defaultInstallUsers = settings.installUsers.ifEmpty { setOf(UserDirectory.currentUserId()) }
+    val installers = remember(context) { InstallHelper.listInstallers(context) }
 
     if (showThemeColorDialog) {
         ThemeColorDialog(
@@ -180,37 +200,14 @@ internal fun SettingsScreen(
             },
         )
     }
-    if (showInstallUserDialog) {
-        UserTargetDialog(
-            users = users,
-            selected = defaultInstallUsers,
-            onConfirm = { picked ->
-                showInstallUserDialog = false
-                onInstallUsersChange(picked)
-            },
-            onDismiss = { showInstallUserDialog = false },
-        )
-    }
-    if (showInstallerDialog) {
-        InstallerDialog(
-            current = settings.installerPackage,
-            onDismiss = { showInstallerDialog = false },
-            onSelect = { packageName ->
-                showInstallerDialog = false
-                onInstallerChange(packageName)
-            },
-        )
-    }
 
     LazyColumn(
         state = rememberPageScrollState(),
         contentPadding = PaddingValues(
-            top = 12.dp,
+            top = Space.s,
             bottom = rememberListBottomPadding(true),
         ),
-        verticalArrangement = Arrangement.spacedBy(0.dp),
     ) {
-        item { Spacer(Modifier.size(12.dp)) }
         if (appearancePage) {
             item {
                 SettingGroup("主题与配色") {
@@ -237,15 +234,14 @@ internal fun SettingsScreen(
                                 "自定义 · #" + (settings.customSeed and 0xFFFFFF)
                                     .toString(16).uppercase().padStart(6, '0')
                             } else {
-                                settings.themeColor.label + " · " +
-                                    hexOf(seedOf(settings.themeColor))
+                                settings.themeColor.label + " · " + hexOf(seedOf(settings.themeColor))
                             },
                             onClick = { showThemeColorDialog = true },
                         )
                     }
                     SettingSelectRow(
                         title = "配色风格",
-                        subtitle = if (effectiveMonet) "切换到主题色后生效" else null,
+                        subtitle = if (effectiveMonet) "切换主题色后生效" else null,
                         options = SettingsStore.PALETTE_OPTIONS.map { it.second },
                         selectedIndex = SettingsStore.PALETTE_OPTIONS
                             .indexOfFirst { it.first == settings.paletteStyle }
@@ -274,7 +270,7 @@ internal fun SettingsScreen(
                     )
                     if (settings.bottomBarStyle == SettingsStore.BOTTOM_BAR_LIQUID) {
                         SettingSelectRow(
-                            title = "液态底栏通透度",
+                            title = "液态通透度",
                             options = LiquidGlassLevel.entries.map { it.label },
                             selectedIndex = settings.liquidGlassLevel.index,
                             onSelect = { index ->
@@ -286,17 +282,22 @@ internal fun SettingsScreen(
             }
         } else {
             item {
-                SettingGroup("主题与配色") {
+                SettingGroup("外观与显示") {
                     SettingItem(
                         title = "主题、配色与底栏",
                         subtitle = appearanceSummary(settings),
                         arrow = true,
                         onClick = onOpenAppearance,
                     )
+                    SettingSwitchItem(
+                        title = "作用域显示系统应用",
+                        checked = settings.showSystemApps,
+                        onCheckedChange = onShowSystemChange,
+                    )
                 }
             }
             item {
-                SettingGroup("权限") {
+                SettingGroup("权限与签名") {
                     ShellSettingsRows(
                         status = shellStatus,
                         onRequest = onRequestShell,
@@ -307,39 +308,13 @@ internal fun SettingsScreen(
                         arrow = true,
                         onClick = { showPermissionDialog = true },
                     )
-                }
-            }
-            item {
-                SettingGroup {
                     SettingItem(
                         title = "签名管理",
                         value = defaultSignatureName,
                         arrow = true,
                         onClick = onOpenSignatures,
                     )
-                }
-            }
-            item {
-                SettingGroup("打包") {
-                    SettingSelectRow(
-                        title = "打包日志",
-                        options = PatchLog.LEVEL_OPTIONS.map { it.second },
-                        selectedIndex = settings.patchLogLevel,
-                        onSelect = onLogLevelChange,
-                    )
-                    SettingItem(
-                        title = "安装器",
-                        value = installerLabel,
-                        arrow = true,
-                        onClick = { showInstallerDialog = true },
-                    )
                     if (multiUser) {
-                        SettingItem(
-                            title = "默认安装到",
-                            value = userTargetText(defaultInstallUsers),
-                            arrow = true,
-                            onClick = { showInstallUserDialog = true },
-                        )
                         SettingItem(
                             title = "用户",
                             subtitle = users.joinToString("、") { it.label },
@@ -350,28 +325,110 @@ internal fun SettingsScreen(
                 }
             }
             item {
-                SettingGroup {
+                SettingGroup("打包与安装") {
+                    SettingSelectRow(
+                        title = "打包日志",
+                        options = PatchLog.LEVEL_OPTIONS.map { it.second },
+                        selectedIndex = settings.patchLogLevel,
+                        onSelect = onLogLevelChange,
+                    )
+                    Box {
+                        SettingItem(
+                            title = "安装器",
+                            value = installerLabel,
+                            arrow = true,
+                            onClick = { installerMenuOpen = true },
+                        )
+                        WindowListPopup(
+                            show = installerMenuOpen,
+                            onDismissRequest = { installerMenuOpen = false },
+                        ) {
+                            ListPopupColumn {
+                                val items = listOf(
+                                    DropdownItem(text = "系统默认", summary = "系统打开方式选择器"),
+                                ) + installers.map { option ->
+                                    DropdownItem(
+                                        text = option.label,
+                                        summary = if (option.isSystemInstaller) {
+                                            option.packageName + "（系统安装器）"
+                                        } else {
+                                            option.packageName
+                                        },
+                                    )
+                                }
+                                items.forEachIndexed { index, item ->
+                                    val pkg = if (index == 0) "" else installers[index - 1].packageName
+                                    DropdownImpl(
+                                        item = item,
+                                        optionSize = items.size,
+                                        isSelected = settings.installerPackage == pkg,
+                                        index = index,
+                                        onSelectedIndexChange = {
+                                            installerMenuOpen = false
+                                            onInstallerChange(pkg)
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (multiUser) {
+                        Box {
+                            SettingItem(
+                                title = "默认安装到",
+                                value = userTargetText(defaultInstallUsers),
+                                arrow = true,
+                                onClick = { installUserMenuOpen = true },
+                            )
+                            WindowListPopup(
+                                show = installUserMenuOpen,
+                                onDismissRequest = { installUserMenuOpen = false },
+                            ) {
+                                ListPopupColumn {
+                                    users.forEachIndexed { index, user ->
+                                        val checked = user.id in defaultInstallUsers
+                                        DropdownImpl(
+                                            item = DropdownItem(text = user.label, summary = user.subtitle),
+                                            optionSize = users.size,
+                                            isSelected = checked,
+                                            index = index,
+                                            onSelectedIndexChange = {
+                                                val next = if (checked && defaultInstallUsers.size > 1) {
+                                                    defaultInstallUsers - user.id
+                                                } else {
+                                                    defaultInstallUsers + user.id
+                                                }
+                                                onInstallUsersChange(next)
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                     SettingSelectRow(
                         title = "软件源",
                         options = SoftwareSource.entries.map { it.label },
                         selectedIndex = SoftwareSource.entries.indexOf(settings.softwareSource),
                         onSelect = { index -> onSoftwareSourceChange(SoftwareSource.entries[index]) },
                     )
-                }
-            }
-            item {
-                SettingGroup("作用域") {
-                    SettingSwitchItem(
-                        title = "显示系统应用",
-                        checked = settings.showSystemApps,
-                        onCheckedChange = onShowSystemChange,
+                    SettingSelectRow(
+                        title = "文件选择器",
+                        options = listOf("系统文件管理器", "内置文件管理器"),
+                        selectedIndex = if (settings.filePickerMode == SettingsStore.PICKER_MODE_BUILTIN) 1 else 0,
+                        onSelect = { index ->
+                            onFilePickerModeChange(
+                                if (index == 1) SettingsStore.PICKER_MODE_BUILTIN
+                                else SettingsStore.PICKER_MODE_SYSTEM,
+                            )
+                        },
                     )
                 }
             }
             item {
-                SettingGroup("打包历史") {
+                SettingGroup("历史与备份") {
                     SettingItem(
-                        title = "记录上限",
+                        title = "打包记录上限",
                         value = settings.patchHistoryLimit.toString() + " 条",
                         arrow = true,
                         onClick = { showLimitDialog = true },
@@ -390,23 +447,6 @@ internal fun SettingsScreen(
             }
             item {
                 SettingGroup {
-                    SettingSelectRow(
-                        title = "文件选择器",
-                        options = listOf("系统文件管理器", "内置文件管理器"),
-                        selectedIndex = if (settings.filePickerMode ==
-                            io.xpatch.data.SettingsStore.PICKER_MODE_BUILTIN
-                        ) 1 else 0,
-                        onSelect = { index ->
-                            onFilePickerModeChange(
-                                if (index == 1) io.xpatch.data.SettingsStore.PICKER_MODE_BUILTIN
-                                else io.xpatch.data.SettingsStore.PICKER_MODE_SYSTEM,
-                            )
-                        },
-                    )
-                }
-            }
-            item {
-                SettingGroup("备份与恢复") {
                     SettingItem(
                         title = "备份数据",
                         arrow = true,
@@ -419,7 +459,7 @@ internal fun SettingsScreen(
                     )
                     SettingItem(
                         title = "导出目录",
-                        subtitle = if (exportLost) "权限已失效，请重新选择" else null,
+                        subtitle = if (exportLost) "权限失效，点击重选" else null,
                         value = if (exportLabel.isBlank()) "未设置" else exportLabel,
                         arrow = true,
                         onClick = onPickExportDir,
@@ -443,7 +483,6 @@ internal fun SettingsScreen(
                 }
             }
         }
-        item { Spacer(Modifier.size(24.dp)) }
     }
 }
 
@@ -463,95 +502,31 @@ private fun appearanceSummary(settings: ManagerSettings): String {
 }
 
 @Composable
-internal fun ApiSelector(module: ModuleInfo, current: Int, onChange: (Int) -> Unit) {
-    val levels = ModuleApiStore.supportedLevels(module.availableApiLevels)
-    if (levels.isEmpty()) {
-        Text(
-            "API 未识别",
-            style = MiuixTheme.textStyles.footnote1,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
-        )
-        return
-    }
-    val selected = ModuleApiStore.resolveApi(current, module.availableApiLevels, module.autoApiLevel)
-    var expanded by remember(module.packageName) { mutableStateOf(false) }
-    Box {
-        Row(
-            Modifier
-                .clip(xpShape(10.dp))
-                .background(MiuixTheme.colorScheme.surfaceContainerHigh)
-                .clickable { expanded = true }
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                "API $selected",
-                style = MiuixTheme.textStyles.footnote1,
-                fontWeight = FontWeight.Medium,
-                color = MiuixTheme.colorScheme.onSurface,
-                maxLines = 1,
-                softWrap = false,
-            )
-            Spacer(Modifier.width(4.dp))
-            Icon(
-                Icons.Rounded.ExpandMore,
-                contentDescription = "选择 API",
-                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                modifier = Modifier.size(16.dp),
-            )
-        }
-        WindowListPopup(
-            show = expanded,
-            onDismissRequest = { expanded = false },
-        ) {
-            ListPopupColumn {
-                levels.forEachIndexed { index, level ->
-                    DropdownImpl(
-                        text = if (level == levels.firstOrNull()) {
-                            "API $level · 最高"
-                        } else {
-                            "API $level"
-                        },
-                        optionSize = levels.size,
-                        isSelected = level == selected,
-                        index = index,
-                        onSelectedIndexChange = {
-                            expanded = false
-                            onChange(level)
-                        },
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun ThemeColorRow(swatch: Color, value: String, onClick: () -> Unit) {
     BasicComponent(
         title = "主题色",
         summary = null,
         enabled = true,
+        insideMargin = PaddingValues(horizontal = PagePad.content, vertical = Space.m),
         endActions = {
             Box(
                 modifier = Modifier
-                    .size(22.dp)
-                    .clip(xpShape(11.dp))
+                    .size(IconSize.large)
+                    .clip(CircleShape)
                     .background(swatch),
             )
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(Space.s))
             Text(
                 value,
                 style = MiuixTheme.textStyles.body2,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(Space.s))
             Icon(
                 imageVector = Icons.Rounded.ChevronRight,
                 contentDescription = null,
                 tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(IconSize.medium),
             )
         },
         interactionSource = remember { MutableInteractionSource() },
@@ -564,7 +539,7 @@ private fun hexOf(color: Color): String =
 
 private fun onSwatchColor(color: Color): Color {
     val luminance = 0.2126f * color.red + 0.7152f * color.green + 0.0722f * color.blue
-    return if (luminance > 0.55f) Color(0xFF212121) else Color.White
+    return if (luminance > 0.55f) Color.Black else Color.White
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -589,53 +564,47 @@ private fun ThemeColorDialog(
         actions = listOf(
             DialogAction("取消", onClick = onDismiss),
             DialogAction("确定") {
-                if (draftCustomSeed != 0L) {
-                    onCustom(draftCustomSeed)
-                } else {
-                    onSelect(draftColor)
-                }
+                if (draftCustomSeed != 0L) onCustom(draftCustomSeed) else onSelect(draftColor)
             },
         ),
     ) {
         FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(Space.m),
+            verticalArrangement = Arrangement.spacedBy(Space.m),
         ) {
             ThemeColor.entries.forEach { color ->
                 val selected = draftCustomSeed == 0L && color == draftColor
                 val seed = seedOf(color)
                 Column(
                     modifier = Modifier
-                        .widthIn(min = 64.dp)
-                        .heightIn(min = 56.dp)
-                        .clip(xpShape(12.dp))
+                        .widthIn(min = RowMetrics.control)
+                        .heightIn(min = RowMetrics.singleLine)
+                        .clip(ShapeTokens.control)
                         .semantics { this.selected = selected }
                         .clickable {
                             draftColor = color
                             draftCustomSeed = 0L
                             pickerColor = seed
                         }
-                        .padding(horizontal = 4.dp, vertical = 6.dp),
+                        .padding(horizontal = Space.xs, vertical = Space.s),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(48.dp)
-                            .clip(xpShape(24.dp))
-                            .then(
-                                if (selected) {
-                                    Modifier.border(2.5.dp, MiuixTheme.colorScheme.primary, xpShape(24.dp))
-                                } else {
-                                    Modifier.border(2.5.dp, Color.Transparent, xpShape(24.dp))
-                                },
+                            .size(RowMetrics.iconLarge)
+                            .clip(CircleShape)
+                            .border(
+                                StrokeWidth.stroke,
+                                if (selected) MiuixTheme.colorScheme.primary else Color.Transparent,
+                                CircleShape,
                             ),
                         contentAlignment = Alignment.Center,
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(40.dp)
-                                .clip(xpShape(20.dp))
+                                .size(RowMetrics.icon)
+                                .clip(CircleShape)
                                 .background(seed),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -644,19 +613,19 @@ private fun ThemeColorDialog(
                                     Icons.Rounded.Check,
                                     contentDescription = null,
                                     tint = onSwatchColor(seed),
-                                    modifier = Modifier.size(20.dp),
+                                    modifier = Modifier.size(IconSize.medium),
                                 )
                             }
                         }
                     }
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(Space.s))
                     Text(
                         color.label,
                         style = MiuixTheme.textStyles.footnote2,
                         color = if (selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
                     )
-                    Spacer(Modifier.height(2.dp))
+                    Spacer(Modifier.height(Space.xxs))
                     Text(
                         hexOf(seed),
                         style = MiuixTheme.textStyles.footnote2,
@@ -665,10 +634,10 @@ private fun ThemeColorDialog(
                 }
             }
         }
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(Space.l))
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.heightIn(min = 48.dp),
+            modifier = Modifier.heightIn(min = RowMetrics.compact),
         ) {
             Text(
                 "自定义颜色",
@@ -676,150 +645,57 @@ private fun ThemeColorDialog(
                 color = MiuixTheme.colorScheme.onSurface,
             )
             if (savedCustomActive) {
-                Spacer(Modifier.width(8.dp))
-                Box(
-                    modifier = Modifier
-                        .clip(xpShape(8.dp))
-                        .background(MiuixTheme.colorScheme.primaryContainer)
-                        .padding(horizontal = 8.dp, vertical = 3.dp),
-                ) {
-                    Text(
-                        "当前",
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = MiuixTheme.colorScheme.primary,
-                    )
-                }
+                Spacer(Modifier.width(Space.s))
+                XpTag(
+                    text = "当前",
+                    color = MiuixTheme.colorScheme.primary,
+                    container = MiuixTheme.colorScheme.primaryContainer,
+                )
             }
             Spacer(Modifier.weight(1f))
             Box(
                 Modifier
-                    .size(32.dp)
-                    .clip(xpShape(16.dp))
+                    .size(IconSize.badge)
+                    .clip(ShapeTokens.card)
                     .background(pickerColor)
                     .then(
                         if (draftCustomSeed != 0L) {
-                            Modifier.border(2.dp, MiuixTheme.colorScheme.primary, xpShape(16.dp))
+                            Modifier.border(StrokeWidth.stroke, MiuixTheme.colorScheme.primary, ShapeTokens.card)
                         } else {
                             Modifier
                         },
                     ),
             )
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(Space.s))
             Text(
                 hexOf(pickerColor),
                 style = MiuixTheme.textStyles.footnote1,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
-            Spacer(Modifier.width(6.dp))
-            Text(
-                if (customExpanded) "收起" else "展开",
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.primary,
-                modifier = Modifier
-                    .heightIn(min = 40.dp)
-                    .clip(xpShape(10.dp))
-                    .clickable { customExpanded = !customExpanded }
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+            Spacer(Modifier.width(Space.s))
+            TextButton(
+                text = if (customExpanded) "收起" else "展开",
+                onClick = { customExpanded = !customExpanded },
+                colors = ButtonDefaults.textButtonColors(
+                    color = Color.Transparent,
+                    textColor = MiuixTheme.colorScheme.primary,
+                ),
+                textStyle = MiuixTheme.textStyles.footnote1,
             )
         }
         if (customExpanded) {
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(Space.m))
             ColorPicker(
                 color = pickerColor,
                 onColorChanged = { pickerColor = it },
             )
-            Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-                TextButton(
+            Spacer(Modifier.height(Space.m))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                XpCompactButton(
                     text = "应用自定义",
                     onClick = { draftCustomSeed = pickerColor.toArgb().toLong() and 0xFFFFFFFFL },
-                    colors = ButtonDefaults.textButtonColors(
-                        color = MiuixTheme.colorScheme.primaryContainer,
-                        textColor = MiuixTheme.colorScheme.primary,
-                    ),
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun InstallerDialog(
-    current: String,
-    onDismiss: () -> Unit,
-    onSelect: (String) -> Unit,
-) {
-    val context = LocalContext.current
-    val installers = remember { InstallHelper.listInstallers(context) }
-    XPatchDialog(
-        onDismiss = onDismiss,
-        title = "选择安装器",
-        actions = listOf(DialogAction("取消", onClick = onDismiss)),
-    ) {
-        InstallerRow(
-            title = "系统默认",
-            subtitle = "弹出系统的「打开方式」选择框",
-            selected = current.isBlank(),
-            onClick = { onSelect("") },
-        )
-        installers.forEach { option ->
-            InstallerRow(
-                title = option.label,
-                subtitle = if (option.isSystemInstaller) {
-                    option.packageName + "（系统安装器）"
-                } else {
-                    option.packageName
-                },
-                selected = current == option.packageName,
-                onClick = { onSelect(option.packageName) },
-            )
-        }
-        if (installers.isEmpty()) {
-            Text(
-                "未检测到其他可接收安装包的应用",
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                modifier = Modifier.padding(vertical = 8.dp),
-            )
-        }
-    }
-}
-
-@Composable
-private fun InstallerRow(
-    title: String,
-    subtitle: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(xpShape(12.dp))
-            .clickable { onClick() }
-            .padding(vertical = 10.dp, horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(
-                title,
-                style = MiuixTheme.textStyles.body2,
-                color = if (selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                subtitle,
-                style = MiuixTheme.textStyles.footnote2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
-        }
-        if (selected) {
-            Icon(
-                Icons.Rounded.Check,
-                contentDescription = null,
-                tint = MiuixTheme.colorScheme.primary,
-                modifier = Modifier.size(18.dp),
-            )
         }
     }
 }
@@ -830,7 +706,8 @@ private fun HistoryLimitDialog(
     onDismiss: () -> Unit,
     onConfirm: (Int) -> Unit,
 ) {
-    var text by remember { mutableStateOf(current.toString()) }
+    val textState = rememberTextFieldState(current.toString())
+    val text = textState.text.toString()
     val parsed = text.trim().toIntOrNull()
     val valid = parsed != null && parsed in 1..500
     XPatchDialog(
@@ -841,27 +718,23 @@ private fun HistoryLimitDialog(
             DialogAction("确定", enabled = valid) { parsed?.let(onConfirm) },
         ),
     ) {
-        Text("超出上限时会自动清理最早的打包记录", style = MiuixTheme.textStyles.footnote1)
-        Spacer(Modifier.height(8.dp))
-
-            MiuixTextField(
-                value = text,
-                onValueChange = { text = limitDigits(it) },
-                modifier = Modifier.fillMaxWidth(),
-                label = "1 - 500",
-                useLabelAsPlaceholder = true,
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            )
-
-        Spacer(Modifier.height(8.dp))
-        Text(
-            if (valid) {
-                "将保留最近 " + parsed + " 条记录"
-            } else {
-                "请输入 1 - 500 之间的整数"
+        MiuixTextField(
+            state = textState,
+            modifier = Modifier.fillMaxWidth(),
+            label = "1 - 500",
+            useLabelAsPlaceholder = true,
+            lineLimits = TextFieldLineLimits.SingleLine,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            inputTransformation = InputTransformation {
+                val original = asCharSequence().toString()
+                val digits = limitDigits(original)
+                if (digits != original) replace(0, length, digits)
             },
-            style = MiuixTheme.textStyles.footnote2,
+        )
+        Spacer(Modifier.height(Space.s))
+        Text(
+            if (valid) "保留最近 $parsed 条" else "范围 1 - 500",
+            style = MiuixTheme.textStyles.footnote2.tabularNumbers(),
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
     }
@@ -889,28 +762,26 @@ private fun BackupScopeDialog(
         title = "备份范围",
         actions = listOf(
             DialogAction("取消", onClick = onDismiss),
-            DialogAction("开始备份", enabled = selected.isNotEmpty()) { onConfirm(selected) },
+            DialogAction("备份", enabled = selected.isNotEmpty()) { onConfirm(selected) },
         ),
     ) {
-        Text(
-            "备份会写入一个 ZIP 文件，恢复时覆盖对应的当前数据。",
-            style = MiuixTheme.textStyles.footnote1,
-            color = secondary,
-        )
-        Spacer(Modifier.height(4.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             TextButton(
                 text = "全选",
                 onClick = { selected = BackupArchive.Scope.entries.toSet() },
+                textStyle = MiuixTheme.textStyles.footnote1,
+                insideMargin = PaddingValues(horizontal = Space.s, vertical = Space.xs),
             )
             TextButton(
-                text = "全不选",
+                text = "清空",
                 onClick = { selected = emptySet() },
+                textStyle = MiuixTheme.textStyles.footnote1,
+                insideMargin = PaddingValues(horizontal = Space.s, vertical = Space.xs),
             )
             Spacer(Modifier.weight(1f))
             Text(
                 if (scanning) "统计中…" else readableSize(total),
-                style = MiuixTheme.textStyles.footnote1,
+                style = MiuixTheme.textStyles.footnote1.tabularNumbers(),
                 color = secondary,
             )
         }
@@ -920,18 +791,16 @@ private fun BackupScopeDialog(
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .clip(xpShape(10.dp))
-                    .clickable {
-                        selected = toggleBackupScope(selected, scope)
-                    }
-                    .padding(vertical = 4.dp),
+                    .clip(xpShape(Radius.control))
+                    .clickable { selected = toggleBackupScope(selected, scope) }
+                    .padding(vertical = Space.xs),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 MiuixCheckbox(
                     state = if (checked) ToggleableState.On else ToggleableState.Off,
                     onClick = null,
                 )
-                Spacer(Modifier.width(4.dp))
+                Spacer(Modifier.width(Space.xs))
                 Column(Modifier.weight(1f)) {
                     Text(scope.title, style = MiuixTheme.textStyles.body2)
                     Text(
@@ -945,20 +814,16 @@ private fun BackupScopeDialog(
                                 append(" 个文件")
                             }
                         },
-                        style = MiuixTheme.textStyles.footnote2,
+                        style = MiuixTheme.textStyles.footnote2.tabularNumbers(),
                         color = secondary,
                     )
                 }
             }
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(Space.s))
         Text(
-            if (selected.isEmpty()) {
-                "至少选择一项才能备份"
-            } else {
-                "已选 " + selected.size + " 项 · 预计 " + readableSize(total)
-            },
-            style = MiuixTheme.textStyles.footnote1,
+            if (selected.isEmpty()) "未选择备份项" else "已选 " + selected.size + " 项 · " + readableSize(total),
+            style = MiuixTheme.textStyles.footnote1.tabularNumbers(),
             color = if (selected.isEmpty()) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.primary,
         )
     }
@@ -968,7 +833,16 @@ private fun BackupScopeDialog(
 private fun PermissionCenterDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
     val showMessage = rememberShowMessage()
-    val items = remember {
+    var refreshTick by remember { mutableIntStateOf(0) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) refreshTick++
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val items = remember(refreshTick) {
         val channel = ManagerServices.of(context).registry.refresh()
         PermissionCenter.required(
             context,
@@ -980,27 +854,20 @@ private fun PermissionCenterDialog(onDismiss: () -> Unit) {
     XPatchDialog(
         onDismiss = onDismiss,
         title = "权限管理",
-        actions = listOf(DialogAction("知道了", onClick = onDismiss)),
+        actions = listOf(
+            DialogAction("系统设置") {
+                PermissionCenter.openSettingsPage(context, PermissionCenter.Id.APP_LIST) { message ->
+                    if (message != null) showMessage(message)
+                }
+            },
+            DialogAction("关闭", onClick = onDismiss),
+        ),
     ) {
         items.forEach { item ->
-            val actionLabel = if (item.granted) {
-                "已授权"
-            } else {
-                when (item.kind) {
-                    PermissionCenter.Kind.RUNTIME -> "申请"
-                    PermissionCenter.Kind.PRIVILEGED -> "去授权"
-                    else -> "去设置"
-                }
-            }
-            val actionColor = if (item.granted) {
-                MiuixTheme.colorScheme.primary
-            } else {
-                MiuixTheme.colorScheme.error
-            }
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 6.dp),
+                    .padding(vertical = Space.s),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
@@ -1015,34 +882,27 @@ private fun PermissionCenterDialog(onDismiss: () -> Unit) {
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
                 }
-                TextButton(
-                    text = actionLabel,
-                    onClick = { if (!item.granted) openPermission(context, item, showMessage) },
-                    enabled = !item.granted,
-                    colors = ButtonDefaults.textButtonColors(
-                        color = Color.Transparent,
-                        textColor = actionColor,
-                    ),
-                )
+                Spacer(Modifier.width(Space.s))
+                if (item.granted) {
+                    XpTag(
+                        text = "已授权",
+                        color = MiuixTheme.colorScheme.onPrimaryContainer,
+                        container = MiuixTheme.colorScheme.primaryContainer,
+                    )
+                } else {
+                    XpCompactButton(
+                        text = when (item.kind) {
+                            PermissionCenter.Kind.RUNTIME -> "申请"
+                            PermissionCenter.Kind.PRIVILEGED -> "授权"
+                            else -> "设置"
+                        },
+                        onClick = { openPermission(context, item, showMessage) },
+                        container = MiuixTheme.colorScheme.errorContainer,
+                        contentColor = MiuixTheme.colorScheme.error,
+                    )
+                }
             }
         }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            "拒绝后如需再次授权，可前往系统设置统一开启，应用内不再逐项弹窗。",
-            style = MiuixTheme.textStyles.footnote1,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        )
-        Spacer(Modifier.height(8.dp))
-        TextButton(
-            text = "前往系统设置",
-            onClick = {
-                PermissionCenter.openSettingsPage(context, PermissionCenter.Id.APP_LIST) { message ->
-                    if (message != null) {
-                        showMessage(message)
-                    }
-                }
-            },
-        )
     }
 }
 
@@ -1050,9 +910,7 @@ private fun openPermission(context: Context, item: PermissionCenter.Item, showMe
     when (item.kind) {
         PermissionCenter.Kind.RUNTIME -> {
             PermissionCenter.openSettingsPage(context, PermissionCenter.Id.STORAGE) { message ->
-                if (message != null) {
-                    showMessage(message)
-                }
+                if (message != null) showMessage(message)
             }
         }
 
@@ -1068,12 +926,8 @@ private fun openPermission(context: Context, item: PermissionCenter.Item, showMe
                             }
                         }
 
-                        !registry.managerInstalled -> showMessage(
-                            "Shizuku 未安装在当前用户，请先在主用户打开 XPatch",
-                        )
-
+                        !registry.managerInstalled -> showMessage("Shizuku 未安装在当前用户")
                         state.available -> showMessage("Shizuku 未授权")
-
                         else -> showMessage("请先启动 Shizuku")
                     }
                 }
@@ -1082,9 +936,7 @@ private fun openPermission(context: Context, item: PermissionCenter.Item, showMe
 
         else -> {
             PermissionCenter.openSettingsPage(context, item.id) { message ->
-                if (message != null) {
-                    showMessage(message)
-                }
+                if (message != null) showMessage(message)
             }
         }
     }

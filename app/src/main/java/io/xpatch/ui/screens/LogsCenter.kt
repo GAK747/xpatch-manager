@@ -7,6 +7,7 @@ import io.xpatch.data.CrashReport
 import io.xpatch.data.HostCrashImporter
 import io.xpatch.data.ManagerServices
 import io.xpatch.data.RuntimeLogStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -36,20 +37,23 @@ internal class LogsCenter(
     fun storeFor(userId: Int): RuntimeLogStore = RuntimeLogStore(
         userId = userId,
         pfdReader = services.registry.shell::openRead,
+        context = services.context,
     )
 
     fun loadRuntimeLogs(requestUser: Int) {
         val store = storeFor(requestUser)
         viewModelScope.launch {
             if (_state.value.refreshing) return@launch
-            _state.update {
-                it.copy(
+            _state.update { previous ->
+                val kept = previous.runtime.takeIf { it.userId == requestUser }
+                previous.copy(
                     refreshing = true,
-                    runtime = RuntimeLogsState(
-                        loading = true,
-                        hasAccess = store.hasAccess(),
-                        userId = requestUser,
-                    ),
+                    runtime = kept?.copy(loading = true, error = null, hasAccess = store.hasAccess())
+                        ?: RuntimeLogsState(
+                            loading = true,
+                            hasAccess = store.hasAccess(),
+                            userId = requestUser,
+                        ),
                 )
             }
             try {
@@ -68,20 +72,24 @@ internal class LogsCenter(
                     val firstPage = merged ?: store.loadFirstPage(targets)
                     capLogSnapshot(firstPage)
                 }
-                val snapshot = loaded.first
+                val (snapshot, truncated) = loaded
                 if (_state.value.runtime.userId != requestUser) return@launch
                 _state.update { previous ->
                     previous.copy(
-                        runtime = RuntimeLogsState(
+                        runtime = previous.runtime.copy(
                             snapshot = snapshot,
                             loading = false,
+                            loadingMore = false,
                             error = null,
+                            truncated = truncated,
                             hasAccess = true,
                             userId = requestUser,
                         ),
                         refreshing = false,
                     )
                 }
+            } catch (error: CancellationException) {
+                throw error
             } catch (error: Throwable) {
                 if (_state.value.runtime.userId != requestUser) return@launch
                 _state.update { previous ->
@@ -120,9 +128,12 @@ internal class LogsCenter(
                             snapshot = capped,
                             loadingMore = false,
                             error = null,
+                            truncated = truncated,
                         ),
                     )
                 }
+            } catch (error: CancellationException) {
+                throw error
             } catch (error: Throwable) {
                 if (_state.value.runtime.userId != userId) return@launch
                 _state.update { previous ->
@@ -209,7 +220,6 @@ internal fun capLogSnapshot(
     if (keep >= snapshot.entries.size) return snapshot to false
     return snapshot.copy(
         entries = snapshot.entries.subList(0, keep).toList(),
-        done = true,
     ) to true
 }
 

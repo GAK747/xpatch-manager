@@ -1,23 +1,20 @@
 package io.xpatch.ui.util
 
+import android.content.Context
+import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.staticCompositionLocalOf
-import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.SnackbarHostState
+import androidx.compose.ui.platform.LocalContext
 
-val LocalSnackbarHostState = staticCompositionLocalOf<SnackbarHostState?> { null }
+internal fun Context.showMessage(message: String) {
+    val app = applicationContext
+    app.mainExecutor.execute {
+        Toast.makeText(app, message, Toast.LENGTH_SHORT).show()
+    }
+}
 
 @Composable
 fun rememberShowMessage(): (String) -> Unit {
-    val host = LocalSnackbarHostState.current
-    val scope = rememberCoroutineScope()
-    return remember(host, scope) {
-        { message: String ->
-            host?.let { state ->
-                scope.launch { state.showSnackbar(message) }
-            }
-        }
-    }
+    val app = LocalContext.current.applicationContext
+    return remember(app) { app::showMessage }
 }

@@ -21,7 +21,7 @@
 ./gradlew.bat :app:assembleRelease
 ```
 
-bash / MSYS 用 `./gradlew`。该命令会构建 `hook_core.so`（两个 ABI）、`runtime.dex` 与 `file_provider.dex` 等全部资产，并产出管理器 APK：`build-app/outputs/apk/release/app-release.apk`。各门禁任务随构建自动执行。
+bash / MSYS 用 `./gradlew`。该命令会构建 `hook_core.so`（两个 ABI）、`runtime.dex` 与 `file_provider.dex` 等全部资产，并产出管理器 APK：`build-app/outputs/apk/release/app-release.apk`。`assembleRelease` 会执行 `checkRuntimeVersion` 与 `checkReleaseAssets`；发布校验运行 `./gradlew :app:releaseVerify`，额外执行 `checkNoSecrets`。
 
 ## 2. 安装
 

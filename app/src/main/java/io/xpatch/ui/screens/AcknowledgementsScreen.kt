@@ -1,4 +1,6 @@
 package io.xpatch.ui.screens
+
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -16,61 +18,53 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.foundation.LocalIndication
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.text.font.FontWeight
-import io.xpatch.ui.theme.HitArea
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
+import io.xpatch.ui.theme.ControlHeight
+import io.xpatch.ui.theme.IconSize
 import io.xpatch.ui.theme.PagePad
 import io.xpatch.ui.theme.Radius
+import io.xpatch.ui.theme.RowMetrics
+import io.xpatch.ui.theme.ShapeTokens
 import io.xpatch.ui.theme.Space
 import io.xpatch.ui.theme.xpShape
 import io.xpatch.ui.util.rememberListBottomPadding
+import top.yukonga.miuix.kmp.basic.Card as MiuixCard
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+
 @Composable
 internal fun AcknowledgementsScreen(modifier: Modifier = Modifier) {
     val uriHandler = LocalUriHandler.current
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(
-            start = PagePad.horizontal,
-            end = PagePad.horizontal,
+            start = PagePad.gutter,
+            end = PagePad.gutter,
             top = Space.s,
-            bottom = rememberListBottomPadding(false) + Space.l,
+            bottom = rememberListBottomPadding(false),
         ),
+        verticalArrangement = Arrangement.spacedBy(Space.m),
     ) {
         item { AcknowledgementsIntroCard() }
-        item { Spacer(Modifier.height(Space.xl)) }
         item {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(xpShape(Radius.card))
-                    .background(ackContainer()),
-            ) {
-                AcknowledgementsData.entries.forEachIndexed { index, entry ->
-                    if (index > 0) {
-                        HorizontalDivider(
-                            modifier = Modifier.padding(start = Space.l),
-                            color = ackDivider(),
-                        )
-                    }
+            MiuixCard(modifier = Modifier.fillMaxWidth()) {
+                AcknowledgementsData.entries.forEach { entry ->
                     AcknowledgementLine(entry) {
                         runCatching { uriHandler.openUri(entry.url) }
                     }
                 }
             }
         }
-        item { Spacer(Modifier.height(Space.xl)) }
         item { AcknowledgementsFooter(uriHandler) }
     }
 }
@@ -82,16 +76,16 @@ private fun AcknowledgementsIntroCard(modifier: Modifier = Modifier) {
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(xpShape(Radius.card))
+            .clip(ShapeTokens.card)
             .background(container)
-            .padding(Space.l),
+            .padding(PagePad.content),
         verticalAlignment = Alignment.Top,
     ) {
         Icon(
             imageVector = Icons.Rounded.Favorite,
             contentDescription = null,
             tint = content,
-            modifier = Modifier.size(Space.xl),
+            modifier = Modifier.size(IconSize.large),
         )
         Spacer(Modifier.width(Space.m))
         Text(
@@ -118,8 +112,8 @@ private fun AcknowledgementLine(entry: AcknowledgementEntry, onOpen: () -> Unit)
                 enabled = linked,
                 onClick = onOpen,
             )
-            .heightIn(min = HitArea.minimum)
-            .padding(horizontal = Space.l, vertical = Space.m),
+            .heightIn(min = RowMetrics.twoLine)
+            .padding(horizontal = PagePad.content, vertical = Space.m),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
@@ -129,7 +123,7 @@ private fun AcknowledgementLine(entry: AcknowledgementEntry, onOpen: () -> Unit)
                 fontWeight = FontWeight.Medium,
                 color = if (linked) primary else body,
             )
-            Spacer(Modifier.height(Space.xs))
+            Spacer(Modifier.height(Space.xxs))
             Text(
                 entry.meta,
                 style = MiuixTheme.textStyles.footnote2,
@@ -142,20 +136,20 @@ private fun AcknowledgementLine(entry: AcknowledgementEntry, onOpen: () -> Unit)
                 imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
                 contentDescription = null,
                 tint = hint,
-                modifier = Modifier.size(Space.l),
+                modifier = Modifier.size(IconSize.small),
             )
         }
     }
 }
 
 @Composable
-private fun AcknowledgementsFooter(uriHandler: androidx.compose.ui.platform.UriHandler) {
+private fun AcknowledgementsFooter(uriHandler: UriHandler) {
     val primary = MiuixTheme.colorScheme.primary
     val hint = MiuixTheme.colorScheme.onSurfaceVariantSummary
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(Space.s),
+        verticalArrangement = Arrangement.spacedBy(Space.xs),
     ) {
         Text(
             AcknowledgementsData.CONTRIBUTORS_NOTE,
@@ -172,7 +166,7 @@ private fun AcknowledgementsFooter(uriHandler: androidx.compose.ui.platform.UriH
                 ) {
                     runCatching { uriHandler.openUri(AcknowledgementsData.FULL_LIST_URL) }
                 }
-                .heightIn(min = HitArea.minimum)
+                .heightIn(min = ControlHeight.min)
                 .padding(horizontal = Space.m),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -184,11 +178,3 @@ private fun AcknowledgementsFooter(uriHandler: androidx.compose.ui.platform.UriH
         }
     }
 }
-
-@Composable
-private fun ackContainer() =
-    MiuixTheme.colorScheme.surface
-
-@Composable
-private fun ackDivider() =
-    MiuixTheme.colorScheme.surfaceContainerHighest

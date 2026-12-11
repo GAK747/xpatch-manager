@@ -1,11 +1,11 @@
 package io.xpatch.ui.screens
-import androidx.activity.compose.BackHandler
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,8 +16,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -25,38 +25,43 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import io.xpatch.data.CrashCatalog
 import io.xpatch.data.CrashReport
 import io.xpatch.data.RuntimeLogStore
-import io.xpatch.ui.format.readableSize
-import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import io.xpatch.ui.components.BottomSheet
 import io.xpatch.ui.components.DialogAction
+import io.xpatch.ui.components.LocalSheetDismiss
 import io.xpatch.ui.components.SegmentedControl
 import io.xpatch.ui.components.SheetHeader
 import io.xpatch.ui.components.XPatchDialog
-import top.yukonga.miuix.kmp.basic.TextButton as MiuixTextButton
-import top.yukonga.miuix.kmp.basic.Card as MiuixCard
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Button as MiuixButton
-import top.yukonga.miuix.kmp.basic.Checkbox
-import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
+import io.xpatch.ui.components.XpCompactButton
+import io.xpatch.ui.format.readableSize
+import io.xpatch.ui.format.tabularNumbers
+import io.xpatch.ui.theme.Alpha
+import io.xpatch.ui.theme.ControlHeight
+import io.xpatch.ui.theme.IconSize
+import io.xpatch.ui.theme.PagePad
+import io.xpatch.ui.theme.Radius
+import io.xpatch.ui.theme.RowMetrics
+import io.xpatch.ui.theme.ShapeTokens
+import io.xpatch.ui.theme.Space
 import io.xpatch.ui.theme.xpShape
-import io.xpatch.ui.theme.HitArea
+import java.io.File
+import top.yukonga.miuix.kmp.basic.Card as MiuixCard
+import top.yukonga.miuix.kmp.basic.Checkbox
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.IconButton
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton as MiuixTextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+
 private val LOG_LAYER_LABELS = LogLayer.entries.map { it.label }
 private val LOG_VIEW_LABELS = LogViewMode.entries.map { it.label }
 private val GROUP_ORDER_SHORTS = GroupOrder.entries.map { it.short }
@@ -69,15 +74,11 @@ internal fun FilterPanel(
     onDismiss: () -> Unit,
     onReset: () -> Unit,
 ) {
-    BackHandler(enabled = true) { onDismiss() }
     var appPickerOpen by remember { mutableStateOf(false) }
-    BottomSheet(onDismiss = onDismiss) {
-        SheetHeader(
-            title = "筛选与排序",
-            onReset = onReset,
-            onDismiss = onDismiss,
-        )
-        Spacer(Modifier.height(12.dp))
+    BottomSheet(
+        onDismiss = onDismiss,
+        header = { SheetHeader(title = "筛选与排序", onReset = onReset, onDismiss = onDismiss) },
+    ) {
         PanelRow("层级") {
             SegmentedControl(
                 options = LOG_LAYER_LABELS,
@@ -108,7 +109,7 @@ internal fun FilterPanel(
         }
         PanelRow("应用") {
             Row(
-                Modifier.heightIn(min = HitArea.minimum),
+                Modifier.heightIn(min = ControlHeight.min),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -119,29 +120,13 @@ internal fun FilterPanel(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    "选择",
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier
-                        .heightIn(min = HitArea.minimum)
-                        .clip(xpShape(12.dp))
-                        .background(MiuixTheme.colorScheme.primaryContainer)
-                        .combinedClickable(
-                            onClick = { appPickerOpen = true },
-                            onLongClick = null,
-                        )
-                        .padding(horizontal = 14.dp, vertical = 14.dp),
+                Spacer(Modifier.width(Space.s))
+                XpCompactButton(
+                    text = "选择",
+                    onClick = { appPickerOpen = true },
                 )
             }
         }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            "筛选只影响显示，导出与清理的范围以对话框说明为准。",
-            style = MiuixTheme.textStyles.footnote2,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        )
     }
     if (appPickerOpen) {
         AppFilterDialog(
@@ -158,24 +143,15 @@ internal fun FilterPanel(
 
 @Composable
 private fun PanelRow(label: String, content: @Composable () -> Unit) {
-    Column(Modifier.padding(vertical = 8.dp)) {
+    Column(Modifier.padding(vertical = Space.s)) {
         Text(
             label,
             style = MiuixTheme.textStyles.footnote1,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            modifier = Modifier.padding(bottom = 8.dp),
+            modifier = Modifier.padding(bottom = Space.s),
         )
         content()
     }
-}
-
-@Composable
-private fun SectionLabel(text: String) {
-    Text(
-        text,
-        style = MiuixTheme.textStyles.footnote1,
-        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-    )
 }
 
 @Composable
@@ -196,37 +172,33 @@ internal fun AppFilterDialog(
     ) {
         Row(
             Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(Space.s),
         ) {
             MiuixTextButton(
                 text = "全部应用",
                 onClick = { draft = emptySet() },
-                modifier = Modifier.heightIn(min = HitArea.minimum),
+                textStyle = MiuixTheme.textStyles.footnote1,
+                insideMargin = PaddingValues(horizontal = Space.m, vertical = Space.xs),
             )
             MiuixTextButton(
                 text = "全选",
                 onClick = { draft = apps.map { it.target }.toSet() },
                 enabled = apps.isNotEmpty(),
-                modifier = Modifier.heightIn(min = HitArea.minimum),
+                textStyle = MiuixTheme.textStyles.footnote1,
+                insideMargin = PaddingValues(horizontal = Space.m, vertical = Space.xs),
             )
-            Spacer(Modifier.weight(1f))
         }
-        Text(
-            "只显示选中应用的日志，与层级筛选叠加生效。",
-            style = MiuixTheme.textStyles.footnote2,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            modifier = Modifier.padding(horizontal = 2.dp, vertical = 6.dp),
-        )
+        Spacer(Modifier.height(Space.xs))
         apps.forEach { app ->
             val checked = draft.isEmpty() || app.target in draft
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .heightIn(min = HitArea.minimum)
-                    .clip(xpShape(12.dp))
+                    .heightIn(min = ControlHeight.min)
+                    .clip(ShapeTokens.control)
                     .background(
                         if (checked) {
-                            MiuixTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+                            MiuixTheme.colorScheme.primaryContainer.copy(alpha = Alpha.containerSoft)
                         } else {
                             Color.Transparent
                         },
@@ -238,13 +210,13 @@ internal fun AppFilterDialog(
                             draft = if (checked) base - app.target else base + app.target
                         },
                     )
-                    .padding(vertical = 12.dp, horizontal = 10.dp),
+                    .padding(vertical = Space.s, horizontal = Space.m),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
                     Modifier
-                        .size(20.dp)
-                        .clip(xpShape(6.dp))
+                        .size(IconSize.medium)
+                        .clip(ShapeTokens.tag)
                         .background(
                             if (checked) MiuixTheme.colorScheme.primary
                             else MiuixTheme.colorScheme.surfaceContainerHighest,
@@ -255,12 +227,12 @@ internal fun AppFilterDialog(
                         Icon(
                             Icons.Rounded.Check,
                             contentDescription = null,
-                            modifier = Modifier.size(14.dp),
+                            modifier = Modifier.size(IconSize.small),
                             tint = MiuixTheme.colorScheme.onPrimary,
                         )
                     }
                 }
-                Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.width(Space.s))
                 Column(Modifier.weight(1f)) {
                     Text(
                         app.label,
@@ -271,16 +243,14 @@ internal fun AppFilterDialog(
                     )
                     Text(
                         app.target,
-                        style = MiuixTheme.textStyles.footnote2,
+                        style = MiuixTheme.textStyles.footnote2.copy(fontFamily = FontFamily.Monospace),
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(Space.s))
                 Text(
                     countText(app.count),
-                    style = MiuixTheme.textStyles.footnote2.copy(fontFeatureSettings = "tnum"),
+                    style = MiuixTheme.textStyles.footnote2.tabularNumbers(),
                     fontWeight = FontWeight.Medium,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
@@ -288,10 +258,10 @@ internal fun AppFilterDialog(
         }
         if (apps.isEmpty()) {
             Text(
-                "还没有加载到任何应用日志。",
+                "暂无应用日志",
                 style = MiuixTheme.textStyles.footnote1,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                modifier = Modifier.padding(vertical = 12.dp),
+                modifier = Modifier.padding(vertical = Space.m),
             )
         }
     }
@@ -299,40 +269,39 @@ internal fun AppFilterDialog(
 
 @Composable
 internal fun ClearConfirmDialog(
-    tab: LogsTab,
     scope: ClearScope,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     XPatchDialog(
         onDismiss = onDismiss,
-        title = if (tab == LogsTab.Runtime) "清理运行日志？" else "清理崩溃记录？",
+        title = "清理崩溃记录",
         actions = listOf(
             DialogAction("取消", onClick = onDismiss),
-            DialogAction("确认清理", destructive = true, onClick = onConfirm),
+            DialogAction("清理", destructive = true, onClick = onConfirm),
         ),
     ) {
         scope.lines.forEachIndexed { index, line ->
             val warning = index == scope.lines.lastIndex
             if (warning) {
                 Text(
-                    "· " + line,
+                    line,
                     style = MiuixTheme.textStyles.body2,
                     fontWeight = FontWeight.SemiBold,
                     color = MiuixTheme.colorScheme.error,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 4.dp)
-                        .clip(xpShape(10.dp))
-                        .background(MiuixTheme.colorScheme.errorContainer.copy(alpha = 0.45f))
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                        .padding(top = Space.xs)
+                        .clip(xpShape(Radius.control))
+                        .background(MiuixTheme.colorScheme.errorContainer.copy(alpha = Alpha.containerSoft))
+                        .padding(horizontal = Space.m, vertical = Space.s),
                 )
             } else {
                 Text(
                     "· " + line,
                     style = MiuixTheme.textStyles.footnote1,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    modifier = Modifier.padding(bottom = 8.dp),
+                    modifier = Modifier.padding(bottom = Space.s),
                 )
             }
         }
@@ -355,168 +324,6 @@ internal fun ClearResultDialog(result: ClearOutcome, onDismiss: () -> Unit) {
     }
 }
 
-@Composable
-private fun DetailBody(
-    entry: RuntimeLogStore.Entry,
-    labelOf: (String) -> String,
-    secondary: Color,
-    onCopy: (RuntimeLogStore.Entry) -> Unit,
-) {
-    val detailTime = remember(entry.id) {
-        if (entry.timeMillis > 0L) {
-            SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.US).format(Date(entry.timeMillis))
-        } else {
-            entry.timeText
-        }
-    }
-    androidx.compose.foundation.text.selection.SelectionContainer {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                "时间  " + detailTime,
-                style = MiuixTheme.textStyles.footnote1.copy(
-                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                    fontFeatureSettings = "tnum",
-                ),
-            )
-            Text(
-                "模块  " + entry.module + if (entry.framework) "（框架层）" else "",
-                style = MiuixTheme.textStyles.footnote1,
-            )
-            Text(
-                "应用  " + labelOf(entry.target) + " · " + entry.target,
-                style = MiuixTheme.textStyles.footnote1,
-            )
-            Text(
-                "来源  " + entry.sourcePath.substringAfterLast("Android/") + " : " + entry.lineNumber,
-                style = MiuixTheme.textStyles.footnote2,
-                color = secondary,
-            )
-            if (entry.incomplete) {
-                Text(
-                    "该条内容可能被截断",
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
-            }
-            Spacer(Modifier.height(10.dp))
-            Text(
-                entry.message,
-                style = MiuixTheme.textStyles.body1.copy(
-                    lineHeight = MiuixTheme.textStyles.body1.fontSize * 1.55f,
-                ),
-            )
-            if (entry.hasDetail) {
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    entry.detail,
-                    style = MiuixTheme.textStyles.footnote1.copy(
-                        lineHeight = MiuixTheme.textStyles.footnote1.fontSize * 1.55f,
-                    ),
-                    color = secondary,
-                )
-            }
-        }
-    }
-    Spacer(Modifier.height(12.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-            "复制完整日志条",
-            style = MiuixTheme.textStyles.body2,
-            color = MiuixTheme.colorScheme.onPrimaryContainer,
-            modifier = Modifier
-                .heightIn(min = HitArea.minimum)
-                .clip(xpShape(12.dp))
-                .background(MiuixTheme.colorScheme.primaryContainer)
-                .combinedClickable(onClick = { onCopy(entry) }, onLongClick = null)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-        )
-    }
-}
-
-@Composable
-private fun DetailNavigation(
-    previous: RuntimeLogStore.Entry?,
-    next: RuntimeLogStore.Entry?,
-    labelOf: (String) -> String,
-    onNavigate: (RuntimeLogStore.Entry) -> Unit,
-    onDismiss: () -> Unit,
-    secondary: Color,
-) {
-    Spacer(Modifier.height(12.dp))
-    HorizontalDivider(color = MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.4f))
-    Spacer(Modifier.height(6.dp))
-    Text(
-        "相邻日志条（按当前排序）",
-        style = MiuixTheme.textStyles.footnote2,
-        color = secondary,
-    )
-    NavigatorRow("较早", previous, labelOf, secondary) { entry ->
-        onNavigate(entry)
-    }
-    NavigatorRow("较晚", next, labelOf, secondary) { entry ->
-        onNavigate(entry)
-    }
-    Spacer(Modifier.height(4.dp))
-    Text(
-        "关闭后返回搜索结果",
-        style = MiuixTheme.textStyles.footnote2,
-        color = secondary,
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = HitArea.minimum)
-            .clip(xpShape(10.dp))
-            .combinedClickable(onClick = onDismiss, onLongClick = null)
-            .padding(horizontal = 4.dp, vertical = 12.dp),
-    )
-}
-
-@Composable
-private fun NavigatorRow(
-    direction: String,
-    entry: RuntimeLogStore.Entry?,
-    labelOf: (String) -> String,
-    secondary: Color,
-    onClick: (RuntimeLogStore.Entry) -> Unit,
-) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = HitArea.minimum)
-            .clip(xpShape(10.dp))
-            .combinedClickable(
-                onClick = { entry?.let { onClick(it) } },
-                onLongClick = null,
-            )
-            .padding(horizontal = 6.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            direction,
-            style = MiuixTheme.textStyles.footnote2,
-            fontWeight = FontWeight.Medium,
-            color = secondary,
-            modifier = Modifier.width(34.dp),
-        )
-        if (entry == null) {
-            Text(
-                "没有更多",
-                style = MiuixTheme.textStyles.footnote2,
-                color = secondary,
-            )
-        } else {
-            Text(
-                entry.timeText + "  " + entry.module + " → " + labelOf(entry.target),
-                style = MiuixTheme.textStyles.footnote2.copy(
-                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                    fontFeatureSettings = "tnum",
-                ),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
 internal fun buildExportOptions(
     tab: LogsTab,
     matched: Int,
@@ -533,25 +340,21 @@ internal fun buildExportOptions(
     return if (tab == LogsTab.Runtime) {
         listOfNotNull(
             LogExportOption(
-                label = "导出当前筛选结果",
-                description = "共 " + countText(matched) + " 条，按当前排序；zip 内含环境信息",
+                label = "导出当前筛选",
                 fileName = "xpatch-runtime-filtered-$stamp.zip",
-                build = { "" }, stream = { write -> store.exportTo(ordered) { write(it) } },
+                stream = { write -> store.exportTo(ordered) { write(it) } },
                 hasContent = matched > 0,
             ),
             LogExportOption(
-                label = "导出全部已加载日志",
-                description = "共 " + countText(totalLoaded) + " 条，忽略筛选；zip 内含环境信息",
+                label = "导出已加载日志",
                 fileName = "xpatch-runtime-loaded-$stamp.zip",
-                build = { "" }, stream = { write -> store.exportTo(loadedEntries) { write(it) } },
+                stream = { write -> store.exportTo(loadedEntries) { write(it) } },
                 hasContent = totalLoaded > 0,
             ),
             fullExport?.let { stream ->
                 LogExportOption(
-                    label = "导出全部日志（含未加载）",
-                    description = "读取磁盘上全部日志文件，不受已加载范围限制",
+                    label = "导出全部日志",
                     fileName = "xpatch-runtime-all-$stamp.zip",
-                    build = { "" },
                     hasContent = true,
                     stream = stream,
                 )
@@ -562,18 +365,14 @@ internal fun buildExportOptions(
         val allName = "xpatch-crash-all-$stamp.zip"
         listOf(
             LogExportOption(
-                label = "导出当前筛选结果",
-                description = "共 " + countText(filteredCrashes.size) + " 条，按当前筛选；zip 内含 manifest.json",
+                label = "导出当前筛选",
                 fileName = filteredName,
-                build = { "" },
                 hasContent = filteredCrashes.isNotEmpty(),
                 archive = { crashArchive(filteredCrashes, filteredName) },
             ),
             LogExportOption(
-                label = "导出全部崩溃记录",
-                description = "共 " + countText(allCrashes.size) + " 条，忽略筛选；zip 内含 manifest.json",
+                label = "导出全部崩溃",
                 fileName = allName,
-                build = { "" },
                 hasContent = allCrashes.isNotEmpty(),
                 archive = { crashArchive(allCrashes, allName) },
             ),
@@ -585,61 +384,14 @@ internal data class ClearScope(
     val lines: List<String>,
 )
 
-internal fun clearScope(
-    tab: LogsTab,
-    runtime: RuntimeLogsState,
-    usage: CrashCatalog.Usage,
-    base: LogsBase?,
-): ClearScope {
-    if (tab == LogsTab.Crashes) {
-        return ClearScope(
-            listOf(
-                "只删除本机保存的崩溃记录，共 " + countText(usage.count) + " 条（管理器 " +
-                    countText(usage.ownCount) + " 条，宿主 " + countText(usage.hostCount) + " 条）。",
-                "同时清理已装应用设备侧的 .crash 与 xpatch-crash 原始文件，应用私有目录需 Shizuku 才能删除。",
-                "不会删除运行日志，也不影响其它应用的数据。",
-                "清理后不可恢复。",
-            ),
-        )
-    }
-    val apps = runtime.entries.map { it.target }.distinct()
-    val modules = runtime.entries.map { it.module }.distinct()
-    val files = runtime.snapshot?.entries?.map { it.sourcePath }?.distinct()?.size ?: 0
-    return ClearScope(
-        buildList {
-            add("会删除磁盘上的日志文件，不只是当前页面显示的内容。")
-            add("范围：所有应用在 Android/data 与 Android/media 下的 .logs 目录，含全部模块与框架层日志。")
-            add(
-                "已加载部分涉及 " + countText(apps.size) + " 个应用、" + countText(modules.size) + " 个模块、" +
-                    countText(files) + " 个文件；未加载的文件同样会被删除。",
-            )
-            if (base?.filtered == true) {
-                add("当前处于筛选状态，但清理不受筛选影响，仍会删除全部日志。")
-            }
-            add("删除后不可恢复。")
-        },
-    )
-}
-
-internal fun describeClear(result: RuntimeLogStore.ClearResult): String {
-    if (result.ok) {
-        return "已删除 " + countText(result.deletedFiles) + " 个文件，涉及 " + countText(result.affectedApps) + " 个应用。"
-    }
-    return buildString {
-        append("已删除 ")
-        append(countText(result.deletedFiles))
-        append(" 个文件，")
-        append(countText(result.failed.size))
-        append(" 处删除失败，列表可能仍显示未删掉的日志。")
-        result.failed.firstOrNull()?.let { failure ->
-            append("\n首个失败：")
-            append(failure.path)
-            append("（")
-            append(failure.reason)
-            append("）")
-        }
-    }
-}
+internal fun clearScope(usage: CrashCatalog.Usage): ClearScope = ClearScope(
+    listOf(
+        "共 " + countText(usage.count) + " 条（管理器 " +
+            countText(usage.ownCount) + " 条，宿主 " + countText(usage.hostCount) + " 条）",
+        "宿主私有目录原始文件需 Shizuku 权限",
+        "清理后不可恢复",
+    ),
+)
 
 internal fun appChipText(selected: Set<String>, apps: List<LogAppFilter>): String = when {
     selected.isEmpty() -> "全部应用"
@@ -684,21 +436,12 @@ internal fun ClearLogsSheet(
         (if (clearOwn) 1 else 0) +
         (if (clearHost) 1 else 0)
 
-    BottomSheet(onDismiss = onDismiss) {
+    BottomSheet(
+        onDismiss = onDismiss,
+        header = { SheetHeader(title = "清理日志", onDismiss = onDismiss) },
+    ) {
+        val close = LocalSheetDismiss.current ?: onDismiss
         Column(Modifier.fillMaxWidth()) {
-            Text(
-                "清理日志",
-                style = MiuixTheme.textStyles.headline2,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(horizontal = 4.dp),
-            )
-            Text(
-                "选择要删除的内容，未勾选的不受影响。",
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
-            )
-
             ClearSection(
                 title = "运行日志",
                 summary = countText(groups.size) + " 个应用 · " + readableSize(groups.sumOf { it.bytes }),
@@ -713,10 +456,10 @@ internal fun ClearLogsSheet(
             ) {
                 if (groups.isEmpty()) {
                     Text(
-                        "没有可清理的运行日志",
+                        "暂无运行日志",
                         style = MiuixTheme.textStyles.footnote1,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                        modifier = Modifier.padding(horizontal = PagePad.content, vertical = Space.m),
                     )
                 } else {
                     groups.forEach { group ->
@@ -724,11 +467,11 @@ internal fun ClearLogsSheet(
                         Row(
                             Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = HitArea.minimum)
-                                .clip(xpShape(12.dp))
+                                .heightIn(min = ControlHeight.min)
+                                .clip(ShapeTokens.control)
                                 .background(
                                     if (checked) {
-                                        MiuixTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+                                        MiuixTheme.colorScheme.primaryContainer.copy(alpha = Alpha.containerSoft)
                                     } else {
                                         Color.Transparent
                                     },
@@ -743,14 +486,14 @@ internal fun ClearLogsSheet(
                                         }
                                     },
                                 )
-                                .padding(start = 48.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+                                .padding(start = RowMetrics.iconLarge, end = Space.m, top = Space.s, bottom = Space.s),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Checkbox(
                                 state = if (checked) ToggleableState.On else ToggleableState.Off,
                                 onClick = null,
                             )
-                            Spacer(Modifier.width(8.dp))
+                            Spacer(Modifier.width(Space.s))
                             Column(Modifier.weight(1f)) {
                                 Text(
                                     group.label,
@@ -759,7 +502,7 @@ internal fun ClearLogsSheet(
                                 )
                                 Text(
                                     countText(group.moduleCount) + " 个模块 · " + readableSize(group.bytes),
-                                    style = MiuixTheme.textStyles.footnote2,
+                                    style = MiuixTheme.textStyles.footnote2.tabularNumbers(),
                                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                 )
                             }
@@ -778,10 +521,10 @@ internal fun ClearLogsSheet(
                 onToggleExpand = { expandedOwn = !expandedOwn },
             ) {
                 Text(
-                    "XPatch 自身崩溃与异常退出留下的记录，保存在本机。",
+                    "本机崩溃记录",
                     style = MiuixTheme.textStyles.footnote1,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    modifier = Modifier.padding(horizontal = PagePad.content, vertical = Space.s),
                 )
             }
 
@@ -795,21 +538,22 @@ internal fun ClearLogsSheet(
                 onToggleExpand = { expandedHost = !expandedHost },
             ) {
                 Text(
-                    "从被注入应用导入的崩溃记录，清理时一并删除设备侧原始文件。",
+                    "同步清理设备侧宿主崩溃原文件",
                     style = MiuixTheme.textStyles.footnote1,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    modifier = Modifier.padding(horizontal = PagePad.content, vertical = Space.s),
                 )
             }
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(Space.m))
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                Modifier.fillMaxWidth().padding(horizontal = Space.xs),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    if (selectedCount == 0) "未选择" else "已选 " + countText(selectedCount) + " 项 · " + readableSize(totalBytes),
-                    style = MiuixTheme.textStyles.footnote1.copy(fontFeatureSettings = "tnum"),
+                    if (selectedCount == 0) "未选择"
+                    else "已选 " + countText(selectedCount) + " 项 · " + readableSize(totalBytes),
+                    style = MiuixTheme.textStyles.footnote1.tabularNumbers(),
                     fontWeight = if (selectedCount > 0) FontWeight.Medium else FontWeight.Normal,
                     color = if (selectedCount > 0) {
                         MiuixTheme.colorScheme.onSurface
@@ -820,21 +564,18 @@ internal fun ClearLogsSheet(
                 )
                 MiuixTextButton(
                     text = "取消",
-                    onClick = onDismiss,
-                    modifier = Modifier.heightIn(min = HitArea.minimum),
+                    onClick = close,
+                    textStyle = MiuixTheme.textStyles.footnote1,
+                    insideMargin = PaddingValues(horizontal = Space.m, vertical = Space.xs),
                 )
-                Spacer(Modifier.width(4.dp))
-                MiuixButton(
+                Spacer(Modifier.width(Space.xs))
+                XpCompactButton(
+                    text = "清理",
                     onClick = { onConfirm(selectedTargets, clearOwn, clearHost) },
                     enabled = selectedCount > 0,
-                    modifier = Modifier.heightIn(min = HitArea.minimum),
-                    colors = ButtonDefaults.buttonColors(
-                        color = MiuixTheme.colorScheme.error,
-                        contentColor = MiuixTheme.colorScheme.onError,
-                    ),
-                ) {
-                    Text("清理")
-                }
+                    container = MiuixTheme.colorScheme.errorContainer,
+                    contentColor = MiuixTheme.colorScheme.error,
+                )
             }
         }
     }
@@ -852,10 +593,10 @@ private fun ClearSection(
     content: @Composable () -> Unit,
 ) {
     MiuixCard(
-        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = Space.s),
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp),
+            Modifier.fillMaxWidth().padding(horizontal = Space.s),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Checkbox(
@@ -866,20 +607,19 @@ private fun ClearSection(
             Column(
                 Modifier
                     .weight(1f)
-                    .heightIn(min = HitArea.minimum)
+                    .heightIn(min = ControlHeight.min)
                     .clickable(enabled = enabled) { onToggleExpand() }
-                    .padding(vertical = 12.dp),
+                    .padding(vertical = Space.m),
             ) {
                 Text(title, style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Medium)
                 Text(
                     summary,
-                    style = MiuixTheme.textStyles.footnote2.copy(fontFeatureSettings = "tnum"),
+                    style = MiuixTheme.textStyles.footnote2.tabularNumbers(),
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
             }
             IconButton(
                 onClick = onToggleExpand,
-                modifier = Modifier.size(HitArea.minimum),
                 enabled = enabled,
             ) {
                 Icon(
@@ -890,10 +630,12 @@ private fun ClearSection(
             }
         }
         if (expanded && enabled) {
-            HorizontalDivider(color = MiuixTheme.colorScheme.dividerLine)
-            content()
-            Spacer(Modifier.height(8.dp))
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = Space.s).padding(bottom = Space.s),
+                verticalArrangement = Arrangement.spacedBy(Space.s),
+            ) {
+                content()
+            }
         }
     }
 }
-

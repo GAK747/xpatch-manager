@@ -1,5 +1,5 @@
 package io.xpatch.ui.screens
-import androidx.compose.foundation.background
+
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -7,12 +7,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -22,26 +22,30 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import io.xpatch.BuildConfig
 import io.xpatch.data.UpdateChecker
 import io.xpatch.ui.components.EmptyState
-import io.xpatch.ui.components.PullRefreshBox
+import io.xpatch.ui.components.GroupHeader
 import io.xpatch.ui.components.MarkdownView
+import io.xpatch.ui.components.PullRefreshBox
 import io.xpatch.ui.components.Spinner
+import io.xpatch.ui.components.XpCompactButton
+import io.xpatch.ui.components.XpTag
 import io.xpatch.ui.components.rememberMarkdownBlocks
 import io.xpatch.ui.format.formatIsoDate
 import io.xpatch.ui.format.formatVersion
 import io.xpatch.ui.format.tabularNumbers
+import io.xpatch.ui.theme.PagePad
+import io.xpatch.ui.theme.Space
 import io.xpatch.ui.util.rememberListBottomPadding
 import io.xpatch.ui.util.rememberPageScrollState
-import top.yukonga.miuix.kmp.basic.HorizontalDivider as MiuixDivider
+import top.yukonga.miuix.kmp.basic.Card as MiuixCard
 import top.yukonga.miuix.kmp.basic.Text as MiuixText
 import top.yukonga.miuix.kmp.basic.TextButton as MiuixTextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+
 @Composable
 internal fun ReleasesScreen(modifier: Modifier = Modifier) {
     val context = LocalContext.current
@@ -71,82 +75,61 @@ internal fun ReleasesScreen(modifier: Modifier = Modifier) {
             state = rememberPageScrollState(),
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = 8.dp,
-                bottom = rememberListBottomPadding(false) + 24.dp,
+                top = Space.s,
+                bottom = rememberListBottomPadding(false),
             ),
         ) {
             item {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 0.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-
-                            MiuixText(
-                                "发行版本",
-                                style = MiuixTheme.textStyles.title3,
-                                color = MiuixTheme.colorScheme.onSurface,
-                            )
-                            MiuixText(
-                                "当前版本 " + formatVersion(BuildConfig.VERSION_NAME) + " · 数据来自 GitHub Releases",
-                                style = MiuixTheme.textStyles.footnote1.tabularNumbers(),
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            )
-
-                    }
-                    if (loading && releases.isNotEmpty()) Spinner(size = 18.dp)
-                }
+                GroupHeader("发行版本 · 当前 " + formatVersion(BuildConfig.VERSION_NAME))
             }
             when {
                 loading && releases.isEmpty() -> item {
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 0.dp , vertical = 24.dp),
+                            .padding(horizontal = PagePad.content, vertical = Space.xl),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Spinner()
-                        Spacer(Modifier.width(12.dp))
-
-                            MiuixText(
-                                "正在获取更新日志…",
-                                style = MiuixTheme.textStyles.body2,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            )
-
+                        Spacer(Modifier.width(Space.m))
+                        MiuixText(
+                            "正在获取更新日志…",
+                            style = MiuixTheme.textStyles.body2,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
                     }
                 }
 
                 error != null -> item {
-                    Column(
-                        Modifier
+                    MiuixCard(
+                        modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 0.dp , vertical = 24.dp),
+                            .padding(horizontal = PagePad.gutter),
                     ) {
-
+                        Column(Modifier.padding(PagePad.content)) {
                             MiuixText(
                                 error.orEmpty(),
                                 style = MiuixTheme.textStyles.body2,
                                 color = MiuixTheme.colorScheme.error,
                             )
-                            Spacer(Modifier.height(4.dp))
-                            MiuixTextButton(text = "重新获取", onClick = { reloadKey++ }, modifier = Modifier.heightIn(min = 48.dp))
-
+                            Spacer(Modifier.height(Space.s))
+                            XpCompactButton(text = "重新获取", onClick = { reloadKey++ })
+                        }
                     }
                 }
 
-                releases.isEmpty() -> item { EmptyState("暂时没有可用的版本记录") }
+                releases.isEmpty() -> item {
+                    EmptyState("暂无版本记录", icon = Icons.Rounded.History)
+                }
 
-                else -> itemsIndexed(releases, key = { _, release -> release.tagName }) { index, release ->
-                    ReleaseEntry(release = release)
-                    if (index != releases.lastIndex) {
-
-                            MiuixDivider(modifier = Modifier.padding(start = 8.dp))
-
+                else -> itemsIndexed(releases, key = { _, release -> release.tagName }) { _, release ->
+                    MiuixCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = PagePad.gutter)
+                            .padding(bottom = Space.m),
+                    ) {
+                        ReleaseEntry(release = release)
                     }
                 }
             }
@@ -169,71 +152,63 @@ private fun ReleaseEntry(
     Column(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 0.dp , vertical = 16.dp),
+            .padding(horizontal = PagePad.content, vertical = Space.m),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-
-                MiuixText(
-                    formatVersion(release.version),
-                    style = MiuixTheme.textStyles.title3.tabularNumbers(),
-                    color = MiuixTheme.colorScheme.onSurface,
-                )
-
+            MiuixText(
+                formatVersion(release.version),
+                style = MiuixTheme.textStyles.title3.tabularNumbers(),
+                color = MiuixTheme.colorScheme.onSurface,
+            )
             if (release.prerelease) {
-                Spacer(Modifier.width(8.dp))
-
-                    MiuixText(
-                        "测试版",
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = MiuixTheme.colorScheme.onTertiaryContainer,
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(MiuixTheme.colorScheme.tertiaryContainer)
-                            .padding(horizontal = 8.dp, vertical = 2.dp),
-                    )
-
+                Spacer(Modifier.width(Space.s))
+                XpTag(
+                    text = "测试版",
+                    color = MiuixTheme.colorScheme.onTertiaryContainer,
+                    container = MiuixTheme.colorScheme.tertiaryContainer,
+                )
             }
             Spacer(Modifier.weight(1f))
             if (release.publishedAt.isNotBlank()) {
-
-                    MiuixText(
-                        formatIsoDate(release.publishedAt),
-                        style = MiuixTheme.textStyles.footnote2.tabularNumbers(),
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    )
-
+                MiuixText(
+                    formatIsoDate(release.publishedAt),
+                    style = MiuixTheme.textStyles.footnote2.tabularNumbers(),
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
             }
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(Space.s))
         when {
-            release.notes.isBlank() -> {
-
-                    MiuixText(
-                        "该版本没有发布说明",
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    )
-
-            }
+            release.notes.isBlank() -> MiuixText(
+                "无发布说明",
+                style = MiuixTheme.textStyles.body2,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
 
             expanded -> {
-
-                    MarkdownView(blocks)
-                    MiuixTextButton(text = "收起", onClick = { expanded = false }, modifier = Modifier.heightIn(min = 48.dp))
-
+                MarkdownView(blocks)
+                MiuixTextButton(
+                    text = "收起",
+                    onClick = { expanded = false },
+                    textStyle = MiuixTheme.textStyles.footnote1,
+                    insideMargin = PaddingValues(horizontal = Space.s, vertical = Space.xs),
+                )
             }
 
             else -> {
-
-                    MiuixText(
-                        preview,
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    MiuixTextButton(text = "展开全文", onClick = { expanded = true }, modifier = Modifier.heightIn(min = 48.dp))
-
+                MiuixText(
+                    preview,
+                    style = MiuixTheme.textStyles.body2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                MiuixTextButton(
+                    text = "展开全文",
+                    onClick = { expanded = true },
+                    textStyle = MiuixTheme.textStyles.footnote1,
+                    insideMargin = PaddingValues(horizontal = Space.s, vertical = Space.xs),
+                )
             }
         }
     }

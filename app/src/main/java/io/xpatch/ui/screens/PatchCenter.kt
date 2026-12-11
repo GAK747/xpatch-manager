@@ -11,6 +11,7 @@ import io.xpatch.patch.PatchFingerprint
 import io.xpatch.patch.PatchOptions
 import io.xpatch.patch.PatchService
 import io.xpatch.patch.SilentInstaller
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -32,7 +33,6 @@ internal data class PatchState(
     val pageFailure: String? = null,
     val result: PatchService.Outcome? = null,
     val pendingInstall: PatchService.Outcome? = null,
-    val pendingInstallProfileName: String = "",
     val pendingInstallUsers: Set<Int> = emptySet(),
     val showPendingUserDialog: Boolean = false,
     val confirmInstall: PatchService.Outcome? = null,
@@ -94,10 +94,6 @@ internal class PatchCenter(
 
     fun setPendingInstall(outcome: PatchService.Outcome?) {
         _state.update { it.copy(pendingInstall = outcome) }
-    }
-
-    fun setPendingInstallProfileName(name: String) {
-        _state.update { it.copy(pendingInstallProfileName = name) }
     }
 
     fun setPendingInstallUsers(users: Set<Int>) {
@@ -167,12 +163,13 @@ internal class PatchCenter(
                 )
             }
 
-            val runOptions = options.copy(logLevel = services.settingsStore.load().patchLogLevel)
+            val logLevel = services.settingsStore.load().patchLogLevel
             runCatching {
                 when (target) {
                     is PatchTarget.Installed -> services.patchService.build(
                         target.app,
-                        runOptions,
+                        options,
+                        logLevel,
                         onLog = ::appendLog,
                         onProgress = { value -> _state.update { it.copy(progress = value) } },
                     )
@@ -180,7 +177,8 @@ internal class PatchCenter(
                     is PatchTarget.FromFile -> services.patchService.buildFromFile(
                         target.file,
                         target.label,
-                        runOptions,
+                        options,
+                        logLevel,
                         onLog = ::appendLog,
                         onProgress = { value -> _state.update { it.copy(progress = value) } },
                     )
@@ -210,8 +208,8 @@ internal class PatchCenter(
                 _state.update { it.copy(currentRecordId = record.id) }
                 _events.send(PatchEvent.RecordSaved(record.id))
             }.onFailure { error ->
+                if (error is CancellationException) throw error
                 DiagLog.add(3, 3)
-                appendLog("失败：" + error.message)
                 _state.update { it.copy(failure = error.message ?: "未知错误") }
             }
             _state.update { it.copy(running = false) }

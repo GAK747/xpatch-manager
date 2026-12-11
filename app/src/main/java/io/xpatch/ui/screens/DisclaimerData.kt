@@ -69,7 +69,7 @@ internal object DisclaimerData {
             listOf(
                 "本软件以 GPL-3.0 许可发布；部分第三方组件（LSPlant、Dobby、XposedBridge、libxposed、" +
                     "Shizuku、Miuix 等）按其各自许可发布，版权归各自作者所有。LSPatch、NPatch 仅参考设计思路。",
-                "内置签名仅保留 XPatch 自身签名，不再内置第三方签名私钥。",
+                "内置签名仅保留 XPatch 自身签名。",
                 "若你是相关权利人并有异议，请通过文末联系方式告知，我们会及时处理。完整清单见仓库 docs/ACKNOWLEDGEMENTS.md。",
             ),
         ),

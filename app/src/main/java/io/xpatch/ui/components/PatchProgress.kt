@@ -1,4 +1,6 @@
 package io.xpatch.ui.components
+
+import android.content.ClipData
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -18,28 +20,42 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
-import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
-import top.yukonga.miuix.kmp.basic.Text
+import io.xpatch.ui.format.tabularNumbers
+import io.xpatch.ui.theme.Alpha
+import io.xpatch.ui.theme.ListMetrics
+import io.xpatch.ui.theme.PagePad
+import io.xpatch.ui.theme.Radius
+import io.xpatch.ui.theme.Space
 import io.xpatch.ui.theme.xpShape
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
+import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton as MiuixTextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+
 internal data class PatchProgress(
     val running: Boolean,
     val progress: Int,
@@ -56,6 +72,7 @@ internal fun PatchProgressDialog(
     onShare: () -> Unit,
     onInstall: () -> Unit,
     onDismiss: () -> Unit,
+    onCopyLog: () -> Unit,
 ) {
     val done = !state.running
     val surface = MiuixTheme.colorScheme.surfaceContainer
@@ -63,6 +80,8 @@ internal fun PatchProgressDialog(
     val secondary = MiuixTheme.colorScheme.onSurfaceVariantSummary
     val primary = MiuixTheme.colorScheme.primary
     val error = MiuixTheme.colorScheme.error
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
 
     Dialog(
         onDismissRequest = { if (done) onDismiss() },
@@ -75,47 +94,55 @@ internal fun PatchProgressDialog(
         Column(
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 28.dp)
-                .clip(xpShape(24.dp))
+                .padding(horizontal = Space.xl)
+                .clip(xpShape(Radius.dialog))
                 .background(surface)
-                .padding(18.dp),
+                .padding(PagePad.content),
         ) {
             PatchHeader(state, done, failed, onSurface, secondary, primary)
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(Space.s))
             LinearProgressIndicator(
                 progress = { state.progress.coerceIn(0, 100) / 100f },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(4.dp)
-                    .clip(xpShape(2.dp)),
+                    .height(ListMetrics.progressBarHeight)
+                    .clip(xpShape(ListMetrics.progressBarHeight / 2)),
                 colors = ProgressIndicatorDefaults.progressIndicatorColors(
                     foregroundColor = if (failed != null) error else primary,
-                    backgroundColor = secondary.copy(alpha = 0.2f),
+                    backgroundColor = secondary.copy(alpha = Alpha.track),
                 ),
             )
-            Spacer(Modifier.height(12.dp))
-            TypewriterLogs(state.logs, secondary, primary)
+            Spacer(Modifier.height(Space.m))
+            LiveLogs(state.logs, secondary, primary)
             if (done) {
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(Space.m))
                 if (failed == null) {
                     if (!resultPath.isNullOrBlank()) {
                         Text(
                             resultPath,
-                            style = MiuixTheme.textStyles.footnote2,
+                            style = MiuixTheme.textStyles.footnote2.copy(fontFamily = FontFamily.Monospace),
                             color = secondary,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(xpShape(10.dp))
-                                .background(secondary.copy(alpha = 0.08f))
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                .clip(xpShape(Radius.control))
+                                .background(secondary.copy(alpha = Alpha.subtleSurface))
+                                .clickable {
+                                    scope.launch {
+                                        clipboard.setClipEntry(
+                                            ClipEntry(ClipData.newPlainText("XPatch", resultPath)),
+                                        )
+                                    }
+                                }
+                                .padding(horizontal = Space.m, vertical = Space.s),
                         )
-                        Spacer(Modifier.height(10.dp))
+                        Spacer(Modifier.height(Space.s))
                     }
                     ResultActions(
                         primary = primary,
                         onExport = onExport,
                         onShare = onShare,
                         onInstall = onInstall,
+                        onCopyLog = onCopyLog,
                     )
                 } else {
                     Text(
@@ -123,8 +150,10 @@ internal fun PatchProgressDialog(
                         style = MiuixTheme.textStyles.footnote1,
                         color = error,
                     )
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(Space.s))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        ActionLabel("复制日志", primary, onClick = onCopyLog)
+                        Spacer(Modifier.width(Space.m))
                         ActionLabel("知道了", primary, onClick = onDismiss)
                     }
                 }
@@ -158,10 +187,7 @@ private fun PatchHeader(
         done -> "打包完成"
         else -> state.title
     }
-    val accent = when {
-        failed != null -> MiuixTheme.colorScheme.error
-        else -> primary
-    }
+    val accent = if (failed != null) MiuixTheme.colorScheme.error else primary
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
             header,
@@ -172,13 +198,13 @@ private fun PatchHeader(
         )
         Text(
             formatElapsed(elapsed),
-            style = MiuixTheme.textStyles.footnote1,
+            style = MiuixTheme.textStyles.footnote1.tabularNumbers(),
             color = secondary,
         )
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(Space.s))
         Text(
             state.progress.coerceIn(0, 100).toString() + "%",
-            style = MiuixTheme.textStyles.footnote1,
+            style = MiuixTheme.textStyles.footnote1.tabularNumbers(),
             fontWeight = FontWeight.SemiBold,
             color = accent,
         )
@@ -186,25 +212,13 @@ private fun PatchHeader(
 }
 
 @Composable
-private fun TypewriterLogs(
+private fun LiveLogs(
     logs: List<String>,
     secondary: Color,
     primary: Color,
 ) {
     val listState = rememberLazyListState()
-    var shown by remember { mutableIntStateOf(0) }
     var autoFollow by remember { mutableStateOf(true) }
-
-    LaunchedEffect(logs.size) {
-        if (logs.size < shown) {
-            shown = 0
-            autoFollow = true
-        }
-        while (shown < logs.size) {
-            shown += 1
-            delay(TYPE_INTERVAL_MS)
-        }
-    }
 
     val atBottom by remember {
         derivedStateOf {
@@ -226,32 +240,31 @@ private fun TypewriterLogs(
         if (atBottom) autoFollow = true
     }
 
-    LaunchedEffect(shown, autoFollow) {
-        if (autoFollow && shown > 0) {
-            listState.scrollToItem(shown - 1)
+    LaunchedEffect(logs.size, autoFollow) {
+        if (autoFollow && logs.isNotEmpty()) {
+            listState.scrollToItem(logs.lastIndex)
         }
     }
+
+    val maxHeight = (LocalConfiguration.current.screenHeightDp * ListMetrics.logMaxHeightFraction)
+        .roundToInt()
+        .dp
 
     LazyColumn(
         state = listState,
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(
-                min = 140.dp,
-                max = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.4f)
-                    .roundToInt()
-                    .dp,
-            )
-            .clip(xpShape(10.dp))
-            .background(secondary.copy(alpha = 0.08f)),
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(3.dp),
+            .heightIn(min = ListMetrics.logMinHeight, max = maxHeight)
+            .clip(xpShape(Radius.control))
+            .background(secondary.copy(alpha = Alpha.subtleSurface)),
+        contentPadding = PaddingValues(horizontal = Space.m, vertical = Space.s),
+        verticalArrangement = Arrangement.spacedBy(Space.xs),
     ) {
-        itemsIndexed(logs.take(shown)) { index, line ->
-            val fresh = index == shown - 1
+        itemsIndexed(logs) { index, line ->
+            val fresh = index == logs.lastIndex
             Text(
                 line,
-                style = MiuixTheme.textStyles.footnote2,
+                style = MiuixTheme.textStyles.footnote2.copy(fontFamily = FontFamily.Monospace),
                 color = if (fresh) primary else secondary,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -265,15 +278,17 @@ private fun ResultActions(
     onExport: () -> Unit,
     onShare: () -> Unit,
     onInstall: () -> Unit,
+    onCopyLog: () -> Unit,
 ) {
     Row(
         Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.End),
+        horizontalArrangement = Arrangement.spacedBy(Space.s, Alignment.End),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        ActionLabel("复制日志", primary, onClick = onCopyLog)
         ActionLabel("导出", primary, onClick = onExport)
         ActionLabel("分享", primary, onClick = onShare)
-        ActionLabel("安装", primary, onClick = onInstall)
+        XpCompactButton(text = "安装", onClick = onInstall)
     }
 }
 
@@ -283,14 +298,15 @@ private fun ActionLabel(
     color: Color,
     onClick: () -> Unit,
 ) {
-    Text(
+    MiuixTextButton(
         text,
-        style = MiuixTheme.textStyles.body2,
-        color = color,
-        modifier = Modifier
-            .clip(xpShape(10.dp))
-            .clickable { onClick() }
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+        onClick = onClick,
+        colors = ButtonDefaults.textButtonColors(
+            color = Color.Transparent,
+            textColor = color,
+        ),
+        textStyle = MiuixTheme.textStyles.footnote1,
+        insideMargin = PaddingValues(horizontal = Space.s, vertical = Space.xs),
     )
 }
 
@@ -300,5 +316,3 @@ private fun formatElapsed(ms: Long): String {
     val s = total % 60
     return if (m > 0) "${m}分${s.toString().padStart(2, '0')}秒" else "$s 秒"
 }
-
-private const val TYPE_INTERVAL_MS = 80L
