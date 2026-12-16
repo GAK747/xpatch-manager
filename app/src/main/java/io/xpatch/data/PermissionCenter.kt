@@ -27,6 +27,19 @@ object PermissionCenter {
 
     fun storageRuntimeNeeded(): Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
 
+    fun storageAccessName(): String =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) "所有文件访问" else "存储读取权限"
+
+    fun storageAccessGranted(context: Context): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Environment.isExternalStorageManager()
+        } else {
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.READ_EXTERNAL_STORAGE,
+            ) == PackageManager.PERMISSION_GRANTED
+        }
+
     fun appListVisible(context: Context): Boolean = runCatching {
         context.packageManager.queryIntentActivities(
             Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),
@@ -46,10 +59,7 @@ object PermissionCenter {
                     id = Id.STORAGE,
                     title = "存储权限",
                     reason = "读取目标应用安装包、作用域文件与运行日志",
-                    granted = ContextCompat.checkSelfPermission(
-                        context,
-                        Manifest.permission.READ_EXTERNAL_STORAGE,
-                    ) == PackageManager.PERMISSION_GRANTED,
+                    granted = storageAccessGranted(context),
                     kind = Kind.RUNTIME,
                 ),
             )
@@ -60,7 +70,7 @@ object PermissionCenter {
                     id = Id.ALL_FILES,
                     title = "所有文件访问",
                     reason = "把模块作用域写入目标应用目录，并读取运行日志",
-                    granted = Environment.isExternalStorageManager(),
+                    granted = storageAccessGranted(context),
                     kind = Kind.SETTINGS_PAGE,
                 ),
             )
@@ -78,7 +88,7 @@ object PermissionCenter {
             Item(
                 id = Id.APP_LIST,
                 title = "应用列表访问",
-                reason = "读取已安装应用用于打包时选择应用，列表为空时请检查是否授权对应权限",
+                reason = "读取已安装应用，用于打包时选择应用",
                 granted = appListVisible(context),
                 kind = Kind.DECLARED,
             ),

@@ -5,17 +5,26 @@ plugins {
 
 val appBaseVersionName = "0.1.8-rc.2"
 
-fun git(vararg args: String): String = runCatching {
-    providers.exec {
+fun git(vararg args: String): String {
+    val result = providers.exec {
         commandLine(listOf("git") + args)
         workingDir = rootDir
         isIgnoreExitValue = true
-    }.standardOutput.asText.get().trim()
-}.getOrDefault("")
+    }
+    val output = result.standardOutput.asText.get().trim()
+    if (result.result.get().exitValue != 0) {
+        throw GradleException("git ${args.joinToString(" ")} 失败：${output.ifBlank { "无输出" }}")
+    }
+    return output
+}
 
-val appVersionCode = git("rev-list", "--count", "HEAD").toIntOrNull() ?: 1
+val versionCount = git("rev-list", "--count", "HEAD")
+val appVersionCode = versionCount.toIntOrNull()
+    ?: throw GradleException("git rev-list --count HEAD 返回非法版本号：$versionCount")
 
-val shortHash = git("rev-parse", "--short=7", "HEAD").ifBlank { "unknown" }
+val shortHash = git("rev-parse", "--short=7", "HEAD").ifBlank {
+    throw GradleException("git rev-parse --short=7 HEAD 返回空值")
+}
 
 val headTag = git("tag", "--points-at", "HEAD")
     .lineSequence()

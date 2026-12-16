@@ -66,9 +66,10 @@ and rebuilds the module class loader.
 
 ```powershell
 ./gradlew.bat :app:assembleRelease
+./gradlew.bat :app:testReleaseUnitTest
 ```
 
-Requires Android SDK, JDK 17+ and the bundled Gradle wrapper (9.7.1). See [`build.md`](build.md) for details.
+Requires Android SDK, NDK, CMake/Ninja, Rust toolchain (with `cargo-ndk` and android targets) and JDK 21. Gradle uses the bundled wrapper (9.7.1). Release builds need `XP_RELEASE_*` signing configuration. See [`build.md`](build.md) for details.
 
 ## Contributing
 

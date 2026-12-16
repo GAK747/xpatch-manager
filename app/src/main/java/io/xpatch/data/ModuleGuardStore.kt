@@ -1,6 +1,7 @@
 package io.xpatch.data
 
 import android.content.Context
+import io.xpatch.notify.AppNotifications
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONArray
@@ -15,7 +16,14 @@ object ModuleGuardStore {
         val moduleLabel: String,
         val time: Long,
         val scopeWritten: Boolean = true,
-    )
+        val crashSignal: String = "",
+        val crashFaultAddr: String = "",
+        val crashTopFrame: String = "",
+        val crashTopModule: String = "",
+        val crashRecord: String = "",
+    ) {
+        val key: String get() = "$appPackage:$modulePackage"
+    }
 
     private const val PREFS = "module_guard"
     private const val KEY = "events"
@@ -79,18 +87,46 @@ object ModuleGuardStore {
     fun dismiss(context: Context, appPackage: String, modulePackage: String) {
         val app = context.applicationContext
         init(app)
-        synchronized(LOCK) {
+        val remaining = synchronized(LOCK) {
             val next = _events.value.filterNot {
                 it.appPackage == appPackage && it.modulePackage == modulePackage
             }
             publish(app, next)
+            next
+        }
+        if (remaining.none { it.appPackage == appPackage }) {
+            AppNotifications.cancel(app, AppNotifications.moduleCrashId(appPackage))
         }
     }
 
-    fun clear(context: Context) {
+    fun updateCrashSummary(
+        context: Context,
+        appPackage: String,
+        modulePackage: String,
+        crashSignal: String,
+        crashFaultAddr: String,
+        crashTopFrame: String,
+    ) {
         val app = context.applicationContext
         init(app)
-        synchronized(LOCK) { publish(app, emptyList()) }
+        synchronized(LOCK) {
+            val current = _events.value
+            if (current.none { it.appPackage == appPackage && it.modulePackage == modulePackage }) return
+            publish(
+                app,
+                current.map {
+                    if (it.appPackage == appPackage && it.modulePackage == modulePackage) {
+                        it.copy(
+                            crashSignal = crashSignal,
+                            crashFaultAddr = crashFaultAddr,
+                            crashTopFrame = crashTopFrame,
+                        )
+                    } else {
+                        it
+                    }
+                },
+            )
+        }
     }
 
     fun exportJson(context: Context): JSONArray = toJson(list(context))
@@ -129,6 +165,11 @@ object ModuleGuardStore {
                     moduleLabel = item.optString("moduleLabel").ifEmpty { module },
                     time = item.optLong("time", 0L),
                     scopeWritten = item.optBoolean("scopeWritten", true),
+                    crashSignal = item.optString("crashSignal"),
+                    crashFaultAddr = item.optString("crashFaultAddr"),
+                    crashTopFrame = item.optString("crashTopFrame"),
+                    crashTopModule = item.optString("crashTopModule"),
+                    crashRecord = item.optString("crashRecord"),
                 ),
             )
         }
@@ -144,7 +185,12 @@ object ModuleGuardStore {
                     .put("module", event.modulePackage)
                     .put("moduleLabel", event.moduleLabel)
                     .put("time", event.time)
-                    .put("scopeWritten", event.scopeWritten),
+                    .put("scopeWritten", event.scopeWritten)
+                    .put("crashSignal", event.crashSignal)
+                    .put("crashFaultAddr", event.crashFaultAddr)
+                    .put("crashTopFrame", event.crashTopFrame)
+                    .put("crashTopModule", event.crashTopModule)
+                    .put("crashRecord", event.crashRecord),
             )
         }
         return array

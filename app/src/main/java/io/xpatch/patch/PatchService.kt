@@ -24,7 +24,6 @@ data class PatchOptions(
     val sigMode: String = "java",
     val obfuscate: Boolean = false,
     val obfuscateKeepCrashPermission: Boolean = false,
-    val logLevel: Int = PatchLog.LEVEL_NORMAL,
     val installUsers: Set<Int> = emptySet(),
 )
 
@@ -47,12 +46,13 @@ class PatchService(private val context: Context) {
     suspend fun build(
         app: AppInfo,
         options: PatchOptions,
+        logLevel: Int,
         onLog: (String) -> Unit = {},
         onProgress: (Int) -> Unit = {},
     ): Outcome = withContext(Dispatchers.IO) {
         onProgress(2)
         onProgress(5)
-        buildFrom(copyInstalledApk(app), app.packageName, app.label, options, onLog, onProgress)
+        buildFrom(copyInstalledApk(app), app.packageName, app.label, options, logLevel, onLog, onProgress)
     }
 
     private fun copyInstalledApk(app: AppInfo): File {
@@ -90,7 +90,7 @@ class PatchService(private val context: Context) {
         log.step("宿主只有 32 位原生库：${abis.joinToString("，")}")
         error(
             "不支持只有 32 位原生库的宿主：内核只提供 arm64-v8a 与 x86_64 两份 hook_core。" +
-                "在该宿主上打包会成功但 hook 全部失效（System.load 失败）。请改用 64 位版本的安装包。",
+                "在该宿主上打包会成功但 hook 全部失效：System.load 失败。请改用 64 位版本的安装包。",
         )
     }
 
@@ -111,7 +111,7 @@ class PatchService(private val context: Context) {
         error(
             "不支持对 split 安装包打包：当前只处理单 APK 宿主。" +
                 "内嵌原包只有 base 会缺 ABI split 的原生库与密度/语言资源，装完必然 UnsatisfiedLinkError 或 ResourcesNotFoundException。" +
-                "请改用原始的完整 APK 文件（从安装包来源获取）后再试。",
+                "请改用原始的完整 APK 文件，从安装包来源获取后再试。",
         )
     }
 
@@ -119,6 +119,7 @@ class PatchService(private val context: Context) {
         apk: File,
         label: String,
         options: PatchOptions,
+        logLevel: Int,
         onLog: (String) -> Unit = {},
         onProgress: (Int) -> Unit = {},
     ): Outcome {
@@ -127,7 +128,7 @@ class PatchService(private val context: Context) {
             ?.packageName
             ?: error("无法读取 APK 信息")
         onProgress(5)
-        return buildFrom(apk, packageName, label, options, onLog, onProgress)
+        return buildFrom(apk, packageName, label, options, logLevel, onLog, onProgress)
     }
 
     private suspend fun buildFrom(
@@ -135,10 +136,11 @@ class PatchService(private val context: Context) {
         packageName: String,
         label: String,
         options: PatchOptions,
+        logLevel: Int,
         onLog: (String) -> Unit = {},
         onProgress: (Int) -> Unit = {},
     ): Outcome = withContext(Dispatchers.IO) {
-        val log = PatchLog.of(onLog, options.logLevel)
+        val log = PatchLog.of(onLog, logLevel)
         require(source.exists()) { "找不到源 APK：${source.absolutePath}" }
         log.debug("apk path: ${source.absolutePath}")
         log.debug(
@@ -158,7 +160,7 @@ class PatchService(private val context: Context) {
         val embedSource = options.embedSource || tier.needsSource
         val effectiveEmbed = embedSource
         if (effectiveEmbed) {
-            log.milestone("内嵌原包（嵌套链接，宿主条目共享原包字节，不翻倍）")
+            log.milestone("内嵌原包")
         }
         val result = try {
             ApkPatcher(context).patch(
@@ -193,7 +195,7 @@ class PatchService(private val context: Context) {
             null
         }
         if (profile != null && profile.kind != SignatureStore.Kind.BUILTIN) {
-            log.step("非内置签名档：模块保护通知可能无法送达管理器（signature 权限不跨证书授予）")
+            log.warn("非内置签名档：模块保护通知可能无法送达管理器")
         }
         try {
             if (profile != null) {
@@ -230,7 +232,7 @@ class PatchService(private val context: Context) {
         val copied = runCatching { signed.copyTo(delivered, overwrite = true) }
         if (copied.isSuccess) {
             signed.delete()
-            log.milestone("完成。输出 APK：${delivered.absolutePath}")
+            log.milestone("完成 · ${delivered.name}")
         } else {
             log.step("产物另存失败，保留缓存：${signed.absolutePath}")
         }

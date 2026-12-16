@@ -12,7 +12,9 @@ class PatchLog private constructor(
 
     fun debug(msg: String) = emit(LEVEL_VERBOSE, msg)
 
-    fun asStepSink(): (String) -> Unit = { step(it) }
+    fun warn(msg: String) = sink(msg)
+
+    fun asDebugSink(): (String) -> Unit = { debug(it) }
 
     private fun emit(msgLevel: Int, msg: String) {
         if (msgLevel <= level) sink(msg)
@@ -31,15 +33,12 @@ class PatchLog private constructor(
 
         fun normalize(level: Int): Int = level.coerceIn(LEVEL_MINIMAL, LEVEL_VERBOSE)
 
-        fun labelOf(level: Int): String =
-            LEVEL_OPTIONS.firstOrNull { it.first == normalize(level) }?.second
-                ?: LEVEL_OPTIONS.first { it.first == LEVEL_NORMAL }.second
-
         fun of(sink: (String) -> Unit, level: Int): PatchLog = PatchLog(sink, normalize(level))
 
-        fun silent(): PatchLog = PatchLog({}, LEVEL_VERBOSE)
-
-        fun mb(bytes: Long): String = "${bytes / 1024 / 1024} MB"
+        fun mb(bytes: Long): String {
+            val kb = bytes / 1024
+            return if (kb < 1024) "$kb KB" else "${kb / 1024} MB"
+        }
 
         fun secs(ms: Long): String = "%.1fs".format(Locale.US, ms / 1000.0)
     }

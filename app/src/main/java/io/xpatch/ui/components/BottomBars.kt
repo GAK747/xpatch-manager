@@ -7,16 +7,17 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
-import com.kyant.shapes.Capsule
 import io.xpatch.ui.screens.Tab
 import io.xpatch.ui.theme.IconSize
 import io.xpatch.ui.theme.RowMetrics
@@ -43,41 +44,44 @@ private val Tab.iconScale: Float
     }
 
 @Composable
+internal fun TabContent(tab: Tab, tint: Color, selected: Boolean) {
+    Icon(
+        imageVector = tab.icon,
+        contentDescription = null,
+        modifier = Modifier.size(IconSize.large).scale(tab.iconScale),
+        tint = tint,
+    )
+    Text(
+        text = tab.label,
+        color = tint,
+        textAlign = TextAlign.Center,
+        fontSize = NavigationBarDefaults.LabelFontSize,
+        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+        maxLines = 1,
+    )
+}
+
+@Composable
 internal fun RowScope.BottomBarItems(
     current: Tab,
-    onSelect: ((Tab) -> Unit)?,
+    onSelect: (Tab) -> Unit,
     minHeight: Dp = RowMetrics.compact,
 ) {
     val scheme = MiuixTheme.colorScheme
     Tab.entries.forEach { tab ->
         val selected = tab == current
-        val tint = if (selected || onSelect == null) scheme.primary else scheme.onSurface
-        val action = if (onSelect == null) Modifier else Modifier
-            .clip(Capsule())
-            .selectable(selected = selected, role = Role.Tab, onClick = { onSelect(tab) })
+        val tint = if (selected) scheme.primary else scheme.onSurface
         Column(
             modifier = Modifier
                 .weight(1f)
-                .then(action)
+                .clip(CircleShape)
+                .selectable(selected = selected, role = Role.Tab, onClick = { onSelect(tab) })
                 .heightIn(min = minHeight)
                 .padding(vertical = Space.xs),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Icon(
-                imageVector = tab.icon,
-                contentDescription = null,
-                modifier = Modifier.size(IconSize.large).scale(tab.iconScale),
-                tint = tint,
-            )
-            Text(
-                text = tab.label,
-                color = tint,
-                textAlign = TextAlign.Center,
-                fontSize = NavigationBarDefaults.LabelFontSize,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                maxLines = 1,
-            )
+            TabContent(tab = tab, tint = tint, selected = selected)
         }
     }
 }

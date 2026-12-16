@@ -1,11 +1,15 @@
 package io.xpatch.ui.screens
 
 import android.content.ClipData
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -22,9 +26,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import io.xpatch.data.ModuleGuardStore
 import io.xpatch.data.RestartCenter
 import io.xpatch.data.UserDirectory
@@ -35,24 +42,28 @@ import io.xpatch.ui.components.EmptyState
 import io.xpatch.ui.components.EntryRow
 import io.xpatch.ui.components.GroupHeader
 import io.xpatch.ui.components.PullRefreshBox
-import io.xpatch.ui.components.RestartListRows
 import io.xpatch.ui.components.SettingItem
+import io.xpatch.ui.components.SwipeableNotificationBanner
 import io.xpatch.ui.components.UserTabs
 import io.xpatch.ui.components.XPatchDialog
-import io.xpatch.ui.components.XpBanner
 import io.xpatch.ui.components.XpCompactButton
 import io.xpatch.ui.components.XpPrimaryButton
 import io.xpatch.ui.components.XpTag
 import io.xpatch.ui.theme.Alpha
 import io.xpatch.ui.theme.PagePad
+import io.xpatch.ui.theme.Radius
 import io.xpatch.ui.theme.Space
+import io.xpatch.ui.theme.xpShape
 import io.xpatch.ui.util.rememberListBottomPadding
 import io.xpatch.ui.util.rememberPageScrollState
 import io.xpatch.ui.util.rememberShowMessage
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Card as MiuixCard
 import top.yukonga.miuix.kmp.basic.DropdownImpl
 import top.yukonga.miuix.kmp.basic.ListPopupColumn
+import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.window.WindowListPopup
 
@@ -64,6 +75,7 @@ internal fun HomeScreen(
     onAdd: () -> Unit,
     onOpen: (AppInfo) -> Unit,
     onOpenGuardLogs: (String, String) -> Unit,
+    onReenableGuard: (ModuleGuardStore.Event) -> Unit,
     users: List<XpUser> = emptyList(),
     viewUser: Int = 0,
     onViewUserChange: (Int) -> Unit = {},
@@ -72,11 +84,25 @@ internal fun HomeScreen(
     moduleCountOf: (String) -> Int = { _ -> 0 },
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val pendingRestarts by RestartCenter.pending.collectAsState()
-    val bannerHidden by RestartCenter.bannerHidden.collectAsState()
-    var showRestartList by remember { mutableStateOf(false) }
     val guardEvents by ModuleGuardStore.events.collectAsState()
+    var restartTargetKey by remember { mutableStateOf<String?>(null) }
+    var restartBusy by remember { mutableStateOf(false) }
+    var guardTargetKey by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { ModuleGuardStore.init(context) }
+    val restartTarget = pendingRestarts.firstOrNull { it.key == restartTargetKey }
+    val guardTarget = guardEvents.firstOrNull { it.key == guardTargetKey }
+
+    LaunchedEffect(restartTargetKey, restartTarget) {
+        if (restartTargetKey != null && restartTarget == null) {
+            restartTargetKey = null
+            restartBusy = false
+        }
+    }
+    LaunchedEffect(guardTargetKey, guardTarget) {
+        if (guardTargetKey != null && guardTarget == null) guardTargetKey = null
+    }
 
     Column(Modifier.fillMaxSize()) {
         PullRefreshBox(
@@ -91,76 +117,50 @@ internal fun HomeScreen(
                     bottom = rememberListBottomPadding(true),
                 ),
             ) {
-                if (pendingRestarts.isNotEmpty() && !bannerHidden) {
-                    item {
-                        val title = when {
-                            pendingRestarts.size == 1 -> pendingRestarts.first().label + " 未重启"
-                            pendingRestarts.size == 2 -> pendingRestarts.joinToString("、") { it.label } + " 未重启"
-                            else -> pendingRestarts.take(2).joinToString("、") { it.label } + " 等 " + pendingRestarts.size + " 个应用未重启"
-                        }
-                        val subtitle = if (pendingRestarts.size == 1) {
-                            pendingRestarts.first().reason
-                        } else {
-                            ""
-                        }
-                        XpBanner(
+                pendingRestarts.forEach { request ->
+                    item(key = "restart:" + request.key) {
+                        SwipeableNotificationBanner(
                             icon = Icons.Rounded.Refresh,
-                            title = title,
-                            subtitle = subtitle,
+                            title = "需要重启「" + request.label + "」",
+                            subtitle = request.reason,
                             onClick = {
-                                if (pendingRestarts.size > 1) {
-                                    showRestartList = true
-                                } else {
-                                    RestartCenter.restartNow(
-                                        context,
-                                        pendingRestarts.first().packageName,
-                                        pendingRestarts.first().userId,
-                                    )
-                                }
+                                restartBusy = false
+                                restartTargetKey = request.key
                             },
+                            onDismiss = { RestartCenter.ignore(context, request.packageName, request.userId) },
                             modifier = Modifier
                                 .padding(horizontal = PagePad.gutter)
                                 .padding(bottom = Space.m),
-                            primaryActionLabel = if (pendingRestarts.size > 1) "全部重启" else "重启",
+                            secondaryActionLabel = "忽略",
+                            onSecondaryAction = { RestartCenter.ignore(context, request.packageName, request.userId) },
+                            primaryActionLabel = "重启",
                             onPrimaryAction = {
-                                if (pendingRestarts.size == 1) {
-                                    RestartCenter.restartNow(
-                                        context,
-                                        pendingRestarts.first().packageName,
-                                        pendingRestarts.first().userId,
-                                    )
-                                } else {
-                                    RestartCenter.restartAll(context)
+                                scope.launch {
+                                    withContext(Dispatchers.IO) {
+                                        RestartCenter.restartNow(context, request.packageName, request.userId)
+                                    }
                                 }
                             },
-                            onDismiss = { RestartCenter.hideBanner() },
                         )
                     }
                 }
-                if (guardEvents.isNotEmpty()) {
-                    item {
-                        val first = guardEvents.first()
-                        val title = if (guardEvents.size == 1) {
-                            "「${first.appLabel}」因模块「${first.moduleLabel}」频繁闪退"
-                        } else {
-                            "「${first.appLabel}」等 ${guardEvents.size} 个应用因模块频繁闪退"
-                        }
-                        val writeFailed = guardEvents.any { !it.scopeWritten }
-                        val subtitle = if (writeFailed) "作用域文件写入失败" else "已自动移除异常模块"
-                        XpBanner(
+                guardEvents.forEach { event ->
+                    item(key = "guard:" + event.key) {
+                        SwipeableNotificationBanner(
                             icon = Icons.Rounded.Warning,
-                            title = title,
-                            subtitle = subtitle,
-                            onClick = { onOpenGuardLogs(first.appPackage, first.modulePackage) },
+                            title = "「" + event.appLabel + "」因模块「" + event.moduleLabel + "」频繁闪退",
+                            subtitle = if (event.scopeWritten) "已自动移出模块作用域" else "作用域文件写入失败",
+                            onClick = { guardTargetKey = event.key },
+                            onDismiss = { ModuleGuardStore.dismiss(context, event.appPackage, event.modulePackage) },
                             modifier = Modifier
                                 .padding(horizontal = PagePad.gutter)
                                 .padding(bottom = Space.m),
                             accent = MiuixTheme.colorScheme.error,
                             accentContainer = MiuixTheme.colorScheme.errorContainer,
-                            primaryActionLabel = "查看日志",
-                            onPrimaryAction = { onOpenGuardLogs(first.appPackage, first.modulePackage) },
-                            secondaryActionLabel = "忽略全部",
-                            onSecondaryAction = { ModuleGuardStore.clear(context) },
+                            secondaryActionLabel = "忽略",
+                            onSecondaryAction = { ModuleGuardStore.dismiss(context, event.appPackage, event.modulePackage) },
+                            primaryActionLabel = "重新启用",
+                            onPrimaryAction = { onReenableGuard(event) },
                         )
                     }
                 }
@@ -219,24 +219,179 @@ internal fun HomeScreen(
                 }
             }
         }
+    }
 
-        if (showRestartList) {
-            XPatchDialog(
-                onDismiss = { showRestartList = false },
-                title = "待重启应用",
-                actions = listOf(
-                    DialogAction("关闭") { showRestartList = false },
-                    DialogAction("全部重启") {
-                        RestartCenter.restartAll(context)
-                        showRestartList = false
-                    },
-                ),
-            ) {
-                RestartListRows(pendingRestarts) { request ->
-                    RestartCenter.restartNow(context, request.packageName, request.userId)
+    if (restartTarget != null) {
+        RestartDetailDialog(
+            request = restartTarget,
+            busy = restartBusy,
+            onDismiss = { if (!restartBusy) restartTargetKey = null },
+            onIgnore = {
+                RestartCenter.ignore(context, restartTarget.packageName, restartTarget.userId)
+                restartTargetKey = null
+            },
+            onRestart = {
+                if (!restartBusy) {
+                    restartBusy = true
+                    scope.launch {
+                        val ok = withContext(Dispatchers.IO) {
+                            RestartCenter.restartNow(context, restartTarget.packageName, restartTarget.userId)
+                        }
+                        restartBusy = false
+                        if (ok) restartTargetKey = null
+                    }
                 }
+            },
+        )
+    }
+
+    if (guardTarget != null) {
+        GuardDetailDialog(
+            event = guardTarget,
+            onDismiss = { guardTargetKey = null },
+            onIgnore = {
+                ModuleGuardStore.dismiss(context, guardTarget.appPackage, guardTarget.modulePackage)
+                guardTargetKey = null
+            },
+            onReenable = {
+                onReenableGuard(guardTarget)
+                guardTargetKey = null
+            },
+            onOpenLogs = {
+                guardTargetKey = null
+                onOpenGuardLogs(guardTarget.appPackage, guardTarget.modulePackage)
+            },
+        )
+    }
+}
+
+@Composable
+private fun RestartDetailDialog(
+    request: RestartCenter.Request,
+    busy: Boolean,
+    onDismiss: () -> Unit,
+    onIgnore: () -> Unit,
+    onRestart: () -> Unit,
+) {
+    val name = if (request.userId == UserDirectory.currentUserId()) {
+        request.label
+    } else {
+        request.label + " · " + UserDirectory.labelOf(request.userId)
+    }
+    XPatchDialog(
+        onDismiss = onDismiss,
+        title = "需要重启「" + name + "」",
+        actions = listOf(
+            DialogAction("忽略", enabled = !busy, onClick = onIgnore),
+            DialogAction("重启", enabled = !busy, onClick = onRestart),
+        ),
+        dismissible = !busy,
+    ) {
+        Text(
+            text = request.reason,
+            style = MiuixTheme.textStyles.body2,
+            color = MiuixTheme.colorScheme.onSurface,
+        )
+    }
+}
+
+@Composable
+private fun GuardDetailDialog(
+    event: ModuleGuardStore.Event,
+    onDismiss: () -> Unit,
+    onIgnore: () -> Unit,
+    onReenable: () -> Unit,
+    onOpenLogs: () -> Unit,
+) {
+    val hasCrash = event.crashSignal.isNotBlank() ||
+        event.crashFaultAddr.isNotBlank() ||
+        event.crashTopFrame.isNotBlank() ||
+        event.crashTopModule.isNotBlank()
+    val reason = if (event.scopeWritten) {
+        "模块「" + event.moduleLabel + "」连续 3 次导致「" + event.appLabel + "」启动崩溃，已自动移出作用域"
+    } else {
+        "模块「" + event.moduleLabel + "」连续 3 次导致「" + event.appLabel +
+            "」启动崩溃，但作用域文件写入失败，下次启动仍可能加载该模块"
+    }
+    XPatchDialog(
+        onDismiss = onDismiss,
+        title = "「" + event.appLabel + "」频繁闪退",
+        actions = listOf(
+            DialogAction("忽略", onClick = onIgnore),
+            DialogAction("重新启用", onClick = onReenable),
+        ),
+    ) {
+        Text(
+            text = "最后一次捕获的报错",
+            style = MiuixTheme.textStyles.footnote1,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        )
+        Spacer(Modifier.height(Space.xs))
+        if (hasCrash) {
+            if (event.crashSignal.isNotBlank()) {
+                Text(
+                    text = event.crashSignal,
+                    style = MiuixTheme.textStyles.body2,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MiuixTheme.colorScheme.error,
+                )
             }
+            if (event.crashFaultAddr.isNotBlank()) {
+                Text(
+                    text = "故障地址 " + event.crashFaultAddr,
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+            }
+            if (event.crashTopFrame.isNotBlank()) {
+                Spacer(Modifier.height(Space.xs))
+                Text(
+                    text = "#0  " + event.crashTopFrame,
+                    style = MiuixTheme.textStyles.footnote2.copy(fontFamily = FontFamily.Monospace),
+                    color = MiuixTheme.colorScheme.onSurface,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(xpShape(Radius.tag))
+                        .background(MiuixTheme.colorScheme.surfaceContainerHigh)
+                        .padding(horizontal = Space.s, vertical = Space.xs),
+                )
+            } else if (event.crashTopModule.isNotBlank()) {
+                Spacer(Modifier.height(Space.xs))
+                Text(
+                    text = "顶部帧归因 " + event.crashTopModule,
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+            }
+        } else {
+            Text(
+                text = "未捕获到崩溃记录",
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
         }
+        Spacer(Modifier.height(Space.m))
+        Text(
+            text = "原因",
+            style = MiuixTheme.textStyles.footnote1,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        )
+        Spacer(Modifier.height(Space.xs))
+        Text(
+            text = reason,
+            style = MiuixTheme.textStyles.body2,
+            color = MiuixTheme.colorScheme.onSurface,
+        )
+        Spacer(Modifier.height(Space.s))
+        Text(
+            text = "查看完整日志",
+            style = MiuixTheme.textStyles.footnote1,
+            color = MiuixTheme.colorScheme.primary,
+            modifier = Modifier
+                .clip(xpShape(Radius.tag))
+                .clickable(onClick = onOpenLogs)
+                .padding(vertical = Space.xs),
+        )
     }
 }
 

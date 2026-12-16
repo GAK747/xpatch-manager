@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Setup toolchain
+        uses: ./.github/actions/setup
+        with:
+          cache-read-only: ${{ github.event_name == 'pull_request' }}
+
+      - name: Prepare signing
+        uses: ./.github/actions/signing
+        with:
+          keystore-base64: ${{ secrets.XP_RELEASE_KEYSTORE_BASE64 }}
+          store-password: ${{ secrets.XP_RELEASE_STORE_PASSWORD }}
+          key-alias: ${{ secrets.XP_RELEASE_KEY_ALIAS }}
+          key-password: ${{ secrets.XP_RELEASE_KEY_PASSWORD }}
+
+      - name: Build and test
+        run: ./gradlew :app:assembleRelease :app:testReleaseUnitTest --stacktrace
+
+      - name: Verify APK signature
+        run: apksigner verify --verbose build-app/outputs/apk/release/app-release.apk
+
+      - name: Wipe signing material
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/signing"

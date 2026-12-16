@@ -15,32 +15,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 public class LogSupport {
     private static final String TAG = "XPatchLog";
     private static final long MAX_LOG_FILE_SIZE = 16777216;
 
-    
     private static final int MAX_ROTATE_INDEX = 512;
 
     private static final SimpleDateFormat format =
@@ -48,15 +26,9 @@ public class LogSupport {
 
     private static volatile boolean reportedFailure = false;
 
-    
     private static final Map<String, File> activeFiles = new HashMap<String, File>();
 
-    
     private static volatile String cachedProcessName;
-
-    public static synchronized void writeLine(String str) {
-        writeLine(null, str);
-    }
 
     public static synchronized void writeLine(String str, String second) {
         if (second == null) {
@@ -75,9 +47,6 @@ public class LogSupport {
         }
         reportFailure("模块日志无可用目录：" + str, null);
     }
-
-    
-
 
     private static String processTag() {
         String name = AppEnv.processName;
@@ -150,9 +119,6 @@ public class LogSupport {
         Log.e(TAG, "日志无法落盘：" + message, th);
     }
 
-    
-
-
     private static List<File> candidateFiles(String dirName, int size) {
         List<File> files = new ArrayList<File>(2);
         String pkg = AppEnv.packageName;
@@ -167,7 +133,6 @@ public class LogSupport {
                     }
                 }
             } catch (Throwable ignored) {
-                
             }
         }
 
@@ -181,7 +146,6 @@ public class LogSupport {
                 }
             }
         } catch (Throwable ignored) {
-            
         }
         return files;
     }
@@ -205,7 +169,6 @@ public class LogSupport {
         return null;
     }
 
-    
     private static Context appContext() {
         Context cached = AppEnv.appContext;
         if (cached != null) {

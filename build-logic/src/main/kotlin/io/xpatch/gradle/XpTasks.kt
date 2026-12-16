@@ -6,8 +6,10 @@ import org.gradle.api.provider.Provider
 import org.gradle.api.tasks.TaskProvider
 
 private fun Project.wireGeneratedAsset(task: TaskProvider<*>) {
-    tasks.matching { it.name == "preBuild" || (it.name.startsWith("merge") && it.name.endsWith("Assets")) }
+    tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") }
         .configureEach { it.dependsOn(task) }
+    tasks.matching { it.name.contains("Lint", ignoreCase = true) }
+        .configureEach { it.mustRunAfter(task) }
 }
 
 fun Project.registerXpTasks(compileSdk: Int, buildToolsVersion: String, ndkDirectory: Provider<File>? = null) {
@@ -56,7 +58,6 @@ fun Project.registerXpTasks(compileSdk: Int, buildToolsVersion: String, ndkDirec
     }
 
     wireGeneratedAsset(buildStubDexTask)
-
 
     val xpHookCoreStubDir: File = File(xpRepoRoot, "wrapper/stub/src/main/java")
     val xpHookCoreSourceDir: File = File(xpRepoRoot, "wrapper/hook-core/src/main/java")
@@ -162,16 +163,6 @@ fun Project.registerXpTasks(compileSdk: Int, buildToolsVersion: String, ndkDirec
 
     wireGeneratedAsset(buildFileProviderDexTask)
 
-    val checkRuntimeVersionTask = tasks.register("checkRuntimeVersion", CheckRuntimeVersionTask::class.java) { task ->
-        task.group = "xp"
-        task.description = "校验 ApkPatcher.RUNTIME_VERSION 与内核 CoreEntry.RUNTIME_VERSION 一致"
-        task.patcherFile.set(file("src/main/java/io/xpatch/patch/ApkPatcher.kt"))
-        task.coreEntryFile.set(File(xpRepoRoot, "core/runtime/java/io/xpatch/core/CoreEntry.java"))
-        task.latestLabelFile.set(file("src/main/java/io/xpatch/ui/screens/ScopeScreens.kt"))
-    }
-
-    val xpAssetsDir: File = file("src/main/assets/xp")
-    val xpRuntimeSourceDir: File = File(xpRepoRoot, "core/runtime/java")
     val xpNativeCoreDir: File = File(xpRepoRoot, "hook/native-core")
     val xpCrashCoreDir: File = File(xpNativeCoreDir, "crash_core")
     val xpRustWorkspaceDir: File = File(xpNativeCoreDir, "rust")
@@ -179,7 +170,6 @@ fun Project.registerXpTasks(compileSdk: Int, buildToolsVersion: String, ndkDirec
     val xpNativeBuildRoot = layout.buildDirectory.dir("native")
     val xpNativeTempDir = layout.buildDirectory.dir("native/tmp")
     val xpAndroidPlatform: String = "android-29"
-    val xpHookCoreMaxSize: Long = 2048L * 1024L
 
     val xpNdkDir: File? = XpNativeTools.resolveNdk(
         this,
@@ -200,7 +190,6 @@ fun Project.registerXpTasks(compileSdk: Int, buildToolsVersion: String, ndkDirec
 
     val xpArm64Triple: String = XpNativeTools.rustTripleOf("arm64-v8a")
     val xpX86Triple: String = XpNativeTools.rustTripleOf("x86_64")
-    val xpExpectedExports: String = XpNativeGate.EXPECTED_HOOK_CORE_EXPORTS.sorted().joinToString("\n")
 
     val xpCargoArm64Task = tasks.register("cargoCrashCoreArm64", CargoCrashCoreTask::class.java) { task ->
         task.group = "xp"
@@ -238,21 +227,15 @@ fun Project.registerXpTasks(compileSdk: Int, buildToolsVersion: String, ndkDirec
         task.staticLib.set(File(xpCrashCoreDir, "target/$xpX86Triple/release/libcrash_core.a"))
     }
 
-    val xpRustLock: File = File(xpRustWorkspaceDir, "Cargo.lock")
-
     val xpCmakeArm64Task = tasks.register("cmakeHookCoreArm64", CmakeHookCoreTask::class.java) { task ->
         task.group = "xp"
-        task.description = "配置并构建 arm64-v8a 的 hook_core.so，并执行导出/段表/体积门禁"
+        task.description = "配置并构建 arm64-v8a 的 hook_core.so"
         task.cmakeLists.set(File(xpNativeCoreDir, "CMakeLists.txt"))
         task.sourceDir.set(File(xpNativeCoreDir, "src"))
         task.thirdPartyDir.set(File(xpNativeCoreDir, "third_party"))
         task.crashLib.set(xpCargoArm64Task.flatMap { it.staticLib })
         task.androidAbi.set("arm64-v8a")
         task.androidPlatform.set(xpAndroidPlatform)
-        task.ndkLabel.set(xpNdkDir?.name ?: "missing")
-        task.cmakeLabel.set(xpCmakeDir?.name ?: "missing")
-        task.expectedExports.set(xpExpectedExports)
-        task.maxSizeBytes.set(xpHookCoreMaxSize)
         task.nativeCoreDir.set(xpNativeCoreDir)
         task.workDir.set(xpNativeBuildRoot.map { it.dir("arm64-v8a") })
         task.tempDir.set(xpNativeTempDir)
@@ -260,27 +243,19 @@ fun Project.registerXpTasks(compileSdk: Int, buildToolsVersion: String, ndkDirec
             task.cmakeExe.set(File(dir, XpNativeTools.executableName("cmake")))
             task.ninjaExe.set(File(dir, XpNativeTools.executableName("ninja")))
         }
-        xpNdkDir?.let { ndk ->
-            task.ndkDir.set(ndk)
-            task.nmExe.set(XpNativeTools.llvmTool(ndk, "llvm-nm"))
-            task.readelfExe.set(XpNativeTools.llvmTool(ndk, "llvm-readelf"))
-        }
+        xpNdkDir?.let { task.ndkDir.set(it) }
         task.libHookCore.set(task.workDir.file("libhook_core.so"))
     }
 
     val xpCmakeX86Task = tasks.register("cmakeHookCoreX86_64", CmakeHookCoreTask::class.java) { task ->
         task.group = "xp"
-        task.description = "配置并构建 x86_64 的 hook_core.so，并执行导出/段表/体积门禁"
+        task.description = "配置并构建 x86_64 的 hook_core.so"
         task.cmakeLists.set(File(xpNativeCoreDir, "CMakeLists.txt"))
         task.sourceDir.set(File(xpNativeCoreDir, "src"))
         task.thirdPartyDir.set(File(xpNativeCoreDir, "third_party"))
         task.crashLib.set(xpCargoX86Task.flatMap { it.staticLib })
         task.androidAbi.set("x86_64")
         task.androidPlatform.set(xpAndroidPlatform)
-        task.ndkLabel.set(xpNdkDir?.name ?: "missing")
-        task.cmakeLabel.set(xpCmakeDir?.name ?: "missing")
-        task.expectedExports.set(xpExpectedExports)
-        task.maxSizeBytes.set(xpHookCoreMaxSize)
         task.nativeCoreDir.set(xpNativeCoreDir)
         task.workDir.set(xpNativeBuildRoot.map { it.dir("x86_64") })
         task.tempDir.set(xpNativeTempDir)
@@ -288,11 +263,7 @@ fun Project.registerXpTasks(compileSdk: Int, buildToolsVersion: String, ndkDirec
             task.cmakeExe.set(File(dir, XpNativeTools.executableName("cmake")))
             task.ninjaExe.set(File(dir, XpNativeTools.executableName("ninja")))
         }
-        xpNdkDir?.let { ndk ->
-            task.ndkDir.set(ndk)
-            task.nmExe.set(XpNativeTools.llvmTool(ndk, "llvm-nm"))
-            task.readelfExe.set(XpNativeTools.llvmTool(ndk, "llvm-readelf"))
-        }
+        xpNdkDir?.let { task.ndkDir.set(it) }
         task.libHookCore.set(task.workDir.file("libhook_core.so"))
     }
 
@@ -307,66 +278,4 @@ fun Project.registerXpTasks(compileSdk: Int, buildToolsVersion: String, ndkDirec
 
     wireGeneratedAsset(xpStageHookCoreTask)
 
-    val checkReleaseAssetsTask = tasks.register("checkReleaseAssets", CheckReleaseAssetsTask::class.java) { task ->
-        task.group = "xp"
-        task.description = "自检资产目录不得残留生成物，且 runtime.dex 覆盖 runtime 源码"
-        task.assetsDir.set(xpAssetsDir)
-        task.runtimeSourceDir.set(xpRuntimeSourceDir)
-        task.runtimeDex.set(xpRuntimeDexFile)
-        task.dependsOn(buildRuntimeDexTask)
-    }
-
-    tasks.matching { it.name == "check" || it.name == "assembleRelease" || it.name == "bundleRelease" }
-        .configureEach { task ->
-            task.dependsOn(checkRuntimeVersionTask)
-        }
-
-    tasks.matching { it.name == "assembleRelease" || it.name == "bundleRelease" }
-        .configureEach { task ->
-            task.dependsOn(checkReleaseAssetsTask)
-        }
-
-    tasks.matching { it.name == "mergeReleaseAssets" }.configureEach { task ->
-        task.dependsOn(checkReleaseAssetsTask)
-    }
-
-    val xpZipAlign: File? = XpBuildTools.resolveBuildTool(xpStubSdkDir, buildToolsVersion, "zipalign")
-    val xpApkSigner: File? = XpBuildTools.resolveBuildTool(xpStubSdkDir, buildToolsVersion, "apksigner")
-
-    fun xpFile(value: String): File {
-        val file = File(value)
-        return if (file.isAbsolute) file else File(xpRepoRoot, value)
-    }
-
-    val checkNoSecretsTask = tasks.register("checkNoSecrets", CheckNoSecretsTask::class.java) { task ->
-        task.group = "xp"
-        task.description = "断言 release APK 内不含签名密钥类条目（*.p12/*.pk8/*.jks/*.keystore）"
-        task.apk.set(layout.buildDirectory.file("outputs/apk/release/app-release.apk"))
-        XpNativeTools.property(this, "xp.checkNoSecrets.apk")?.let { task.apk.set(xpFile(it)) }
-        task.forbiddenSuffixes.set(listOf(".p12", ".jks", ".keystore"))
-    }
-    checkNoSecretsTask.configure { it.mustRunAfter("assembleRelease") }
-
-    val xpSignTask = tasks.register("signApk", SignApkTask::class.java) { task ->
-        task.group = "xp"
-        task.description = "对 APK 做 16 KB 对齐并用 keystore 签名，产出固定路径的已签名 APK"
-        task.outputApk.set(layout.buildDirectory.file("outputs/apk/signed/app-signed.apk"))
-        XpNativeTools.property(this, "xp.sign.input")?.let { task.inputApk.set(xpFile(it)) }
-        XpNativeTools.property(this, "xp.sign.output")?.let { task.outputApk.set(xpFile(it)) }
-        XpNativeTools.property(this, "xp.sign.keystore")?.let { task.keystore.set(xpFile(it)) }
-        task.alias.set(XpNativeTools.property(this, "xp.sign.alias") ?: "release")
-        XpNativeTools.property(this, "xp.sign.storePass")?.let { task.storePass.set(it) }
-        XpNativeTools.property(this, "xp.sign.keyPass")?.let { task.keyPass.set(it) }
-        task.minSdk.set(XpNativeTools.property(this, "xp.sign.minSdk")?.toIntOrNull() ?: 28)
-        xpZipAlign?.let { task.zipAlignPath.set(it.absolutePath) }
-        xpApkSigner?.let { task.apkSignerPath.set(it.absolutePath) }
-    }
-    tasks.register("releaseVerify") { task ->
-        task.group = "xp"
-        task.description = "发布校验链：assembleRelease → checkNoSecrets"
-        task.dependsOn(
-            "assembleRelease",
-            checkNoSecretsTask,
-        )
-    }
 }

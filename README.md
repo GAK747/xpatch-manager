@@ -6,6 +6,7 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/xunyyds/xpatch-manager/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/xunyyds/xpatch-manager/actions/workflows/ci.yml/badge.svg"></a>
   <a href="#-兼容性"><img alt="Platform" src="https://img.shields.io/badge/Android-10%20~%2017-3DDC84?logo=android&logoColor=white"></a>
   <a href="#-致谢"><img alt="Hook" src="https://img.shields.io/badge/Hook-LSPlant%20%2B%20Dobby-6C5CE7"></a>
   <a href="#-构建"><img alt="Language" src="https://img.shields.io/badge/Kotlin%20%7C%20Java-11-7F52FF?logo=kotlin&logoColor=white"></a>
@@ -53,7 +54,7 @@ flowchart LR
     E --> F[模块 APK<br/>Module]
 ```
 
-内核以内存加载方式启动（不落盘），随后挂载 Hook 引擎并重建模块类加载器。
+内核以内存加载方式启动，随后挂载 Hook 引擎并重建模块类加载器。
 
 ## 📱 兼容性
 
@@ -80,8 +81,8 @@ XPatch/
 ├── app/               # 管理器 Compose 应用
 ├── stub/              # 引导桩源码
 ├── wrapper/           # 模块 API 兼容层
-├── build-logic/       # 构建约定插件与 Gradle 任务
-├── tools/             # 仅 CI 通知脚本 notify_telegram.py（本地自用工具位于工作区 ../tools/）
+├── build-logic/       # Gradle 任务
+├── tools/             # 仅 CI 通知脚本
 ├── docs/              # 文档：构建、架构约定、致谢、版本适配
 └── README.md          # 仓库入口
 ```
@@ -90,10 +91,12 @@ XPatch/
 
 ```powershell
 ./gradlew.bat :app:assembleRelease
+./gradlew.bat :app:testReleaseUnitTest
 ```
 
-需要 Android SDK、NDK、CMake/Ninja、Rust 工具链（含 `cargo-ndk` 与 android target）与 JDK 17+。
-Gradle 用仓库自带 wrapper（9.7.1）。完整流程见 [`docs/build.md`](docs/build.md)。
+需要 Android SDK、NDK、CMake/Ninja、Rust 工具链（含 `cargo-ndk` 与 android target）与 JDK 21。
+Gradle 用仓库自带 wrapper（9.7.1）。发布包需要 `XP_RELEASE_*` 签名配置。
+完整流程见 [`docs/build.md`](docs/build.md)。
 
 ## 🤝 参与贡献
 

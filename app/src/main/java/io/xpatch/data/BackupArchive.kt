@@ -25,7 +25,7 @@ class BackupArchive(private val context: Context) {
         HISTORY("history", "打包历史与导出记录", "每次打包的参数、产物信息与导出位置"),
         ARTIFACTS("artifacts", "打包产物", "历史记录对应的 APK 文件，需同时备份打包历史"),
         LOGS("logs", "崩溃记录", "管理器与宿主的崩溃报告"),
-        RUNTIME("runtime", "运行日志", "目标应用目录下的模块日志，只备份不还原"),
+        RUNTIME("runtime", "运行日志", "Android/data 下目标应用的模块日志，不含应用私有目录，只备份不还原"),
         CACHE("cache", "仓库缓存", "模块仓库索引与模块说明"),
         ;
 
@@ -75,6 +75,7 @@ class BackupArchive(private val context: Context) {
         require(scopes.isNotEmpty()) { "至少选择一项备份内容" }
         val planned = plan(scopes)
         val skipped = ArrayList<String>()
+        skipped += planned.failures
         val used = HashSet<String>()
         var bytes = 0L
         var entries = 0
@@ -506,6 +507,7 @@ class BackupArchive(private val context: Context) {
         val artifacts: List<Artifact>,
         val crashes: List<Pair<String, File>>,
         val runtime: List<RuntimeLog>,
+        val failures: List<String>,
         val cacheIndex: String?,
         val readmes: List<File>,
     ) {
@@ -553,6 +555,7 @@ class BackupArchive(private val context: Context) {
         val historyStore = PatchHistoryStore(context)
         val repo = RepoStore(context)
         val wantsArtifacts = Scope.ARTIFACTS in scopes
+        val failures = ArrayList<String>()
         return Planned(
             settings = if (Scope.SETTINGS in scopes) config.exportSettings().toString(2) else null,
             scopeDoc = if (Scope.SCOPE in scopes) config.exportScope().toString(2) else null,
@@ -565,7 +568,8 @@ class BackupArchive(private val context: Context) {
             history = if (Scope.HISTORY in scopes) historyStore.snapshot() else null,
             artifacts = if (wantsArtifacts) existingArtifacts(historyStore) else emptyList(),
             crashes = if (Scope.LOGS in scopes) crashEntries() else emptyList(),
-            runtime = if (Scope.RUNTIME in scopes) runtimeLogs() else emptyList(),
+            runtime = if (Scope.RUNTIME in scopes) runtimeLogs(failures) else emptyList(),
+            failures = failures,
             cacheIndex = if (Scope.CACHE in scopes) repo.snapshotIndex() else null,
             readmes = if (Scope.CACHE in scopes) {
                 repo.readmeDirectory().listFiles { file -> file.isFile }?.sortedBy { it.name } ?: emptyList()
@@ -597,31 +601,47 @@ class BackupArchive(private val context: Context) {
         return out.sortedBy { it.first }
     }
 
-    private fun runtimeLogs(): List<RuntimeLog> {
-        val roots = listOf(File(Environment.getExternalStorageDirectory(), "Android/data"))
+    private fun runtimeLogs(failures: MutableList<String>): List<RuntimeLog> {
+        val root = File(Environment.getExternalStorageDirectory(), "Android/data")
         val out = ArrayList<RuntimeLog>()
-        roots.forEach { root ->
-            val apps = runCatching { root.listFiles() }.getOrNull() ?: return@forEach
-            apps.forEach { app ->
-                val logs = File(app, ".logs")
-                if (!logs.isDirectory) return@forEach
-                val modules = runCatching { logs.listFiles() }.getOrNull() ?: return@forEach
-                modules.forEach { module ->
-                    if (!module.isDirectory) return@forEach
-                    val found = runCatching {
-                        module.listFiles { file -> file.isFile && file.name.endsWith(LOG_SUFFIX) }
-                    }.getOrNull() ?: return@forEach
-                    found.forEach { file ->
-                        out += RuntimeLog(
-                            relative = RUNTIME_PREFIX + safeName(app.name) + "/" +
-                                safeName(module.name) + "/" + safeName(file.name),
-                            file = file,
-                        )
-                    }
+        val apps = listOrReport(root, failures) ?: return emptyList()
+        apps.forEach { app ->
+            val logs = File(app, ".logs")
+            if (!logs.isDirectory) return@forEach
+            val modules = listOrReport(logs, failures) ?: return@forEach
+            modules.forEach { module ->
+                if (!module.isDirectory) return@forEach
+                val found = listOrReport(module, failures) { file ->
+                    file.isFile && file.name.endsWith(LOG_SUFFIX)
+                } ?: return@forEach
+                found.forEach { file ->
+                    out += RuntimeLog(
+                        relative = RUNTIME_PREFIX + safeName(app.name) + "/" +
+                            safeName(module.name) + "/" + safeName(file.name),
+                        file = file,
+                    )
                 }
             }
         }
         return out.sortedBy { it.relative }
+    }
+
+    private fun listOrReport(
+        dir: File,
+        failures: MutableList<String>,
+        predicate: ((File) -> Boolean)? = null,
+    ): Array<File>? {
+        val children = runCatching {
+            if (predicate == null) dir.listFiles() else dir.listFiles { file -> predicate(file) }
+        }.getOrElse { error ->
+            failures += dir.absolutePath + "：" + (error.message ?: "无法列出目录")
+            return null
+        }
+        if (children == null) {
+            failures += dir.absolutePath + "：无法列出目录"
+            return null
+        }
+        return children
     }
 
     private companion object {

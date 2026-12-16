@@ -19,6 +19,7 @@ import top.yukonga.miuix.kmp.basic.Text
 @Composable
 internal fun RestartListRows(
     requests: List<RestartCenter.Request>,
+    enabled: Boolean = true,
     onRestart: (RestartCenter.Request) -> Unit,
 ) {
     Column(Modifier.fillMaxWidth()) {
@@ -50,6 +51,7 @@ internal fun RestartListRows(
                 }
                 MiuixButton(
                     onClick = { onRestart(request) },
+                    enabled = enabled,
                     colors = ButtonDefaults.buttonColors(
                         color = MiuixTheme.colorScheme.primaryContainer,
                         contentColor = MiuixTheme.colorScheme.primary,

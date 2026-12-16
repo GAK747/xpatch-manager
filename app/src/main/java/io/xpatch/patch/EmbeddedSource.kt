@@ -52,7 +52,7 @@ class EmbeddedSource(
     fun locate(): Outcome {
         val candidates = candidates()
         if (candidates.isEmpty()) return Outcome(null, "", emptyList(), emptyList(), emptyList())
-        onLog("内嵌来源：发现 ${candidates.size} 个候选（${candidates.take(4).joinToString("，") { it.name }}）")
+        onLog("内嵌来源：发现 ${candidates.size} 个候选：${candidates.take(4).joinToString("，") { it.name }}")
         val rejected = ArrayList<String>()
         val verified = ArrayList<Verified>()
         val scanned = HashSet<String>()
@@ -60,7 +60,7 @@ class EmbeddedSource(
         if (skipped.isNotEmpty()) {
             onLog(
                 "内嵌来源：跳过体积过小的候选 " +
-                    skipped.take(3).joinToString("，") { "${it.name}（${ratioText(it.uncompressedSize)}%）" },
+                    skipped.take(3).joinToString("，") { "${it.name}：${ratioText(it.uncompressedSize)}%" },
             )
         }
         verifyAll(candidates.filter { isPlausible(it) }, verified, rejected, scanned)
@@ -73,7 +73,7 @@ class EmbeddedSource(
         }
         if (verified.isEmpty()) {
             if (rejected.isNotEmpty()) {
-                onLog("内嵌来源：候选全部淘汰（${rejected.take(3).joinToString("；")}）")
+                onLog("内嵌来源：候选全部淘汰：${rejected.take(3).joinToString("；")}")
             }
             return Outcome(null, "", candidates.map { it.name }, rejected, unproven.toList())
         }
@@ -131,7 +131,7 @@ class EmbeddedSource(
         }.getOrDefault(false)
         if (!installable) {
             target.delete()
-            rejected += describe(entry, "不是安装包（缺少 AndroidManifest.xml 或 classes*.dex）")
+            rejected += describe(entry, "不是安装包：缺少 AndroidManifest.xml 或 classes*.dex")
             return null
         }
         val innerPackage = runCatching { packageNameOf(target) }.getOrNull().orEmpty()
@@ -194,17 +194,17 @@ class EmbeddedSource(
             hits++
         }
         if (skipped > 0) {
-            onLog("内嵌来源：${candidate.name} 跳过 $skipped 个引导桩 dex（外层是框架桩或缺失、内嵌包是宿主代码，classes*.dex）")
+            onLog("内嵌来源：${candidate.name} 跳过 $skipped 个引导桩 dex：外层是框架桩或缺失、内嵌包是宿主代码，classes*.dex")
         }
         val stubHits = countStrippedBootDex(sizes, crcs)
         if (stubHits > 0) {
-            onLog("内嵌来源：${candidate.name} 命中 $stubHits 个已剥离引导桩（外层该路径是框架桩、内嵌包是宿主代码，互为原始包证据）")
+            onLog("内嵌来源：${candidate.name} 命中 $stubHits 个已剥离引导桩：外层该路径是框架桩、内嵌包是宿主代码，互为原始包证据")
         }
         if (missing == 0 && dexHits == 0 && stubHits == 0) {
             return Verdict(hits, "内嵌包一个 dex 都没命中，无法证明它是同一份代码")
         }
         if (missing == 0) return Verdict(hits, null)
-        return Verdict(hits, "与外层有 $missing 个条目不一致（如 ${samples.joinToString("，")}）")
+        return Verdict(hits, "与外层有 $missing 个条目不一致，如 ${samples.joinToString("，")}")
     }
 
     private fun countStrippedBootDex(sizes: Map<String, Long>, crcs: Map<String, Long>): Int {
@@ -228,7 +228,7 @@ class EmbeddedSource(
         }
         verified.forEach { candidate -> if (candidate !== best) runCatching { candidate.file.delete() } }
         onLog(
-            "内嵌来源：采用 ${best.entry.name}（${best.entry.uncompressedSize / 1024 / 1024} MB，" +
+            "内嵌来源：采用 ${best.entry.name}（${PatchLog.mb(best.entry.uncompressedSize)}，" +
                 "V3 命中 ${best.hits} 条，体积比 ${ratioText(best.entry.uncompressedSize)}%）",
         )
         return Outcome(best.file, best.entry.name, candidates.map { it.name }, rejected, unproven.toList())
@@ -336,7 +336,7 @@ class EmbeddedSource(
         require(remaining == 0L) { "内嵌包数据不完整" }
     }
 
-    private fun describe(entry: Entry, reason: String): String = "${entry.name}（$reason）"
+    private fun describe(entry: Entry, reason: String): String = "${entry.name}：$reason"
 
     private fun ratioText(size: Long): String =
         "%.1f".format(size * 100.0 / source.length().coerceAtLeast(1L))

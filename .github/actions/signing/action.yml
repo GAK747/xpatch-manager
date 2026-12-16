@@ -1,0 +1,43 @@
+name: Prepare signing
+description: 解码发布密钥并把签名参数写入环境变量
+
+inputs:
+  keystore-base64:
+    description: 发布密钥库的 base64
+    required: true
+  store-password:
+    description: 发布密钥库口令
+    required: true
+  key-alias:
+    description: 发布密钥别名
+    required: true
+  key-password:
+    description: 发布密钥口令，留空回退到密钥库口令
+    required: false
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - name: Prepare keystore
+      shell: bash
+      env:
+        KEYSTORE_BASE64: ${{ inputs.keystore-base64 }}
+        STORE_PASSWORD: ${{ inputs.store-password }}
+        KEY_ALIAS: ${{ inputs.key-alias }}
+        KEY_PASSWORD: ${{ inputs.key-password }}
+      run: |
+        set -euo pipefail
+        test -n "$KEYSTORE_BASE64"
+        test -n "$STORE_PASSWORD"
+        test -n "$KEY_ALIAS"
+        keystore="$RUNNER_TEMP/signing/release.p12"
+        install -d -m 700 "$RUNNER_TEMP/signing"
+        printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$keystore"
+        test -s "$keystore"
+        {
+          echo "XP_RELEASE_STORE_FILE=$keystore"
+          echo "XP_RELEASE_STORE_PASSWORD=$STORE_PASSWORD"
+          echo "XP_RELEASE_KEY_ALIAS=$KEY_ALIAS"
+          echo "XP_RELEASE_KEY_PASSWORD=${KEY_PASSWORD:-$STORE_PASSWORD}"
+        } >> "$GITHUB_ENV"

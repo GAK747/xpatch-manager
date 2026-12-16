@@ -301,7 +301,7 @@ public class AppEntry extends AppComponentFactory {
             if (!ensureDir(dir) || !appendFile(new File(dir, "bootstrap.log"), text)) {
                 String dataDir = info != null ? info.dataDir : null;
                 if (dataDir != null) {
-                    File fallback = new File(dataDir, "xpa".concat("tch-logs"));
+                    File fallback = new File(dataDir, "files/xpatch-logs");
                     if (ensureDir(fallback)) {
                         appendFile(new File(fallback, "bootstrap.log"), text);
                     }
@@ -536,5 +536,4 @@ public class AppEntry extends AppComponentFactory {
         }
     }
 }
-
 

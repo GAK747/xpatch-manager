@@ -1,15 +1,19 @@
 package io.xpatch.data
 
+import android.content.Context
 import android.os.Build
 import android.os.Environment
 import android.os.ParcelFileDescriptor
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileInputStream
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
+import java.nio.file.Files
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -17,10 +21,13 @@ import java.util.Locale
 class RuntimeLogStore(
     val userId: Int = UserDirectory.currentUserId(),
     pfdReader: ((String) -> ParcelFileDescriptor?)? = null,
+    context: Context? = null,
 ) {
 
     private val privilegedReader: ((String) -> ParcelFileDescriptor?)? = pfdReader
 
+    private val accessChecker: (() -> Boolean)? =
+        context?.let { ctx -> { PermissionCenter.storageAccessGranted(ctx) } }
 
     val isCurrentUser: Boolean get() = userId == UserDirectory.currentUserId()
 
@@ -43,8 +50,7 @@ class RuntimeLogStore(
         val message: String,
         val detail: String,
         val sourcePath: String,
-        val lineNumber: Int,
-        val incomplete: Boolean,
+        val byteOffset: Int,
     ) {
         val framework: Boolean get() = module == FRAMEWORK_MODULE
 
@@ -87,12 +93,9 @@ class RuntimeLogStore(
     class LogCursor internal constructor(
         internal val files: List<FileCursor>,
         internal val failures: MutableList<Failure>,
-        internal val truncated: Boolean,
         internal var shellReader: ShellReader? = null,
     ) {
         val fileCount: Int get() = files.size
-
-        val viaShell: Boolean get() = shellReader != null || files.any { it.viaShell }
 
         internal fun hasMore(): Boolean = files.any { !it.exhausted && it.cursor > 0L }
 
@@ -106,9 +109,7 @@ class RuntimeLogStore(
         val headTruncated: Boolean,
         val failures: List<Failure>,
         val readAtMillis: Long,
-    ) {
-        val totalLoaded: Int get() = entries.size
-    }
+    )
 
     data class Snapshot(
         val entries: List<Entry>,
@@ -120,10 +121,6 @@ class RuntimeLogStore(
         val sources: Set<LogSourceKind> = emptySet(),
     ) {
         val totalLoaded: Int get() = entries.size
-
-        val appCount: Int get() = entries.mapTo(HashSet<String>()) { it.target }.size
-
-        val moduleCount: Int get() = entries.mapTo(HashSet<String>()) { it.module }.size
 
         val loadedFiles: Int get() = entries.mapTo(HashSet<String>()) { it.sourcePath }.size
 
@@ -144,15 +141,15 @@ class RuntimeLogStore(
         fun read(command: String): String?
     }
 
-    fun hasAccess(): Boolean =
-        Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager()
+    fun hasAccess(): Boolean = accessChecker?.invoke()
+        ?: (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager())
 
     fun openCursor(targets: Collection<String>): LogCursor {
         val failures = ArrayList<Failure>()
         val files = ArrayList<FileCursor>()
         collectLocalFiles(targets, files, failures)
         files.sortWith(compareByDescending<FileCursor> { it.path })
-        return LogCursor(files, failures, truncated = false)
+        return LogCursor(files, failures)
     }
 
     private fun collectLocalFiles(
@@ -181,25 +178,19 @@ class RuntimeLogStore(
             (pageBytes / pending.size).coerceAtLeast(MIN_SLICE_BYTES)
         }
         val entries = ArrayList<Entry>(budget / 128)
-        var truncated = cursor.truncated
+        var truncated = false
 
         val results = IoPool.map(pending) { file -> readSlice(file, budget) }
         for (result in results) {
             val file = result.item
             if (!result.ok) {
-                addFailure(cursor.failures, file.path, reasonOf(result.error ?: RuntimeException("未知错误")))
+                addFailure(cursor.failures, file.path, reasonOf(result.error!!))
                 continue
             }
             val slice = result.value ?: continue
             entries += slice.entries
-            truncated = truncated || slice.truncated
-            if (slice.bytesRead > 0) file.cursor -= slice.bytesRead
-            if (file.cursor <= 0L) {
-                file.cursor = 0L
-                file.exhausted = true
-            } else if (slice.bytesRead <= 0L) {
-                file.exhausted = true
-            }
+            truncated = truncated || slice.headTruncated
+            advance(file, slice)
         }
 
         Page(
@@ -237,7 +228,12 @@ class RuntimeLogStore(
             loadNextPage(current.cursor, pageBytes)
         }
         if (page.entries.isEmpty() && page.done) {
-            return current.copy(done = true, readAtMillis = page.readAtMillis)
+            return current.copy(
+                done = true,
+                headTruncated = current.headTruncated || page.headTruncated,
+                failures = page.failures,
+                readAtMillis = page.readAtMillis,
+            )
         }
         val merged = ArrayList<Entry>(current.entries.size + page.entries.size)
         merged += current.entries
@@ -252,48 +248,74 @@ class RuntimeLogStore(
         )
     }
 
-    private data class Slice(val entries: List<Entry>, val truncated: Boolean, val bytesRead: Long)
+    private data class Slice(
+        val entries: List<Entry>,
+        val headTruncated: Boolean,
+        val bytesRead: Long,
+    )
+
+    private fun advance(file: FileCursor, slice: Slice) {
+        if (slice.bytesRead > 0L) file.cursor -= slice.bytesRead
+        if (file.cursor <= 0L) {
+            file.cursor = 0L
+            file.exhausted = true
+        } else if (slice.bytesRead <= 0L) {
+            file.exhausted = true
+        }
+    }
 
     private fun readSlice(file: FileCursor, maxBytes: Int): Slice? {
         RandomAccessFile(file.path, "r").use { raf ->
             val end = file.cursor
             if (end <= 0L) return null
             val start = (end - maxBytes).coerceAtLeast(0L)
-            val size = (end - start).toInt()
-            if (size <= 0) return null
-
-            val bytes = ByteArray(size)
-            raf.seek(start)
-            raf.readFully(bytes)
-
+            val window = (end - start).toInt()
+            if (window <= 0) return null
             val aligned = start == 0L || startsAtLineBoundary(raf, start)
-            return sliceFromBytes(bytes, aligned, start, file)
+            val bytes = readWindow(raf, start, end, window)
+            if (bytes.isEmpty()) return null
+            return sliceFromBytes(bytes, window, aligned, start, file)
         }
+    }
+
+    private fun readWindow(raf: RandomAccessFile, start: Long, end: Long, window: Int): ByteArray {
+        val bytes = ByteArray(window)
+        raf.seek(start)
+        raf.readFully(bytes)
+        val length = raf.length()
+        if (length <= end) return bytes
+        val extra = (length - end).coerceAtMost(TAIL_BYTES.toLong()).toInt()
+        val tail = ByteArray(extra)
+        raf.seek(end)
+        val read = raf.read(tail)
+        if (read <= 0) return bytes
+        val next = tail.indexOf(NEWLINE)
+        val cut = if (next >= 0) next + 1 else read
+        return bytes + tail.copyOf(cut)
     }
 
     private fun sliceFromBytes(
         bytes: ByteArray,
+        window: Int,
         aligned: Boolean,
         absoluteStart: Long,
         file: FileCursor,
     ): Slice {
-        if (bytes.isEmpty()) return Slice(emptyList(), true, 0L)
-        val size = bytes.size.toLong()
+        if (bytes.isEmpty()) return Slice(emptyList(), false, 0L)
 
         var base = 0
         if (!aligned) {
             val firstBreak = bytes.indexOf(NEWLINE)
-            if (firstBreak < 0) return Slice(emptyList(), true, size)
+            if (firstBreak < 0) return Slice(emptyList(), true, window.toLong())
             base = firstBreak + 1
         }
 
         var endIndex = bytes.size
-        val tailCut = bytes[endIndex - 1] != NEWLINE
-        if (tailCut) {
+        if (bytes[endIndex - 1] != NEWLINE) {
             val lastBreak = bytes.lastIndexOf(NEWLINE)
             endIndex = if (lastBreak < base) base else lastBreak + 1
         }
-        if (endIndex <= base) return Slice(emptyList(), true, size)
+        if (endIndex <= base) return Slice(emptyList(), true, window.toLong())
 
         val parsed = parseBlock(
             bytes = bytes,
@@ -303,9 +325,9 @@ class RuntimeLogStore(
             target = file.target,
             module = file.module,
             absoluteStart = absoluteStart,
+            fileTag = file.totalBytes,
         )
-        val consumed = if (aligned) size else size - base
-        return Slice(parsed, tailCut, consumed)
+        return Slice(parsed, false, (window - base).coerceAtLeast(0).toLong())
     }
 
     private fun startsAtLineBoundary(raf: RandomAccessFile, offset: Long): Boolean {
@@ -363,10 +385,12 @@ class RuntimeLogStore(
         target: String,
         module: String,
         absoluteStart: Long,
+        fileTag: Long,
     ): List<Entry> {
         val format = SimpleDateFormat(STAMP_PATTERN, Locale.US)
         format.isLenient = false
         val result = ArrayList<Entry>()
+        val idPrefix = path + "#" + fileTag + "@"
 
         var lineStart = base
         var stamp: String? = null
@@ -377,31 +401,24 @@ class RuntimeLogStore(
         fun flush() {
             val header = stamp ?: return
             val parsed = runCatching { format.parse(header) }.getOrNull()
-            val complete = parsed != null && header.length >= STAMP_LENGTH
             result += Entry(
-                id = path + "@" + offset,
+                id = idPrefix + offset,
                 timeMillis = parsed?.time ?: 0L,
                 day = header.take(10),
-                timeText = when {
-                    header.length >= 19 -> header.substring(5, 10) + " " + header.substring(11, 19)
-                    header.length > 11 -> header.substring(11)
-                    else -> header
-                },
+                timeText = header.substring(5, 10) + " " + header.substring(11, 19),
                 module = module,
                 target = target,
                 message = message,
                 detail = detail.toString(),
                 sourcePath = path,
-                lineNumber = offset,
-                incomplete = !complete,
+                byteOffset = offset,
             )
         }
 
         var cursor = base
         while (cursor < end) {
-            if (bytes[cursor] == NEWLINE || cursor == end - 1) {
-                val lineEnd = if (bytes[cursor] == NEWLINE) cursor else end
-                val line = String(bytes, lineStart, lineEnd - lineStart, Charsets.UTF_8)
+            if (bytes[cursor] == NEWLINE) {
+                val line = String(bytes, lineStart, cursor - lineStart, Charsets.UTF_8)
                     .let { if (it.endsWith("\r")) it.dropLast(1) else it }
                 val header = headerStamp(line)
                 if (header != null) {
@@ -429,6 +446,7 @@ class RuntimeLogStore(
     ): List<Failure> = withContext(Dispatchers.IO) {
         val failures = ArrayList<Failure>()
         val files = ArrayList<FileCursor>()
+        val context = currentCoroutineContext()
         if (targets.isEmpty()) {
             childrenOf(dataRoot(), failures)?.forEach { appDir ->
                 collectFiles(File(appDir, LOG_DIR), appDir.name, files, failures)
@@ -438,17 +456,65 @@ class RuntimeLogStore(
         }
         files.sortWith(compareByDescending<FileCursor> { it.path })
         files.forEach { file ->
+            context.ensureActive()
+            val cached = cachedEntriesOf(file)
+            if (cached != null) {
+                if (cached.isNotEmpty()) onChunk(cached)
+                return@forEach
+            }
+            val scanned = ArrayList<Entry>()
             while (file.cursor > 0L) {
+                context.ensureActive()
                 val slice = runCatching { readSlice(file, chunkBytes) }.getOrElse { error ->
                     addFailure(failures, file.path, reasonOf(error))
                     null
                 } ?: break
-                if (slice.entries.isNotEmpty()) onChunk(slice.entries)
+                if (slice.entries.isNotEmpty()) {
+                    scanned += slice.entries
+                    onChunk(slice.entries)
+                }
                 if (slice.bytesRead <= 0L) break
                 file.cursor -= slice.bytesRead
             }
+            cacheEntriesOf(file, scanned)
         }
         failures.toList()
+    }
+
+    private data class ScanCache(val size: Long, val modified: Long, val entries: List<Entry>)
+
+    private val scanCache = LinkedHashMap<String, ScanCache>()
+    private var scanCacheTotal = 0
+
+    private fun cachedEntriesOf(file: FileCursor): List<Entry>? {
+        val probe = File(file.path)
+        val size = probe.length()
+        val modified = probe.lastModified()
+        synchronized(scanCache) {
+            val cached = scanCache[file.path] ?: return null
+            if (cached.size != size || cached.modified != modified) {
+                scanCache.remove(file.path)
+                scanCacheTotal -= cached.entries.size
+                return null
+            }
+            file.cursor = 0L
+            file.exhausted = true
+            return cached.entries
+        }
+    }
+
+    private fun cacheEntriesOf(file: FileCursor, entries: List<Entry>) {
+        if (entries.isEmpty()) return
+        val probe = File(file.path)
+        synchronized(scanCache) {
+            val previous = scanCache.put(file.path, ScanCache(probe.length(), probe.lastModified(), entries))
+            scanCacheTotal += entries.size - (previous?.entries?.size ?: 0)
+            while (scanCacheTotal > MAX_SCAN_CACHE_ENTRIES && scanCache.isNotEmpty()) {
+                val oldest = scanCache.entries.iterator()
+                scanCacheTotal -= oldest.next().value.entries.size
+                oldest.remove()
+            }
+        }
     }
 
     private fun collectFiles(
@@ -471,27 +537,6 @@ class RuntimeLogStore(
                 )
             }
         }
-    }
-
-    suspend fun clear(): ClearResult = withContext(Dispatchers.IO) {
-        val failures = mutableListOf<Failure>()
-        val apps = HashSet<String>()
-        var deletedFiles = 0
-        logRoots().forEach { root ->
-            childrenOf(root, failures)?.forEach { appDir ->
-                val logsDir = File(appDir, LOG_DIR)
-                if (!logsDir.isDirectory) return@forEach
-                apps += appDir.absolutePath
-                runCatching { deleteTree(logsDir, failures) }
-                    .onSuccess { deletedFiles += it }
-                    .onFailure { addFailure(failures, logsDir.absolutePath, reasonOf(it)) }
-            }
-        }
-        ClearResult(
-            deletedFiles = deletedFiles,
-            affectedApps = apps.size,
-            failed = failures.toList(),
-        )
     }
 
     data class LogFileInfo(
@@ -569,23 +614,18 @@ class RuntimeLogStore(
         unique.forEach { path ->
             val file = File(path)
             if (!file.isFile) return@forEach
-            val ok = runCatching { file.delete() }.getOrDefault(false)
-            if (ok) {
-                deletedFiles++
-                val segments = file.absolutePath.split(File.separatorChar)
-                val pkgIndex = segments.indexOfFirst { it.contains('.') && it != "Android" && it != "data" && it != "media" }
-                if (pkgIndex >= 0) apps += segments[pkgIndex]
-            } else {
-                addFailure(failures, path, "删除失败（文件被占用或无权限）")
-            }
+            if (!deleteOrReport(file, failures)) return@forEach
+            deletedFiles++
+            val segments = file.absolutePath.split(File.separatorChar)
+            val pkgIndex = segments.indexOfFirst { it.contains('.') && it != "Android" && it != "data" && it != "media" }
+            if (pkgIndex >= 0) apps += segments[pkgIndex]
         }
         unique.map { File(it).parentFile }.filterNotNull().distinct().forEach { dir ->
-            runCatching {
-                if (dir.isDirectory && dir.listFiles().isNullOrEmpty()) {
-                    dir.delete()
-                    val parent = dir.parentFile
-                    if (parent != null && parent.isDirectory && parent.listFiles().isNullOrEmpty()) parent.delete()
-                }
+            if (!dir.isDirectory || !dir.list().isNullOrEmpty()) return@forEach
+            if (!deleteOrReport(dir, failures)) return@forEach
+            val parent = dir.parentFile
+            if (parent != null && parent.isDirectory && parent.list().isNullOrEmpty()) {
+                deleteOrReport(parent, failures)
             }
         }
         ClearResult(
@@ -595,46 +635,15 @@ class RuntimeLogStore(
         )
     }
 
-    @Deprecated("改用 exportTo() 或导出侧 stream()，避免拼接超大字符串")
-    fun export(entries: List<Entry>): String {
-        val builder = StringBuilder(entries.size * 96)
-        entries.forEachIndexed { index, entry ->
-            if (index > 0) builder.append('\n')
-            builder.append(entry.fullText)
-        }
-        return builder.toString()
+    private fun deleteOrReport(file: File, failures: MutableList<Failure>): Boolean {
+        val error = runCatching { Files.delete(file.toPath()) }.exceptionOrNull()
+        if (error == null) return true
+        addFailure(failures, file.absolutePath, reasonOf(error))
+        return false
     }
 
     fun exportTo(entries: Iterable<Entry>, sink: (String) -> Unit) {
         entries.forEach { sink(it.fullText) }
-    }
-
-
-    suspend fun loadViaShell(
-        reader: ShellReader,
-        fileReader: FileReader,
-        targets: Collection<String>,
-    ): Snapshot? = withContext(Dispatchers.IO) {
-        loadShellSnapshot(
-            reader = reader,
-            fileReader = fileReader,
-            targets = targets,
-            includeExternal = true,
-            includePrivate = true,
-        )
-    }
-
-    suspend fun loadPrivateViaShell(
-        reader: ShellReader,
-        targets: Collection<String>,
-    ): Snapshot? = withContext(Dispatchers.IO) {
-        loadShellSnapshot(
-            reader = reader,
-            fileReader = null,
-            targets = targets,
-            includeExternal = false,
-            includePrivate = true,
-        )
     }
 
     suspend fun loadFirstPageMerged(
@@ -652,7 +661,7 @@ class RuntimeLogStore(
         collectPrivateShellFiles(reader, targets, files)
         if (files.isEmpty()) return@withContext null
         files.sortWith(compareByDescending<FileCursor> { it.path })
-        val cursor = LogCursor(files, failures, truncated = false, shellReader = reader)
+        val cursor = LogCursor(files, failures, shellReader = reader)
         val page = readNextShellPage(reader, cursor, pageBytes, fileReader)
         Snapshot(
             entries = page.entries.sortedByDescending { it.timeMillis },
@@ -663,59 +672,6 @@ class RuntimeLogStore(
             readAtMillis = page.readAtMillis,
             sources = sourcesOf(cursor),
         )
-    }
-
-    suspend fun loadNextViaShell(
-        reader: ShellReader,
-        cursor: LogCursor,
-        pageBytes: Int = PAGE_BYTES,
-    ): Snapshot = withContext(Dispatchers.IO) {
-        if (cursor.shellReader == null) cursor.shellReader = reader
-        val page = readNextShellPage(reader, cursor, pageBytes, fileReader = null)
-        Snapshot(
-            entries = page.entries.sortedByDescending { it.timeMillis },
-            cursor = page.cursor,
-            done = page.done,
-            headTruncated = page.headTruncated,
-            failures = page.failures,
-            readAtMillis = page.readAtMillis,
-            sources = sourcesOf(cursor),
-        )
-    }
-
-    private fun loadShellSnapshot(
-        reader: ShellReader,
-        fileReader: FileReader?,
-        targets: Collection<String>,
-        includeExternal: Boolean,
-        includePrivate: Boolean,
-    ): Snapshot? {
-        val cursor = openShellCursor(reader, targets, includeExternal, includePrivate)
-        if (cursor.files.isEmpty()) return null
-        val page = readNextShellPage(reader, cursor, PAGE_BYTES, fileReader)
-        return Snapshot(
-            entries = page.entries.sortedByDescending { it.timeMillis },
-            cursor = page.cursor,
-            done = page.done,
-            headTruncated = page.headTruncated,
-            failures = page.failures,
-            readAtMillis = page.readAtMillis,
-            sources = sourcesOf(cursor),
-        )
-    }
-
-    private fun openShellCursor(
-        reader: ShellReader,
-        targets: Collection<String>,
-        includeExternal: Boolean,
-        includePrivate: Boolean,
-    ): LogCursor {
-        val failures = mutableListOf<Failure>()
-        val files = mutableListOf<FileCursor>()
-        if (includeExternal) collectExternalShellFiles(reader, targets, files)
-        if (includePrivate) collectPrivateShellFiles(reader, targets, files)
-        files.sortWith(compareByDescending<FileCursor> { it.path })
-        return LogCursor(files, failures, truncated = false, shellReader = reader)
     }
 
     private fun collectExternalShellFiles(
@@ -803,39 +759,20 @@ class RuntimeLogStore(
             (pageBytes / pending.size).coerceAtLeast(MIN_SLICE_BYTES)
         }
         val entries = ArrayList<Entry>(budget / 128)
-        var truncated = cursor.truncated
+        var truncated = false
 
         for (file in pending) {
-            if (!file.viaShell) {
-                val slice = runCatching { readSlice(file, budget) }.getOrElse { error ->
-                    addFailure(cursor.failures, file.path, reasonOf(error))
-                    null
-                } ?: continue
-                entries += slice.entries
-                truncated = truncated || slice.truncated
-                if (slice.bytesRead > 0) file.cursor -= slice.bytesRead
-                if (file.cursor <= 0L) {
-                    file.cursor = 0L
-                    file.exhausted = true
-                } else if (slice.bytesRead <= 0L) {
-                    file.exhausted = true
-                }
-                continue
-            }
-            val slice = runCatching { readSliceViaShell(reader, fileReader, file, budget) }
-                .getOrElse { error ->
-                    addFailure(cursor.failures, file.path, reasonOf(error))
-                    null
-                } ?: continue
+            val slice = if (file.viaShell) {
+                runCatching { readSliceViaShell(reader, fileReader, file, budget) }
+            } else {
+                runCatching { readSlice(file, budget) }
+            }.getOrElse { error ->
+                addFailure(cursor.failures, file.path, reasonOf(error))
+                null
+            } ?: continue
             entries += slice.entries
-            truncated = truncated || slice.truncated
-            if (slice.bytesRead > 0) file.cursor -= slice.bytesRead
-            if (file.cursor <= 0L) {
-                file.cursor = 0L
-                file.exhausted = true
-            } else if (slice.bytesRead <= 0L) {
-                file.exhausted = true
-            }
+            truncated = truncated || slice.headTruncated
+            advance(file, slice)
         }
 
         return Page(
@@ -852,14 +789,27 @@ class RuntimeLogStore(
         val end = file.cursor
         if (end <= 0L) return null
         val start = (end - maxBytes).coerceAtLeast(0L)
-        val size = (end - start).toInt()
-        if (size <= 0) return null
+        val window = (end - start).toInt()
+        if (window <= 0) return null
         return withPfd(file.path) { channel ->
-            val bytes = readFullyAt(channel, start, size)
-            if (bytes.isEmpty()) {
-                Slice(entries = emptyList(), truncated = true, bytesRead = 0L)
+            val extra = (channel.size() - end).coerceIn(0L, TAIL_BYTES.toLong()).toInt()
+            val raw = readFullyAt(channel, start, window + extra)
+            if (raw.isEmpty()) {
+                Slice(entries = emptyList(), headTruncated = false, bytesRead = 0L)
             } else {
-                sliceFromBytes(bytes, startsAtLineBoundary(channel, start), start, file)
+                val bytes = if (raw.size <= window || raw[window - 1] == NEWLINE) {
+                    raw
+                } else {
+                    val next = (window until raw.size).firstOrNull { raw[it] == NEWLINE }
+                    if (next == null) raw else raw.copyOf(next + 1)
+                }
+                sliceFromBytes(
+                    bytes = bytes,
+                    window = minOf(window, bytes.size),
+                    aligned = startsAtLineBoundary(channel, start),
+                    absoluteStart = start,
+                    file = file,
+                )
             }
         }
     }
@@ -875,14 +825,13 @@ class RuntimeLogStore(
 
         readSliceViaPfd(file, maxBytes)?.let { return it }
 
-
         if (end == file.totalBytes && end <= maxBytes) {
             val content = fileReader?.read(file.path, end.toInt())
                 ?: reader.read("cat ${shellQuote(file.path)} 2>/dev/null")
             if (!content.isNullOrEmpty()) {
                 val bytes = content.toByteArray(Charsets.UTF_8)
                 if (bytes.isNotEmpty()) {
-                    return sliceFromBytes(bytes, aligned = true, absoluteStart = 0L, file = file)
+                    return sliceFromBytes(bytes, bytes.size, true, 0L, file)
                         .copy(bytesRead = end)
                 }
             }
@@ -896,7 +845,7 @@ class RuntimeLogStore(
             val raw = readShellRange(reader, file.path, 0L, size) ?: return null
             val bytes = raw.toByteArray(Charsets.UTF_8)
             if (bytes.isEmpty()) return null
-            return sliceFromBytes(bytes, aligned = true, absoluteStart = 0L, file = file)
+            return sliceFromBytes(bytes, bytes.size, true, 0L, file)
         }
 
         val raw = readShellRange(reader, file.path, start - 1, size + 1) ?: return null
@@ -907,6 +856,7 @@ class RuntimeLogStore(
         if (bytes.isEmpty()) return null
         return sliceFromBytes(
             bytes = bytes,
+            window = bytes.size,
             aligned = aligned,
             absoluteStart = if (aligned) start else start - 1,
             file = file,
@@ -959,8 +909,6 @@ class RuntimeLogStore(
 
     private fun logRootFor(target: String): File = File(dataRoot(), target)
 
-    private fun logRoots(): List<File> = listOf(dataRoot()).filter { it.isDirectory }
-
     private fun childrenOf(dir: File, failures: MutableCollection<Failure>): Array<File>? =
         runCatching { dir.listFiles() ?: error("无法列出目录") }.getOrElse {
             addFailure(failures, dir.absolutePath, reasonOf(it))
@@ -976,38 +924,12 @@ class RuntimeLogStore(
             null
         }?.sortedBy { it.name }
 
-    private fun deleteTree(file: File, failures: MutableList<Failure>): Int {
-        var count = 0
-        if (file.isDirectory) {
-            val children = file.listFiles()
-            if (children == null) {
-                addFailure(failures, file.absolutePath, "无法列出目录")
-            } else {
-                children.forEach { child ->
-                    if (child.isDirectory) {
-                        count += deleteTree(child, failures)
-                    } else if (child.delete()) {
-                        count++
-                    } else {
-                        addFailure(failures, child.absolutePath, "删除失败")
-                    }
-                }
-            }
-            if (!file.delete()) addFailure(failures, file.absolutePath, "删除失败")
-        } else if (file.delete()) {
-            count++
-        } else {
-            addFailure(failures, file.absolutePath, "删除失败")
-        }
-        return count
-    }
-
     private fun addFailure(failures: MutableCollection<Failure>, path: String, reason: String) {
         if (failures.size < MAX_FAILURES) failures += Failure(path, reason)
     }
 
     private fun reasonOf(error: Throwable): String =
-        error.message?.take(REASON_LIMIT) ?: error.javaClass.simpleName
+        error.message?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName
 
     private fun headerStamp(line: String): String? {
         if (!line.startsWith("[")) return null
@@ -1051,7 +973,8 @@ class RuntimeLogStore(
         private const val STAMP_PATTERN = "yyyy-MM-dd'T'HH:mm:ss.SSS"
         private const val STAMP_LENGTH = 23
         private const val MAX_FAILURES = 20
-        private const val REASON_LIMIT = 120
+        private const val TAIL_BYTES = 8 * 1024
+        private const val MAX_SCAN_CACHE_ENTRIES = 20_000
         private const val NEWLINE: Byte = 0x0A
     }
 }

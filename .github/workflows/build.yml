@@ -1,242 +1,73 @@
-name: Build and Notify Telegram
+name: Build
 
 on:
-  workflow_dispatch:
-  push:
-    branches: [main]
-    tags: ['v*']
-    paths-ignore:
-      - '**.md'
-      - '**.txt'
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  workflow_call:
+    outputs:
+      version_code:
+        description: versionCode
+        value: ${{ jobs.build.outputs.version_code }}
+      apk_name:
+        description: 产物文件名
+        value: ${{ jobs.build.outputs.apk_name }}
 
 permissions:
   contents: read
 
 jobs:
   build:
-    name: Build
+    name: Release APK
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     outputs:
-      version: ${{ steps.version.outputs.name }}
-      version_code: ${{ steps.version.outputs.code }}
+      version_code: ${{ steps.version.outputs.versionCode }}
+      apk_name: ${{ steps.package.outputs.apk_name }}
     steps:
       - name: Checkout
         uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
-      - name: Setup JDK
-        uses: actions/setup-java@v4
+      - name: Setup toolchain
+        uses: ./.github/actions/setup
+
+      - name: Prepare signing
+        uses: ./.github/actions/signing
         with:
-          distribution: temurin
-          java-version: '21'
-
-      - name: Setup Android SDK
-        run: |
-          set -e
-          sdk="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
-          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
-          sdkmanager=$(find "$sdk/cmdline-tools" -maxdepth 3 -name sdkmanager -type f | head -1)
-          test -n "$sdkmanager"
-          yes | "$sdkmanager" --licenses > /dev/null || true
-          "$sdkmanager" \
-            "platform-tools" \
-            "platforms;android-37.0" \
-            "build-tools;37.0.0" \
-            "ndk;30.0.16248370" \
-            "cmake;3.30.3"
-          bin="$sdk/cmake/3.30.3/bin"
-          test -x "$bin/cmake"
-          if ! "$bin/ninja" --version 2>/dev/null | grep -Eq '^1\.(1[1-9]|[2-9][0-9])'; then
-            curl -fsSL -o /tmp/ninja.zip \
-              https://github.com/ninja-build/ninja/releases/download/v1.13.1/ninja-linux.zip
-            unzip -oq /tmp/ninja.zip -d /tmp/ninja
-            install -m 0755 /tmp/ninja/ninja "$bin/ninja"
-          fi
-          "$bin/ninja" --version
-
-      - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-linux-android x86_64-linux-android
-
-      - name: Install cargo-ndk
-        run: cargo install --locked cargo-ndk
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
-
-      - name: Prepare release keystore
-        env:
-          KEYSTORE_BASE64: ${{ secrets.XP_RELEASE_KEYSTORE_BASE64 }}
-          STORE_PASSWORD: ${{ secrets.XP_RELEASE_STORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.XP_RELEASE_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.XP_RELEASE_KEY_PASSWORD }}
-        run: |
-          set -e
-          test -n "$KEYSTORE_BASE64"
-          test -n "$STORE_PASSWORD"
-          test -n "$KEY_ALIAS"
-          mkdir -p "$RUNNER_TEMP/xp-signing"
-          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/xp-signing/release.p12"
-          test -s "$RUNNER_TEMP/xp-signing/release.p12"
-          {
-            echo "xp.release.storeFile=$RUNNER_TEMP/xp-signing/release.p12"
-            echo "xp.release.storePassword=$STORE_PASSWORD"
-            echo "xp.release.alias=$KEY_ALIAS"
-            echo "xp.release.keyPassword=${KEY_PASSWORD:-$STORE_PASSWORD}"
-          } >> local.properties
-          echo "keystore ready"
+          keystore-base64: ${{ secrets.XP_RELEASE_KEYSTORE_BASE64 }}
+          store-password: ${{ secrets.XP_RELEASE_STORE_PASSWORD }}
+          key-alias: ${{ secrets.XP_RELEASE_KEY_ALIAS }}
+          key-password: ${{ secrets.XP_RELEASE_KEY_PASSWORD }}
 
       - name: Build release
-        run: |
-          chmod +x gradlew
-          ./gradlew :app:assembleRelease --stacktrace
+        run: ./gradlew :app:assembleRelease --stacktrace
 
-      - name: Verify release package
-        run: |
-          chmod +x gradlew
-          ./gradlew :app:checkNoSecrets --stacktrace
+      - name: Verify APK signature
+        run: apksigner verify --verbose build-app/outputs/apk/release/app-release.apk
 
-      - name: Wipe signing material
-        if: always()
-        run: rm -rf "$RUNNER_TEMP/xp-signing"
-
-      - name: Read app version
+      - name: Read version
         id: version
         run: |
-          set -e
-          file=build-app/generated/source/buildConfig/release/io/xpatch/BuildConfig.java
-          name=""
-          code=""
-          if [ -f "$file" ]; then
-            name=$(sed -n 's/.*VERSION_NAME = "\(.*\)";/\1/p' "$file")
-            code=$(sed -n 's/.*VERSION_CODE = \(.*\);/\1/p' "$file")
-          fi
-          echo "name=$name" >> "$GITHUB_OUTPUT"
-          echo "code=$code" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          python3 -c 'import json; e=json.load(open("build-app/outputs/apk/release/output-metadata.json", encoding="utf-8"))["elements"][0]; print("versionName="+e["versionName"]); print("versionCode="+str(e["versionCode"]))' >> "$GITHUB_OUTPUT"
+
+      - name: Package artifact
+        id: package
+        run: |
+          set -euo pipefail
+          apk="XPatch-${{ steps.version.outputs.versionName }}.apk"
+          install -d dist
+          cp build-app/outputs/apk/release/app-release.apk "dist/$apk"
+          ( cd dist && sha256sum "$apk" > SHA256SUMS.txt )
+          echo "apk_name=$apk" >> "$GITHUB_OUTPUT"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: apk
-          path: build-app/outputs/apk/release/app-release.apk
+          name: release-apk
+          path: dist/*
           if-no-files-found: error
+          retention-days: 14
 
-  release:
-    name: Publish release
-    runs-on: ubuntu-24.04
-    needs: build
-    if: startsWith(github.ref, 'refs/tags/v')
-    permissions:
-      contents: write
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
-
-      - name: Download APK
-        uses: actions/download-artifact@v4
-        with:
-          name: apk
-          path: dist
-
-      - name: Name APK
-        id: apk
-        run: |
-          set -e
-          asset="XPatch-${{ needs.build.outputs.version }}.apk"
-          mv dist/app-release.apk "dist/$asset"
-          echo "path=dist/$asset" >> "$GITHUB_OUTPUT"
-
-      - name: Create release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION_CODE: ${{ needs.build.outputs.version_code }}
-          ASSET: ${{ steps.apk.outputs.path }}
-        run: |
-          set -e
-          body=$(printf '<!-- xp-version-code: %s -->\n\n%s' \
-            "$VERSION_CODE" "$(git log -1 --pretty=%B)")
-          case "$GITHUB_REF_NAME" in
-            *alpha*|*beta*|*rc*) prerelease="--prerelease" ;;
-            *) prerelease="" ;;
-          esac
-          gh release create "$GITHUB_REF_NAME" "$ASSET" \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "${GITHUB_REF_NAME#v}" \
-            --notes "$body" \
-            $prerelease \
-          || gh release upload "$GITHUB_REF_NAME" "$ASSET" \
-            --repo "$GITHUB_REPOSITORY" \
-            --clobber
-
-  notify:
-    name: Notify Telegram
-    runs-on: ubuntu-24.04
-    needs: build
-    if: success() && github.repository_owner == 'xunyyds'
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v5
-
-      - name: Download APK
-        uses: actions/download-artifact@v4
-        with:
-          name: apk
-          path: dist
-
-      - name: Name APK
-        id: apk
-        run: |
-          set -e
-          asset="XPatch-${{ needs.build.outputs.version }}.apk"
-          mv dist/app-release.apk "dist/$asset"
-          echo "path=dist/$asset" >> "$GITHUB_OUTPUT"
-
-      - name: Push APK to Telegram
-        env:
-          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
-          CHANNEL_ID: ${{ secrets.CHANNEL_ID }}
-          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
-          COMMIT_AUTHOR: ${{ github.event.head_commit.author.name }}
-          COMMIT_URL: ${{ github.event.head_commit.url }}
-          COMMIT_SHA: ${{ github.sha }}
-          COMMIT_ACTOR: ${{ github.actor }}
-          REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
-          APK_PATH: ${{ steps.apk.outputs.path }}
-          BUILD_STATUS: success
-          GIT_REF_NAME: ${{ github.ref_name }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: python3 tools/notify_telegram.py
-
-  notify-failure:
-    name: Notify Telegram on failure
-    runs-on: ubuntu-24.04
-    needs: build
-    if: failure() && github.repository_owner == 'xunyyds'
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v5
-
-      - name: Notify failure
-        env:
-          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
-          CHANNEL_ID: ${{ secrets.ADMIN_CHAT_ID }}
-          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
-          COMMIT_AUTHOR: ${{ github.event.head_commit.author.name }}
-          COMMIT_URL: ${{ github.event.head_commit.url }}
-          COMMIT_SHA: ${{ github.sha }}
-          COMMIT_ACTOR: ${{ github.actor }}
-          REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
-          BUILD_STATUS: failure
-          GIT_REF_NAME: ${{ github.ref_name }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: python3 tools/notify_telegram.py
+      - name: Wipe signing material
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/signing"

@@ -1,5 +1,6 @@
 package io.xpatch.ui.screens
 
+import android.app.Activity
 import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.Context
@@ -66,8 +67,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import io.xpatch.BuildConfig
 import io.xpatch.data.BackupArchive
 import io.xpatch.data.CrashStore
@@ -78,6 +77,7 @@ import io.xpatch.data.ExportStore
 import io.xpatch.data.HostCrashImporter
 import io.xpatch.data.ManagerServices
 import io.xpatch.data.ModuleApiStore
+import io.xpatch.data.ModuleGuardStore
 import io.xpatch.data.ModuleUpdate
 import io.xpatch.data.OnlinePackageStore
 import io.xpatch.data.PatchExportRef
@@ -104,6 +104,7 @@ import io.xpatch.ui.components.DialogAction
 import io.xpatch.ui.components.LiquidBottomTabs
 import io.xpatch.ui.components.PatchProgress
 import io.xpatch.ui.components.PatchProgressDialog
+import io.xpatch.ui.components.RestartListRows
 import io.xpatch.ui.components.StandardBottomBar
 import io.xpatch.ui.components.UserTargetDialog
 import io.xpatch.ui.components.UserTargetRows
@@ -156,6 +157,8 @@ import top.yukonga.miuix.kmp.basic.Scaffold as MiuixScaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton as MiuixTextButton
 import top.yukonga.miuix.kmp.basic.TopAppBar as MiuixTopAppBar
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.window.WindowListPopup
 
@@ -198,6 +201,14 @@ fun MainScaffold(
     val scope = rememberCoroutineScope()
 
     val nav = rememberNavigator()
+    val navFlowKey = navFlowKeyOf(nav.page, nav.tab)
+    var lastNavFlowKey by remember { mutableStateOf(navFlowKey) }
+    LaunchedEffect(navFlowKey) {
+        if (navFlowKey != lastNavFlowKey) {
+            lastNavFlowKey = navFlowKey
+            RestartCenter.flush(showDialog = true)
+        }
+    }
     val scrollStore = remember { ScrollStateStore() }
     val saveableStateHolder = rememberSaveableStateHolder()
     val retainedKeys = remember { mutableSetOf<String>() }
@@ -865,6 +876,10 @@ fun MainScaffold(
                     loadRuntimeLogs(logsUser)
                 }
                 requestCatalogRefresh(true, false)
+            } else if (event == Lifecycle.Event.ON_STOP) {
+                if ((lifecycleOwner as? Activity)?.isChangingConfigurations != true) {
+                    RestartCenter.flush(showDialog = false)
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -942,7 +957,7 @@ fun MainScaffold(
         else labelOf(current.module)
     }
 
-    val backdrop = rememberLayerBackdrop()
+    val backdrop = rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.background)
     val miuixBehavior = MiuixScrollBehavior()
     val scrollConnection = miuixBehavior.nestedScrollConnection
 
@@ -1617,6 +1632,7 @@ fun MainScaffold(
                         backdrop = backdrop,
                         glassLevel = settings.liquidGlassLevel,
                         onSelect = { nav.select(it) },
+                        scrollSignal = { miuixBehavior.state.visualContentOffset },
                     )
                 } else {
                     StandardBottomBar(nav.tab) { nav.select(it) }
@@ -1697,6 +1713,17 @@ fun MainScaffold(
                             logsState.apps = setOf(app)
                             logsState.query = module
                             nav.openLogs()
+                        },
+                        onReenableGuard = { event ->
+                            setScopeFor(event.modulePackage, event.appPackage, true, UserDirectory.currentUserId())
+                            ModuleGuardStore.dismiss(context, event.appPackage, event.modulePackage)
+                            RestartCenter.request(
+                                context,
+                                event.appPackage,
+                                event.appLabel,
+                                "已重新启用「" + event.moduleLabel + "」",
+                                UserDirectory.currentUserId(),
+                            )
                         },
                         users = users,
                         viewUser = homeUser,
@@ -2348,10 +2375,9 @@ fun MainScaffold(
                             scope.launch {
                                 DiagLog.add(2, 16)
                                 val ok = withContext(Dispatchers.IO) {
-                                    services.commands.restart(current.app.packageName, scopeUser)
+                                    RestartCenter.restartNow(context, current.app.packageName, scopeUser)
                                 }
                                 DiagLog.add(if (ok) 1 else 3, 16)
-                                if (!ok) showMessage("重启失败")
                                 token++
                             }
                         }
@@ -2808,19 +2834,47 @@ fun MainScaffold(
         }
     }
 
-    val restartRequest by RestartCenter.dialog.collectAsState()
-    restartRequest?.let { request ->
+    val restartDialog by RestartCenter.dialog.collectAsState()
+    if (restartDialog.isNotEmpty()) {
+        val single = restartDialog.singleOrNull()
+        var restarting by remember { mutableStateOf(false) }
         XPatchDialog(
             onDismiss = { RestartCenter.dismissDialog() },
-            title = "需要重启 " + request.label,
+            title = if (single != null) "需要重启 " + single.label else "需要重启 " + restartDialog.size + " 个应用",
             actions = listOf(
                 DialogAction("稍后") { RestartCenter.dismissDialog() },
-                DialogAction("立即重启") {
-                    RestartCenter.restartNow(context, request.packageName, request.userId)
+                DialogAction(
+                    label = if (single != null) "立即重启" else "全部重启",
+                    enabled = !restarting,
+                ) {
+                    if (single != null) {
+                        RestartCenter.restartNow(context, single.packageName, single.userId)
+                    } else {
+                        val targets = restartDialog
+                        restarting = true
+                        scope.launch {
+                            withContext(Dispatchers.IO) {
+                                RestartCenter.restartAll(context, targets)
+                            }
+                            restarting = false
+                        }
+                    }
                 },
             ),
         ) {
-            Text(request.reason, style = MiuixTheme.textStyles.footnote1)
+            if (single != null) {
+                Text(single.reason, style = MiuixTheme.textStyles.footnote1)
+            } else {
+                RestartListRows(restartDialog, enabled = !restarting) { request ->
+                    restarting = true
+                    scope.launch {
+                        withContext(Dispatchers.IO) {
+                            RestartCenter.restartNow(context, request.packageName, request.userId)
+                        }
+                        restarting = false
+                    }
+                }
+            }
         }
     }
 

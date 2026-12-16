@@ -18,7 +18,7 @@ object PatchFingerprint {
             "versionCode=${options.versionCode ?: -1}",
             "embed=${options.embedSource}",
             "forceOverwrite=${options.forceOverwrite}",
-            "sigMode=${options.sigMode}",
+            "sigMode=${SettingsStore.normalizedSigMode(options.sigMode)}",
             "obfuscate=${options.obfuscate}",
             "keepCrashPerm=${options.obfuscateKeepCrashPermission}",
         ).joinToString("|")

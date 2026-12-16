@@ -108,8 +108,11 @@ def send(call, what: str) -> int:
 def main() -> int:
     token = os.environ.get('BOT_TOKEN', '').strip()
     chat_id = os.environ.get('CHANNEL_ID', '').strip()
-    if not token or not chat_id:
-        raise SystemExit('缺少 BOT_TOKEN 或 CHANNEL_ID 环境变量')
+    if not chat_id:
+        print('未配置 CHANNEL_ID，跳过通知')
+        return 0
+    if not token:
+        raise SystemExit('已配置 CHANNEL_ID 但缺少 BOT_TOKEN')
 
     message = os.environ.get('COMMIT_MESSAGE', '').strip()
     sha = os.environ.get('COMMIT_SHA', '').strip()
@@ -129,7 +132,9 @@ def main() -> int:
             message = 'Build'
 
     apk = os.environ.get('APK_PATH', '').strip()
-    if apk and Path(apk).is_file() and status == 'success':
+    if apk and status == 'success':
+        if not Path(apk).is_file():
+            raise SystemExit('找不到要推送的 APK：' + apk)
         caption = build_text(message, author, commit_url, run_url, status, 600)
         if len(caption) > MAX_CAPTION:
             caption = build_text(message, author, commit_url, run_url, status, 200)

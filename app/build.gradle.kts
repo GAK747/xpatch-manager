@@ -12,12 +12,29 @@ val releaseProps = Properties().apply {
     if (f.isFile) f.inputStream().use { load(it) }
 }
 
+fun releaseValue(propKey: String, envKey: String): String? =
+    ((findProperty(propKey) as String?)
+        ?: System.getenv(envKey)
+        ?: releaseProps.getProperty(propKey))
+        ?.takeIf { it.isNotBlank() }
+
+val releaseStorePath = releaseValue("xp.release.storeFile", "XP_RELEASE_STORE_FILE")
+val releaseStorePassword = releaseValue("xp.release.storePassword", "XP_RELEASE_STORE_PASSWORD")
+val releaseKeyAlias = releaseValue("xp.release.alias", "XP_RELEASE_KEY_ALIAS")
+val releaseKeyPassword =
+    releaseValue("xp.release.keyPassword", "XP_RELEASE_KEY_PASSWORD") ?: releaseStorePassword
+val releaseSigningConfigured =
+    releaseStorePath != null &&
+        releaseStorePassword != null &&
+        releaseKeyAlias != null &&
+        file(releaseStorePath).isFile
 
 android {
     namespace = "io.xpatch"
     compileSdk = 37
     buildToolsVersion = "37.0.0"
     ndkVersion = "30.0.16248370"
+    testBuildType = "release"
 
     val appVersionCode = rootProject.extra["appVersionCode"] as Int
     val appVersionName = rootProject.extra["appVersionName"] as String
@@ -32,27 +49,13 @@ android {
 
     signingConfigs {
         create("release") {
-            fun pick(propKey: String, envKey: String): String? =
-                (findProperty(propKey) as String?)
-                    ?: System.getenv(envKey)
-                    ?: releaseProps.getProperty(propKey)
-
-            val storePath = pick("xp.release.storeFile", "XP_RELEASE_STORE_FILE")
-            val storePass = pick("xp.release.storePassword", "XP_RELEASE_STORE_PASSWORD")
-            val alias = pick("xp.release.alias", "XP_RELEASE_KEY_ALIAS")
-            val keyPass = pick("xp.release.keyPassword", "XP_RELEASE_KEY_PASSWORD") ?: storePass
-
-            require(storePath != null && storePass != null && alias != null) {
-                "缺少发布签名配置：需提供 xp.release.storeFile / xp.release.storePassword / xp.release.alias（local.properties 或环境变量 XP_RELEASE_*）"
+            if (releaseSigningConfigured) {
+                storeFile = file(releaseStorePath!!)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+                storeType = "PKCS12"
             }
-            val store = file(storePath)
-            require(store.isFile) { "发布密钥不存在：${store.absolutePath}" }
-
-            storeFile = store
-            storePassword = storePass
-            keyAlias = alias
-            keyPassword = keyPass
-            storeType = "PKCS12"
         }
     }
 
@@ -64,7 +67,9 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
-            signingConfig = signingConfigs.getByName("release")
+            if (releaseSigningConfigured) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 
@@ -105,11 +110,11 @@ dependencies {
     implementation(libs.androidx.compose.material.icons.extended)
     implementation(libs.androidx.graphics.shapes)
     implementation(libs.apksig)
-    implementation(libs.backdrop)
-    implementation(libs.shapes)
     implementation(libs.shizuku.api)
     implementation(libs.shizuku.provider)
     implementation(libs.miuix.ui)
+    implementation(libs.miuix.blur)
+    implementation(libs.miuix.material)
     implementation(libs.miuix.preference)
     testImplementation(libs.junit)
 }
@@ -119,5 +124,3 @@ configurations.all {
     exclude(group = "androidx.compose.material3", module = "material3-window-size-class")
     exclude(group = "org.jetbrains.compose.material3", module = "material3-window-size-class")
 }
-
-

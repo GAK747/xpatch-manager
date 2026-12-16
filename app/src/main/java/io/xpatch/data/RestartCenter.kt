@@ -15,33 +15,38 @@ object RestartCenter {
         val label: String,
         val reason: String,
         val userId: Int = UserDirectory.currentUserId(),
-    )
+    ) {
+        val key: String get() = "$userId:$packageName"
+    }
 
     private const val FILE_NAME = "restart_pending.json"
+
+    private val LOCK = Any()
 
     private val _pending = MutableStateFlow<List<Request>>(emptyList())
     val pending: StateFlow<List<Request>> = _pending
 
-    private val _dialog = MutableStateFlow<Request?>(null)
-    val dialog: StateFlow<Request?> = _dialog
+    private val _dialog = MutableStateFlow<List<Request>>(emptyList())
+    val dialog: StateFlow<List<Request>> = _dialog
 
-    private val _bannerHidden = MutableStateFlow(false)
-    val bannerHidden: StateFlow<Boolean> = _bannerHidden
+    private val queued = LinkedHashSet<String>()
 
     private var appContext: Context? = null
 
     fun init(context: Context) {
-        if (appContext != null) return
         val app = context.applicationContext
-        appContext = app
-        _pending.value = readPending(app)
+        val loaded = synchronized(LOCK) {
+            if (appContext != null) return
+            appContext = app
+            readPending(app).also { _pending.value = it }
+        }
         AppNotifications.ensureChannels(app)
-        _pending.value.forEach { request ->
+        loaded.forEach { request ->
             runCatching {
                 AppNotifications.post(
                     app,
-                    AppNotifications.restartId(request.packageName),
-                    AppNotifications.restart(app, request.packageName, request.label, request.reason),
+                    AppNotifications.restartId(request.packageName, request.userId),
+                    AppNotifications.restart(app, request.packageName, request.label, request.reason, request.userId),
                 )
             }
         }
@@ -57,62 +62,90 @@ object RestartCenter {
         if (packageName.isBlank()) return
         init(context)
         val request = Request(packageName, label.ifBlank { packageName }, reason, userId)
-        _pending.value = _pending.value.filterNot { it.packageName == packageName && it.userId == userId } + request
-        _dialog.value = request
-        _bannerHidden.value = false
-        persist()
-        AppNotifications.post(
-            context,
-            AppNotifications.restartId(packageName, userId),
-            AppNotifications.restart(context, request.packageName, request.label, request.reason, userId),
-        )
+        synchronized(LOCK) {
+            _pending.value = _pending.value.filterNot { it.key == request.key } + request
+            queued.add(request.key)
+            persist()
+        }
+    }
+
+    fun flush(showDialog: Boolean) {
+        val app = appContext
+        val targets = synchronized(LOCK) {
+            if (queued.isEmpty()) return
+            val keys = queued.toList()
+            queued.clear()
+            val pendingByKey = _pending.value.associateBy { it.key }
+            keys.mapNotNull { pendingByKey[it] }
+        }
+        if (app == null || targets.isEmpty()) return
+        targets.forEach { request ->
+            AppNotifications.post(
+                app,
+                AppNotifications.restartId(request.packageName, request.userId),
+                AppNotifications.restart(app, request.packageName, request.label, request.reason, request.userId),
+            )
+        }
+        if (showDialog) {
+            synchronized(LOCK) {
+                val pendingKeys = _pending.value.map { it.key }.toSet()
+                val active = targets.filter { it.key in pendingKeys }
+                if (active.isNotEmpty()) {
+                    _dialog.value = (active + _dialog.value).distinctBy { it.key }
+                }
+            }
+        }
     }
 
     fun dismissDialog() {
-        _dialog.value = null
-    }
-
-    fun hideBanner() {
-        _bannerHidden.value = true
+        synchronized(LOCK) { _dialog.value = emptyList() }
     }
 
     fun ignore(context: Context, packageName: String, userId: Int = UserDirectory.currentUserId()) {
-        _pending.value = _pending.value.filterNot {
-            it.packageName == packageName && it.userId == userId
+        init(context)
+        val key = "$userId:$packageName"
+        synchronized(LOCK) {
+            _pending.value = _pending.value.filterNot { it.key == key }
+            queued.remove(key)
+            _dialog.value = _dialog.value.filterNot { it.key == key }
+            persist()
         }
-        if (_dialog.value?.packageName == packageName && _dialog.value?.userId == userId) {
-            _dialog.value = null
-        }
-        if (_pending.value.isEmpty()) {
-            _bannerHidden.value = false
-        }
-        persist()
         AppNotifications.cancel(context, AppNotifications.restartId(packageName, userId))
     }
 
     fun ignoreAll(context: Context) {
-        _pending.value.forEach {
+        init(context)
+        val removed = synchronized(LOCK) {
+            val current = _pending.value
+            _pending.value = emptyList()
+            queued.clear()
+            _dialog.value = emptyList()
+            persist()
+            current
+        }
+        removed.forEach {
             AppNotifications.cancel(context, AppNotifications.restartId(it.packageName, it.userId))
         }
-        _pending.value = emptyList()
-        _dialog.value = null
-        _bannerHidden.value = false
-        persist()
     }
 
-    fun restartNow(context: Context, packageName: String, userId: Int = UserDirectory.currentUserId()) {
-        if (restartInternal(context, packageName, userId)) {
+    fun restartNow(context: Context, packageName: String, userId: Int = UserDirectory.currentUserId()): Boolean {
+        init(context)
+        val ok = restartInternal(context, packageName, userId)
+        if (ok) {
             AppNotifications.cancel(context, AppNotifications.restartId(packageName, userId))
         } else {
             toastFailure(context)
         }
+        return ok
     }
 
-    fun restartAll(context: Context) {
-        val targets = _pending.value.toList()
+    fun restartAll(context: Context, targets: List<Request>) {
+        init(context)
         if (targets.isEmpty()) return
         var failed = 0
         targets.forEach { request ->
+            val active = synchronized(LOCK) { _pending.value.any { it.key == request.key } }
+            if (!active) return@forEach
             if (restartInternal(context, request.packageName, request.userId)) {
                 AppNotifications.cancel(context, AppNotifications.restartId(request.packageName, request.userId))
             } else {
@@ -127,28 +160,32 @@ object RestartCenter {
             ManagerServices.of(context).commands.restart(packageName, userId)
         }.getOrDefault(false)
         if (ok) {
-            _pending.value = _pending.value.filterNot {
-                it.packageName == packageName && it.userId == userId
+            val key = "$userId:$packageName"
+            synchronized(LOCK) {
+                _pending.value = _pending.value.filterNot {
+                    it.packageName == packageName && it.userId == userId
+                }
+                queued.remove(key)
+                _dialog.value = _dialog.value.filterNot {
+                    it.packageName == packageName && it.userId == userId
+                }
+                persist()
             }
-            if (_dialog.value?.packageName == packageName && _dialog.value?.userId == userId) {
-                _dialog.value = null
-            }
-            if (_pending.value.isEmpty()) {
-                _bannerHidden.value = false
-            }
-            persist()
         }
         return ok
     }
 
     private fun toastFailure(context: Context) {
-        runCatching {
-            val reason = if (ManagerServices.of(context).registry.refresh().granted) {
-                "重启失败：提权通道无响应"
-            } else {
-                "重启失败：请先授权 Shizuku"
+        val app = context.applicationContext
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            runCatching {
+                val reason = if (ManagerServices.of(app).registry.refresh().granted) {
+                    "重启失败：提权通道无响应"
+                } else {
+                    "重启失败：请先授权 Shizuku"
+                }
+                android.widget.Toast.makeText(app, reason, android.widget.Toast.LENGTH_SHORT).show()
             }
-            android.widget.Toast.makeText(context, reason, android.widget.Toast.LENGTH_SHORT).show()
         }
     }
 

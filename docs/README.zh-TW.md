@@ -65,9 +65,10 @@ Xposed 風格的模組：將模組入口注入目標應用，並在內核啟動�
 
 ```powershell
 ./gradlew.bat :app:assembleRelease
+./gradlew.bat :app:testReleaseUnitTest
 ```
 
-需要 Android SDK、JDK 17+ 與倉庫內建的 Gradle wrapper（9.7.1）。詳見 [`build.md`](build.md)。
+需要 Android SDK、NDK、CMake/Ninja、Rust 工具鏈（含 `cargo-ndk` 與 android target）與 JDK 21。Gradle 用倉庫內建的 wrapper（9.7.1）。發佈包需要 `XP_RELEASE_*` 簽名設定。詳見 [`build.md`](build.md)。
 
 ## 參與貢獻
 

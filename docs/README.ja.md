@@ -67,9 +67,10 @@ Xposed 形式のモジュールをアプリに読み込ませるフレームワ�
 
 ```powershell
 ./gradlew.bat :app:assembleRelease
+./gradlew.bat :app:testReleaseUnitTest
 ```
 
-Android SDK、JDK 17+ と同梱の Gradle wrapper（9.7.1）が必要です。詳細は [`build.md`](build.md) を参照。
+Android SDK、NDK、CMake/Ninja、Rust ツールチェーン（`cargo-ndk` と android target を含む）と JDK 21 が必要です。Gradle は同梱の wrapper（9.7.1）を使います。リリースビルドには `XP_RELEASE_*` の署名設定が要ります。詳細は [`build.md`](build.md) を参照。
 
 ## コントリビュート
 

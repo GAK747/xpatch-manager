@@ -25,11 +25,6 @@ object XpNativeTools {
 
     fun executableName(name: String): String = if (XpBuildTools.isWindows()) "$name.exe" else name
 
-    fun llvmBinDir(ndkDir: File): File =
-        File(ndkDir, if (XpBuildTools.isWindows()) "toolchains/llvm/prebuilt/windows-x86_64/bin" else "toolchains/llvm/prebuilt/linux-x86_64/bin")
-
-    fun llvmTool(ndkDir: File, name: String): File = File(llvmBinDir(ndkDir), executableName(name))
-
     fun toolchainFile(ndkDir: File): File = File(ndkDir, "build/cmake/android.toolchain.cmake")
 
     fun property(project: Project, name: String): String? =

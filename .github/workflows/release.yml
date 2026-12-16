@@ -1,0 +1,95 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build
+    uses: ./.github/workflows/build.yml
+    secrets: inherit
+
+  publish:
+    name: Publish
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Download APK
+        uses: actions/download-artifact@v4
+        with:
+          name: release-apk
+          path: dist
+
+      - name: Compose release notes
+        env:
+          VERSION_CODE: ${{ needs.build.outputs.version_code }}
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          {
+            printf '<!-- xp-version-code: %s -->\n\n' "$VERSION_CODE"
+            if previous=$(git describe --tags --abbrev=0 "$tag^" 2>/dev/null); then
+              git log --no-merges --pretty='- %s' "$previous..$tag"
+            else
+              git log --no-merges --pretty='- %s' "$tag"
+            fi
+          } > "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/notes.md"
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          case "$tag" in
+            *alpha*|*beta*|*rc*) prerelease="--prerelease" ;;
+            *) prerelease="" ;;
+          esac
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$tag" dist/* --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$tag" dist/* \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "${tag#v}" \
+              --notes-file "$RUNNER_TEMP/notes.md" \
+              ${prerelease}
+          fi
+
+  notify:
+    name: Notify
+    needs: [build, publish]
+    if: startsWith(github.ref, 'refs/tags/v') && success()
+    uses: ./.github/workflows/notify.yml
+    secrets: inherit
+    with:
+      status: success
+      apk_name: ${{ needs.build.outputs.apk_name }}
+
+  notify-failure:
+    name: Notify failure
+    needs: [build, publish]
+    if: failure()
+    uses: ./.github/workflows/notify.yml
+    secrets: inherit
+    with:
+      status: failure
+      channel: admin

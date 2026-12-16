@@ -175,3 +175,16 @@ private fun PatchTarget.stableKey(): String = when (this) {
     is PatchTarget.Installed -> "installed:" + app.packageName
     is PatchTarget.FromFile -> "file:" + file.absolutePath
 }
+
+internal fun navFlowKeyOf(page: Page, tab: Tab): String = when (page) {
+    is Page.AppScope -> "app:" + page.app.packageName
+    is Page.ModuleDetail -> "app:" + page.app.packageName
+    is Page.Config -> when (val target = page.target) {
+        is PatchTarget.Installed -> "app:" + target.app.packageName
+        is PatchTarget.FromFile -> {
+            val packageName = target.packageName.orEmpty()
+            if (packageName.isNotBlank()) "app:" + packageName else navKeyOf(page, tab)
+        }
+    }
+    else -> navKeyOf(page, tab)
+}

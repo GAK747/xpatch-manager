@@ -6,8 +6,11 @@ import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.MutatorMutex
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
@@ -19,196 +22,308 @@ import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.util.fastCoerceIn
 import androidx.compose.ui.util.fastFirstOrNull
-import com.kyant.backdrop.RuntimeShader
-import com.kyant.backdrop.asComposeShader
-import com.kyant.backdrop.isRuntimeShaderSupported
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.time.TimeSource
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.material.RuntimeShader
+import top.yukonga.miuix.kmp.material.asComposeShader
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 
-internal class LiquidDragState(
+internal class DampedDragAnimation(
     private val animationScope: CoroutineScope,
-    initialValue: Float,
-    private val valueRange: ClosedRange<Float>,
-    visibilityThreshold: Float,
+    val initialValue: Float,
+    val valueRange: ClosedRange<Float>,
+    val visibilityThreshold: Float,
+    val initialScale: Float,
+    val pressedScale: Float,
     private val reduced: Boolean,
-    private val onDragStopped: LiquidDragState.() -> Unit,
-    private val onDragCancelled: LiquidDragState.() -> Unit,
-    private val onDrag: LiquidDragState.(dragAmount: Offset) -> Unit,
+    val canDrag: (Offset) -> Boolean = { true },
+    val onDragStarted: DampedDragAnimation.(position: Offset) -> Unit,
+    val onDragStopped: DampedDragAnimation.() -> Unit,
+    val onDragCancelled: DampedDragAnimation.() -> Unit = onDragStopped,
+    val onDrag: DampedDragAnimation.(size: IntSize, dragAmount: Offset) -> Unit,
 ) {
 
-    private val valueSpec: AnimationSpec<Float> = if (reduced) snap() else spring(1f, 1000f, visibilityThreshold)
-    private val pressSpec = spring<Float>(1f, 1000f, 0.001f)
-    private val valueAnimation = Animatable(initialValue, visibilityThreshold)
-    private val pressAnimation = Animatable(0f, 0.001f)
-    private var settleJob: Job? = null
+    private val valueAnimationSpec: AnimationSpec<Float> =
+        if (reduced) snap() else spring(1f, 1000f, visibilityThreshold)
+    private val velocityAnimationSpec: AnimationSpec<Float> =
+        if (reduced) snap() else spring(0.5f, 300f, visibilityThreshold * 10f)
+    private val pressProgressAnimationSpec: AnimationSpec<Float> =
+        if (reduced) snap() else spring(1f, 1000f, 0.001f)
+    private val scaleXAnimationSpec: AnimationSpec<Float> =
+        if (reduced) snap() else spring(0.6f, 250f, 0.001f)
+    private val scaleYAnimationSpec: AnimationSpec<Float> =
+        if (reduced) snap() else spring(0.7f, 250f, 0.001f)
+
+    private val valueAnimation =
+        Animatable(initialValue, visibilityThreshold)
+    private val velocityAnimation =
+        Animatable(0f, 5f)
+    private val pressProgressAnimation =
+        Animatable(0f, 0.001f)
+    private val scaleXAnimation =
+        Animatable(initialScale, 0.001f)
+    private val scaleYAnimation =
+        Animatable(initialScale, 0.001f)
+
+    private val mutatorMutex = MutatorMutex()
+
+    private var pressJob: Job? = null
+    private var releaseJob: Job? = null
+
+    private val velocityTracker = VelocityTracker()
+
+    private val startMark = TimeSource.Monotonic.markNow()
+
+    private fun nowMillis(): Long = startMark.elapsedNow().inWholeMilliseconds
 
     val value: Float get() = valueAnimation.value
-    var targetValue = initialValue
-        private set
-    val pressProgress: Float get() = pressAnimation.value
-    val velocity: Float get() = valueAnimation.velocity
+    val targetValue: Float get() = valueAnimation.targetValue
+    val pressProgress: Float get() = pressProgressAnimation.value
+    val scaleX: Float get() = scaleXAnimation.value
+    val scaleY: Float get() = scaleYAnimation.value
+    val velocity: Float get() = velocityAnimation.value
 
-    fun gestures(glow: PressGlow, tabWidth: Float, isLtr: Boolean): Modifier =
-        Modifier.pointerInput(this@LiquidDragState, glow, tabWidth, isLtr) {
-            awaitEachGesture {
-                val down = awaitFirstDown(pass = PointerEventPass.Initial)
-                val start = value
-                val x = if (isLtr) down.position.x else size.width - down.position.x
-                if (x < start * tabWidth || x >= (start + 1f) * tabWidth) return@awaitEachGesture
+    val modifier: Modifier = Modifier.pointerInput(Unit) {
+        inspectDragGestures(
+            onDragStart = { down ->
+                onDragStarted(down.position)
+                press()
+            },
+            onDragEnd = {
+                onDragStopped()
+                release()
+            },
+            onDragCancel = {
+                onDragCancelled()
+                release()
+            },
+        ) { change, dragAmount ->
+            val position = change.position
+            val previousPosition = change.previousPosition
 
-                glow.press(down.position)
-                val pressAtRest = !reduced && start == targetValue
-                if (pressAtRest) animationScope.launch { pressAnimation.animateTo(1f, pressSpec) }
-                var pointer = down.id
-                var pendingX = 0f
-                var dragging = false
-                var released = false
-                try {
-                    while (true) {
-                        val change = awaitDragOrUp(pointer) ?: break
-                        if (change.isConsumed) break
-                        if (change.changedToUpIgnoreConsumed()) {
-                            if (dragging) change.consume()
-                            released = true
-                            break
-                        }
-                        pointer = change.id
-                        glow.move(change.position)
-                        pendingX += change.positionChange().x
-                        if (!dragging) {
-                            if (abs(pendingX) <= viewConfiguration.touchSlop) continue
-                            dragging = true
-                            settleJob?.cancel()
-                            targetValue = start
-                            if (!reduced && !pressAtRest) animationScope.launch { pressAnimation.animateTo(1f, pressSpec) }
-                        }
-                        change.consume()
-                        onDrag(Offset(pendingX, 0f))
-                        pendingX = 0f
-                    }
-                } finally {
-                    glow.release()
-                    if (dragging) {
-                        if (released) onDragStopped() else onDragCancelled()
-                    } else if (pressAtRest) {
-                        animationScope.launch { pressAnimation.animateTo(0f, pressSpec) }
-                    }
-                }
+            val isInside = canDrag(position)
+            val wasInside = canDrag(previousPosition)
+
+            if (isInside && wasInside) {
+                onDrag(size, dragAmount)
             }
         }
+    }
+
+    fun press() {
+        releaseJob?.cancel()
+        pressJob?.cancel()
+        velocityTracker.resetTracking()
+        pressJob = animationScope.launch {
+            launch { pressProgressAnimation.animateTo(1f, pressProgressAnimationSpec) }
+            launch { scaleXAnimation.animateTo(pressedScale, scaleXAnimationSpec) }
+            launch { scaleYAnimation.animateTo(pressedScale, scaleYAnimationSpec) }
+        }
+    }
+
+    fun release() {
+        releaseJob?.cancel()
+        releaseJob = animationScope.launch {
+            withFrameNanos { }
+            if (value != targetValue) {
+                val threshold = (valueRange.endInclusive - valueRange.start) * 0.025f
+                snapshotFlow { valueAnimation.value }.first { abs(it - valueAnimation.targetValue) < threshold }
+            }
+            launch { pressProgressAnimation.animateTo(0f, pressProgressAnimationSpec) }
+            launch { scaleXAnimation.animateTo(initialScale, scaleXAnimationSpec) }
+            launch { scaleYAnimation.animateTo(initialScale, scaleYAnimationSpec) }
+        }
+    }
 
     fun updateValue(value: Float) {
-        val target = value.coerceIn(valueRange)
-        targetValue = target
-        animationScope.launch { valueAnimation.animateTo(target, valueSpec) }
+        val targetValue = value.coerceIn(valueRange)
+        animationScope.launch {
+            valueAnimation.animateTo(targetValue, valueAnimationSpec) { updateVelocity() }
+        }
     }
 
     fun animateToValue(value: Float) {
-        val target = value.coerceIn(valueRange)
-        targetValue = target
-        settleJob?.cancel()
-        settleJob = animationScope.launch {
-            if (!reduced && target != this@LiquidDragState.value) launch { pressAnimation.animateTo(1f, pressSpec) }
-            valueAnimation.animateTo(target, valueSpec)
-            if (!reduced) pressAnimation.animateTo(0f, pressSpec)
+        animationScope.launch {
+            mutatorMutex.mutate {
+                press()
+                val targetValue = value.coerceIn(valueRange)
+                launch { valueAnimation.animateTo(targetValue, valueAnimationSpec) }
+                if (velocity != 0f) {
+                    launch { velocityAnimation.animateTo(0f, velocityAnimationSpec) }
+                }
+                release()
+            }
+        }
+    }
+
+    private fun updateVelocity() {
+        velocityTracker.addPosition(nowMillis(), Offset(value, 0f))
+        val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(1e-6f)
+        val targetVelocity = velocityTracker.calculateVelocity().x / span
+        animationScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            velocityAnimation.snapTo(targetVelocity)
         }
     }
 }
 
-internal class PressGlow(
+internal class InteractiveHighlight(
     private val animationScope: CoroutineScope,
-    private val reduced: Boolean,
     private val position: (size: Size, offset: Offset) -> Offset = { _, offset -> offset },
 ) {
 
-    private val pressSpec: AnimationSpec<Float> = if (reduced) snap() else spring(1f, 900f, 0.001f)
-    private val positionSpec: AnimationSpec<Offset> =
-        if (reduced) snap() else spring(1f, 900f, Offset.VisibilityThreshold)
+    private val pressProgressAnimationSpec =
+        spring(0.5f, 300f, 0.001f)
+    private val positionAnimationSpec =
+        spring(0.5f, 300f, Offset.VisibilityThreshold)
 
-    private val pressAnimation = Animatable(0f, 0.001f)
+    private val pressProgressAnimation =
+        Animatable(0f, 0.001f)
     private val positionAnimation =
         Animatable(Offset.Zero, Offset.VectorConverter, Offset.VisibilityThreshold)
 
     private var startPosition = Offset.Zero
 
-    private val shader = if (!reduced && isRuntimeShaderSupported()) {
-        RuntimeShader(
-            """
+    private val shader =
+        if (isRuntimeShaderSupported()) {
+            RuntimeShader(
+                """
+uniform float2 size;
 layout(color) uniform half4 color;
 uniform float radius;
 uniform float2 position;
 
 half4 main(float2 coord) {
     float dist = distance(coord, position);
-    float intensity = 1.0 - smoothstep(0.0, radius, dist);
+    float intensity = smoothstep(radius, radius * 0.5, dist);
     return color * intensity;
-}""",
-        )
-    } else {
-        null
-    }
+}
+""",
+            )
+        } else {
+            null
+        }
 
-    val modifier: Modifier = Modifier.drawWithContent {
-        val progress = pressAnimation.value
-        if (progress > 0f) {
-            if (shader != null) {
-                shader.apply {
-                    val center = position(size, positionAnimation.value)
-                    setColorUniform("color", Color.White.copy(0.1f * progress))
-                    setFloatUniform("radius", size.minDimension)
-                    setFloatUniform(
+    val modifier: Modifier =
+        Modifier.drawWithContent {
+            val progress = pressProgressAnimation.value
+            if (progress > 0f) {
+                drawRect(
+                    Color.White.copy(0.06f * progress),
+                    blendMode = BlendMode.Plus,
+                )
+                if (shader != null) {
+                    val position = position(size, positionAnimation.value)
+                    shader.setFloatUniform("size", size.width, size.height)
+                    shader.setColorUniform("color", Color.White.copy(0.12f * progress))
+                    shader.setFloatUniform("radius", size.minDimension * 1.2f)
+                    shader.setFloatUniform(
                         "position",
-                        center.x.fastCoerceIn(0f, size.width),
-                        center.y.fastCoerceIn(0f, size.height),
+                        position.x.fastCoerceIn(0f, size.width),
+                        position.y.fastCoerceIn(0f, size.height),
+                    )
+                    drawRect(
+                        ShaderBrush(shader.asComposeShader()),
+                        blendMode = BlendMode.Plus,
                     )
                 }
-                drawRect(
-                    ShaderBrush(shader.asComposeShader()),
-                    blendMode = BlendMode.Plus,
-                )
-            } else {
-                drawRect(
-                    Color.White.copy(0.04f * progress),
-                    blendMode = BlendMode.Plus,
-                )
+            }
+
+            drawContent()
+        }
+
+    val gestureModifier: Modifier =
+        Modifier.pointerInput(animationScope) {
+            inspectDragGestures(
+                onDragStart = { down ->
+                    startPosition = down.position
+                    animationScope.launch {
+                        launch { pressProgressAnimation.animateTo(1f, pressProgressAnimationSpec) }
+                        launch { positionAnimation.snapTo(startPosition) }
+                    }
+                },
+                onDragEnd = {
+                    animationScope.launch {
+                        launch { pressProgressAnimation.animateTo(0f, pressProgressAnimationSpec) }
+                        launch { positionAnimation.animateTo(startPosition, positionAnimationSpec) }
+                    }
+                },
+                onDragCancel = {
+                    animationScope.launch {
+                        launch { pressProgressAnimation.animateTo(0f, pressProgressAnimationSpec) }
+                        launch { positionAnimation.animateTo(startPosition, positionAnimationSpec) }
+                    }
+                },
+            ) { change, _ ->
+                animationScope.launch { positionAnimation.snapTo(change.position) }
             }
         }
-        drawContent()
-    }
+}
 
-    fun press(position: Offset) {
-        startPosition = position
-        animationScope.launch {
-            launch { pressAnimation.animateTo(1f, pressSpec) }
-            launch { positionAnimation.snapTo(position) }
-        }
-    }
+private suspend fun PointerInputScope.inspectDragGestures(
+    onDragStart: (down: PointerInputChange) -> Unit = {},
+    onDragEnd: (change: PointerInputChange) -> Unit = {},
+    onDragCancel: () -> Unit = {},
+    onDrag: (change: PointerInputChange, dragAmount: Offset) -> Unit,
+) {
+    awaitEachGesture {
+        val initialDown = awaitFirstDown(false, PointerEventPass.Initial)
 
-    fun move(position: Offset) {
-        animationScope.launch { positionAnimation.snapTo(position) }
-    }
+        val down = awaitFirstDown(false)
 
-    fun release() {
-        animationScope.launch {
-            launch { pressAnimation.animateTo(0f, pressSpec) }
-            launch { positionAnimation.animateTo(startPosition, positionSpec) }
+        onDragStart(down)
+        onDrag(initialDown, Offset.Zero)
+        val upEvent =
+            drag(
+                pointerId = initialDown.id,
+                onDrag = { onDrag(it, it.positionChange()) },
+            )
+        if (upEvent == null) {
+            onDragCancel()
+        } else {
+            onDragEnd(upEvent)
         }
     }
 }
 
-private suspend inline fun AwaitPointerEventScope.awaitDragOrUp(
+private suspend inline fun AwaitPointerEventScope.drag(
     pointerId: PointerId,
+    onDrag: (PointerInputChange) -> Unit,
 ): PointerInputChange? {
+    val isPointerUp = currentEvent.changes.fastFirstOrNull { it.id == pointerId }?.pressed != true
+    if (isPointerUp) {
+        return null
+    }
     var pointer = pointerId
     while (true) {
-        val event = awaitPointerEvent(PointerEventPass.Initial)
+        val change = awaitDragOrUp(pointer) ?: return null
+        if (change.isConsumed) {
+            return null
+        }
+        if (change.changedToUpIgnoreConsumed()) {
+            return change
+        }
+        onDrag(change)
+        pointer = change.id
+    }
+}
+
+private suspend inline fun AwaitPointerEventScope.awaitDragOrUp(pointerId: PointerId): PointerInputChange? {
+    var pointer = pointerId
+    while (true) {
+        val event = awaitPointerEvent()
         val dragEvent = event.changes.fastFirstOrNull { it.id == pointer } ?: return null
         if (dragEvent.changedToUpIgnoreConsumed()) {
             val otherDown = event.changes.fastFirstOrNull { it.pressed }
@@ -217,8 +332,11 @@ private suspend inline fun AwaitPointerEventScope.awaitDragOrUp(
             } else {
                 pointer = otherDown.id
             }
-        } else if (dragEvent.previousPosition != dragEvent.position) {
-            return dragEvent
+        } else {
+            val hasDragged = dragEvent.previousPosition != dragEvent.position
+            if (hasDragged) {
+                return dragEvent
+            }
         }
     }
 }

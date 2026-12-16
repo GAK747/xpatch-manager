@@ -59,11 +59,10 @@ class ApkPatcher(private val context: Context) {
         outputApk: File,
         options: Options,
         onProgress: (Int) -> Unit = {},
-        onLog: PatchLog = PatchLog.silent(),
+        onLog: PatchLog,
     ): Result {
         val log = onLog
-        log.debug("apk path: ${sourceApk.absolutePath}")
-        log.step("解析原始 apk...")
+        log.step("解析原始 APK")
         onProgress(10)
 
         var effectiveSource = sourceApk
@@ -123,13 +122,12 @@ class ApkPatcher(private val context: Context) {
             val stripped = try {
                 stripInjected(effectiveSource, entries, strip, log, strip.sourceEntry)
             } catch (ambiguous: EmbeddedSource.AmbiguousException) {
-                log.step("内嵌来源歧义，停止打包：${ambiguous.message}")
                 throw ambiguous
             }
             val extracted = stripped.file
             if (extracted == null) {
                 if (stripped.rejected.isNotEmpty()) {
-                    log.step("内嵌来源候选全部未通过验证（共 ${stripped.candidates.size} 个候选）")
+                    log.step("内嵌来源候选全部未通过验证：共 ${stripped.candidates.size} 个候选")
                 }
                 if (stripped.unproven.isNotEmpty() && options.embedSource) {
                     error(
@@ -189,7 +187,7 @@ class ApkPatcher(private val context: Context) {
         if (rebuilt) {
             error(
                 "输入是旧补丁产物，且外层没有可提取的内嵌原包：重建出来的安装包没有原始签名块，" +
-                    "内嵌档位的原生层校验会把它当成篡改。请改用原始 APK（或先卸载重装原版）重新打包。",
+                    "内嵌档位的原生层校验会把它当成篡改。请改用原始 APK，或先卸载重装原版后重新打包。",
             )
         }
         assertClean(entries, effectiveSource, log, strip, options.embedSource)
@@ -234,20 +232,20 @@ class ApkPatcher(private val context: Context) {
                 } else {
                     generated.copy(entries = generated.entries - Logical.HOOK_SO_X86_64)
                 }
-            }.onFailure { log.step("生成注入布局失败（${it.message}），本次按不混淆打包") }.getOrNull()
+            }.onFailure { log.warn("生成注入布局失败（${it.message}），未混淆打包") }.getOrNull()
         }
         if (options.obfuscate && layout == null) {
             stub = StubRewriter.skipped(stubAsset, "注入布局生成失败")
         }
         if (layout != null) {
-            log.milestone("混淆布局 ${layout.dir} · 类名 ${layout.factoryDashed}")
+            log.step("混淆布局 ${layout.dir} · 类名 ${layout.factoryDashed}")
             if (!stub.renamed) {
-                log.step("类名混淆降级，清单仍指向 ${stub.factoryDashed}（${stub.reason}）")
+                log.warn("类名混淆降级，清单仍指向 ${stub.factoryDashed}（${stub.reason}）")
             } else if (outerLayout != null) {
                 log.debug("复用上一版类名：${layout.factoryDashed}")
             }
         } else if (options.obfuscate) {
-            log.step("布局生成失败，本次按旧名字打包")
+            log.warn("布局生成失败，沿用原类名打包")
         }
 
         val manifestBase = inputManifest
@@ -267,7 +265,7 @@ class ApkPatcher(private val context: Context) {
             "$manifestPackage.XpFilesProvider",
         )
         if (!options.fileProvider && providerDeclared) {
-            log.step("清单已声明文件提供器但本次未启用，保留原有声明")
+            log.step("清单已声明文件提供器但未启用，保留原有声明")
         }
         if (options.fileProvider) {
             if (manifestPackage.isBlank()) {
@@ -299,7 +297,7 @@ class ApkPatcher(private val context: Context) {
         assertManifestClean(manifest, factoryName, options, log)
         log.debug("工厂注入写入完成")
         manifest = if (options.obfuscate && !options.obfuscateKeepCrashPermission) {
-            log.debug("跳过 $MODULE_CRASH_PERMISSION（混淆：模块崩溃时管理器收不到广播）")
+            log.debug("跳过 $MODULE_CRASH_PERMISSION：混淆后模块崩溃时管理器收不到广播")
             manifest
         } else {
             injectModuleCrashPermission(manifest, log)
@@ -481,7 +479,7 @@ class ApkPatcher(private val context: Context) {
             "注入后的清单 appComponentFactory=$factory，与期望的 $factoryName 不一致"
         }
         check(runCatching { editor.hasResolvedAttribute("application", ATTR_FACTORY_NAME) }.getOrDefault(false)) {
-            "注入后的清单 appComponentFactory 没有资源 ID（resource map 缺项），平台会忽略该属性，" +
+            "注入后的清单 appComponentFactory 没有资源 ID：resource map 缺项，平台会忽略该属性，" +
                 "工厂注入等于没写。宿主原本没有该属性时必须补 resource map。"
         }
         val activities = runCatching {
@@ -511,7 +509,7 @@ class ApkPatcher(private val context: Context) {
                     candidate,
                 )
             }.getOrElse { error ->
-                log.step("清理旧 activity 失败（$candidate）：${error.message}")
+                log.warn("清理旧 activity 失败（$candidate）：${error.message}")
                 result
             }
             if (!tried.contentEquals(result)) {
@@ -528,7 +526,7 @@ class ApkPatcher(private val context: Context) {
             val cleared = runCatching {
                 AxmlEditor(result).removeAttribute("application", ATTR_FACTORY_NAME)
             }.getOrElse { error ->
-                log.step("清理旧 appComponentFactory 失败：${error.message}")
+                log.warn("清理旧 appComponentFactory 失败：${error.message}")
                 result
             }
             if (!cleared.contentEquals(result)) {
@@ -564,7 +562,7 @@ class ApkPatcher(private val context: Context) {
                 patched
             }
         } catch (error: Exception) {
-            log.step("权限注入失败，模块保护广播可能不可达（${error.javaClass.simpleName}: ${error.message}）")
+            log.warn("权限注入失败，模块保护广播可能不可达（${error.javaClass.simpleName}: ${error.message}）")
             manifest
         }
     }
@@ -814,7 +812,7 @@ class ApkPatcher(private val context: Context) {
                 outDir = File(context.cacheDir, "patch"),
                 score = { entry -> scoreEmbedded(entry.name, entry.uncompressedSize, sourceApk.length()) },
                 strippedBootDex = strippedBootDex.toSet(),
-                onLog = log.asStepSink(),
+                onLog = log.asDebugSink(),
             ).locate()
         }
     }
@@ -930,7 +928,7 @@ class ApkPatcher(private val context: Context) {
 
         val hostStamp = if (layout != null) modeTimestamp(carried) else 0 to DOS_DATE_EPOCH
         val total = plan.size + if (embedSource) 1 else 0
-        log.milestone("写入 $total（复用 ${carried.size} + 注入 ${added.size}${if (embedSource) " + 内嵌原包" else ""}）")
+        log.step("写入 $total（复用 ${carried.size} + 注入 ${added.size}${if (embedSource) " + 内嵌原包" else ""}）")
         val writeStart = System.currentTimeMillis()
         var done = 0
         var reported = 25
@@ -970,7 +968,7 @@ class ApkPatcher(private val context: Context) {
                         source.seek(0)
                         position += copyRange(source, length, out)
                         records += Record(hostEntry, headerOffset, crc, length, length)
-                        log.step("内嵌原包 · ${PatchLog.mb(length)}（嵌套链接，宿主条目共享原包字节，不翻倍）")
+                        log.step("内嵌原包 · ${PatchLog.mb(length)}")
                         advance()
                     }
 

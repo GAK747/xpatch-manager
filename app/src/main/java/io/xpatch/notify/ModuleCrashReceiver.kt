@@ -8,12 +8,19 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Process
 import android.util.Log
+import io.xpatch.data.CrashCatalog
+import io.xpatch.data.CrashReport
 import io.xpatch.data.CrashStore
+import io.xpatch.data.HostCrashImporter
+import io.xpatch.data.ManagerServices
 import io.xpatch.data.ModuleGuardStore
 import io.xpatch.data.ScopeFileWriter
 import io.xpatch.data.ScopeStore
+import io.xpatch.data.XpcrParser
+import java.io.File
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
+import kotlinx.coroutines.runBlocking
 
 class ModuleCrashReceiver : BroadcastReceiver() {
 
@@ -46,6 +53,8 @@ class ModuleCrashReceiver : BroadcastReceiver() {
 
         val appLabel = runCatching { pm.getApplicationLabel(appInfo).toString() }.getOrDefault(appPackage)
         val moduleLabel = runCatching { pm.getApplicationLabel(moduleInfo).toString() }.getOrDefault(module)
+        val signal = intent.getLongExtra(EXTRA_SIGNAL, -1L)
+        val topModule = intent.getStringExtra(EXTRA_TOP_MODULE)?.trim().orEmpty()
 
         ModuleGuardStore.record(
             appContext,
@@ -55,6 +64,9 @@ class ModuleCrashReceiver : BroadcastReceiver() {
                 modulePackage = module,
                 moduleLabel = moduleLabel,
                 time = System.currentTimeMillis(),
+                crashSignal = if (signal > 0L) CrashCatalog.signalName(signal) else "",
+                crashTopModule = topModule,
+                crashRecord = record,
             ),
         )
         val removed = runCatching { ScopeStore(appContext).setInScope(module, appPackage, false) }
@@ -73,11 +85,18 @@ class ModuleCrashReceiver : BroadcastReceiver() {
                     val reason = result?.failureText ?: "作用域文件同步超时（超过 ${SYNC_BUDGET_MS / 1000} s）"
                     Log.w(TAG, "作用域同步未完成：$reason")
                 }
-                AppNotifications.post(
-                    appContext,
-                    AppNotifications.moduleCrashId(appPackage),
-                    AppNotifications.moduleCrash(appContext, moduleLabel, appLabel, written),
-                )
+                if (record.isNotEmpty() &&
+                    ModuleGuardStore.list(appContext).any { it.appPackage == appPackage && it.modulePackage == module }
+                ) {
+                    backfillCrashSummary(appContext, appPackage, module, record)
+                }
+                if (ModuleGuardStore.list(appContext).any { it.appPackage == appPackage && it.modulePackage == module }) {
+                    AppNotifications.post(
+                        appContext,
+                        AppNotifications.moduleCrashId(appPackage),
+                        AppNotifications.moduleCrash(appContext, moduleLabel, appLabel, written),
+                    )
+                }
             } catch (t: Throwable) {
                 Log.e(TAG, "处理模块崩溃广播失败", t)
             } finally {
@@ -102,6 +121,47 @@ class ModuleCrashReceiver : BroadcastReceiver() {
 
     private fun installedApp(pm: PackageManager, packageName: String): ApplicationInfo? =
         runCatching { pm.getApplicationInfo(packageName, 0) }.getOrNull()
+
+    private fun backfillCrashSummary(context: Context, appPackage: String, modulePackage: String, record: String) {
+        try {
+            val services = ManagerServices.of(context)
+            val shellReader = services.commands.reader()?.let { reader ->
+                HostCrashImporter.ShellReader { command -> reader(command) }
+            }
+            runBlocking {
+                HostCrashImporter(context, pfdReader = services.registry.shell::openRead).scan(
+                    targets = listOf(appPackage),
+                    shellReader = shellReader,
+                )
+            }
+            val report = findCrashReport(context, record) ?: return
+            val header = report.header
+            ModuleGuardStore.updateCrashSummary(
+                context = context,
+                appPackage = appPackage,
+                modulePackage = modulePackage,
+                crashSignal = CrashCatalog.signalName(header.signal),
+                crashFaultAddr = CrashCatalog.hex(header.faultAddr),
+                crashTopFrame = report.resolvedFrames.firstOrNull()?.let { CrashCatalog.frameText(it) }.orEmpty(),
+            )
+        } catch (t: Throwable) {
+            Log.e(TAG, "回填崩溃摘要失败", t)
+        }
+    }
+
+    private fun findCrashReport(context: Context, record: String): CrashReport.Parsed? {
+        val file = CrashStore.crashFiles(context).firstOrNull { it.name == record } ?: return null
+        return parseCrashFile(file)
+    }
+
+    private fun parseCrashFile(file: File): CrashReport.Parsed? {
+        if (!file.isFile) return null
+        val length = runCatching { file.length() }.getOrDefault(-1L)
+        if (length !in 0L..XpcrParser.MAX_RECORD.toLong()) return null
+        val bytes = runCatching { file.readBytes() }.getOrNull() ?: return null
+        if (bytes.size > XpcrParser.MAX_RECORD) return null
+        return XpcrParser.parse(bytes, file.path) as? CrashReport.Parsed
+    }
 
     private fun allowOnce(module: String, appPackage: String): Boolean {
         val key = "$module->$appPackage"
@@ -129,6 +189,8 @@ class ModuleCrashReceiver : BroadcastReceiver() {
         const val EXTRA_MODULE = "module"
         const val EXTRA_APP = "app"
         const val EXTRA_RECORD = "record"
+        const val EXTRA_SIGNAL = "signal"
+        const val EXTRA_TOP_MODULE = "top_module"
 
         private const val XPCR_SUFFIX = ".xpcr"
 

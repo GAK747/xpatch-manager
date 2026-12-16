@@ -19,45 +19,6 @@ object XpStubDex {
         return hex(digest.digest())
     }
 
-    fun sourceDigest(dir: File): String {
-        val base = dir.absoluteFile
-        if (!base.isDirectory) return sha256OfText("missing")
-        val files = base.walkTopDown()
-            .filter { it.isFile && it.name.endsWith(".java") }
-            .sortedBy { it.relativeTo(base).invariantSeparatorsPath }
-            .toList()
-        val digest = MessageDigest.getInstance("SHA-256")
-        files.forEach { file ->
-            val path = file.relativeTo(base).invariantSeparatorsPath
-            digest.update(path.toByteArray(Charsets.UTF_8))
-            digest.update(0.toByte())
-            digest.update(file.readBytes())
-            digest.update(0.toByte())
-        }
-        return hex(digest.digest())
-    }
-
-    fun sha256OfText(text: String): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-        digest.update(text.toByteArray(Charsets.UTF_8))
-        return hex(digest.digest())
-    }
-
-    private val packagePattern = Regex("""^\s*package\s+([\w.]+)\s*;""", RegexOption.MULTILINE)
-
-    fun packageOf(file: File): String =
-        packagePattern.find(file.readText(Charsets.UTF_8))?.groupValues?.get(1).orEmpty()
-
-    fun expectedDescriptors(sourcesRoot: File): List<String> =
-        sourcesRoot.walkTopDown()
-            .filter { it.isFile && it.name.endsWith(".java") }
-            .map { file ->
-                val pkg = packageOf(file)
-                val simpleName = file.name.removeSuffix(".java")
-                if (pkg.isEmpty()) "L$simpleName;" else "L${pkg.replace('.', '/')}/$simpleName;"
-            }
-            .sorted()
-            .toList()
     fun tail(text: String, limit: Int = 1600): String =
         if (text.length <= limit) text else "…" + text.takeLast(limit)
 }
