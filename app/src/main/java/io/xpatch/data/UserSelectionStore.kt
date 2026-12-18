@@ -37,18 +37,18 @@ class UserPackages(
 
     private class Entry(val packages: Set<String>, val at: Long)
 
-    fun packagesOf(userId: Int): Set<String>? {
-        if (userId == UserDirectory.currentUserId()) return localPackages()
-        synchronized(lock) {
-            cache[userId]?.let { entry -> return entry.packages }
-        }
-        return refresh(userId)
+    fun packagesOf(userId: Int): Set<String>? = synchronized(lock) {
+        cache[userId]?.let { return it.packages }
+        refresh(userId)
     }
 
     fun refresh(userId: Int): Set<String>? {
-        if (userId == UserDirectory.currentUserId()) return localPackages()
         val now = SystemClock.elapsedRealtime()
-        val parsed = commands.installedPackages(userId) ?: return null
+        val parsed = if (userId == UserDirectory.currentUserId()) {
+            localPackages()
+        } else {
+            commands.installedPackages(userId) ?: return null
+        }
         synchronized(lock) { cache[userId] = Entry(parsed, now) }
         return parsed
     }

@@ -448,7 +448,7 @@ fun MainScaffold(
                     versionName = info.versionName.orEmpty(),
                     isSystem = false,
                     enabledModules = 0,
-                    icon = info.applicationInfo?.loadIcon(context.packageManager),
+                    iconLoader = { info.applicationInfo?.loadIcon(context.packageManager) },
                     apkPath = file.absolutePath,
                     versionCode = @Suppress("DEPRECATION") info.versionCode.toLong(),
                 )
@@ -807,6 +807,7 @@ fun MainScaffold(
 
     LaunchedEffect(repository) {
         for (request in catalogRequests) {
+            catalogCenter.setCatalogLoading(true)
             val scan = catalogNeedsScan
             val force = catalogForceScan
             catalogNeedsScan = false
@@ -837,6 +838,7 @@ fun MainScaffold(
                 appendLog("目录刷新失败：" + (error.message ?: "未知错误"))
             } finally {
                 if (!catalogNeedsScan && !catalogForceScan) {
+                    catalogCenter.setCatalogLoading(false)
                     homeRefreshing = false
                     modulesRefreshing = false
                 }
@@ -899,6 +901,7 @@ fun MainScaffold(
                     repository.onPackageChanged(packageName)
                 }
                 labelCache.remove(packageName)
+                services.userPackages.invalidate()
                 if (!replacing) requestCatalogRefresh(true, true)
             }
         }
@@ -1610,6 +1613,7 @@ fun MainScaffold(
                                         showAddMenu = false
                                         if (index == 0) {
                                             nav.navigate(Page.Picker)
+                                            requestCatalogRefresh(true, false)
                                         } else if (settings.filePickerMode == SettingsStore.PICKER_MODE_BUILTIN) {
                                             nav.navigate(Page.FileBrowser)
                                         } else {
@@ -1701,13 +1705,13 @@ fun MainScaffold(
                     Tab.Home -> HomeScreen(
                         apps = homeSplit.visible,
                         refreshing = homeRefreshing,
+                        catalogReady = catalogReady,
                         onRefresh = {
                             if (!homeRefreshing) {
                                 homeRefreshing = true
                                 requestCatalogRefresh(true, true)
                             }
                         },
-                        onAdd = { showAddMenu = true },
                         onOpen = { nav.navigate(Page.AppScope(it)) },
                         onOpenGuardLogs = { app, module ->
                             logsState.tab = LogsTab.Runtime
@@ -2045,6 +2049,7 @@ fun MainScaffold(
                     onPick = { nav.navigate(Page.Config(PatchTarget.Installed(it))) },
                     includeSystem = includeSystem,
                     onToggleSystem = { catalogCenter.setIncludeSystem(it) },
+                    loading = catalogState.catalogLoading,
                 )
 
                 is Page.FileBrowser -> ApkFileBrowserScreen(
@@ -2998,10 +3003,9 @@ private fun buildRepoSnapshot(
     if (wanted.isEmpty()) return RepoInstallSnapshot.Empty
 
     val pm = context.packageManager
-    val bulk = runCatching { pm.getInstalledPackages(0).associateBy { it.packageName } }.getOrNull()
     val installed = HashMap<String, RepoInstalledApp>(wanted.size * 2)
     for (pkg in wanted) {
-        val info = if (bulk != null) bulk[pkg] else runCatching { pm.getPackageInfo(pkg, 0) }.getOrNull()
+        val info = runCatching { pm.getPackageInfo(pkg, 0) }.getOrNull()
         installed[pkg] = RepoInstalledApp(
             versionName = info?.versionName,
             versionCode = info?.versionCode?.toLong(),

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
@@ -35,6 +36,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.xpatch.data.SettingsStore
 import io.xpatch.model.AppInfo
+import io.xpatch.ui.components.AppListSkeleton
 import io.xpatch.ui.components.EmptyState
 import io.xpatch.ui.components.EntryRow
 import io.xpatch.ui.components.GroupHeader
@@ -50,6 +52,7 @@ import io.xpatch.ui.theme.ControlHeight
 import io.xpatch.ui.theme.IconSize
 import io.xpatch.ui.theme.PagePad
 import io.xpatch.ui.theme.Radius
+import io.xpatch.ui.theme.ShapeTokens
 import io.xpatch.ui.theme.Space
 import io.xpatch.ui.theme.xpShape
 import io.xpatch.ui.util.PinyinIndex
@@ -70,6 +73,7 @@ internal fun PickerScreen(
     onPick: (AppInfo) -> Unit,
     includeSystem: Boolean,
     onToggleSystem: (Boolean) -> Unit,
+    loading: Boolean = false,
 ) {
     val background = MiuixTheme.colorScheme.background
     val context = LocalContext.current
@@ -125,9 +129,9 @@ internal fun PickerScreen(
     val scope = rememberCoroutineScope()
     val letterHeaders = remember(groups) {
         var idx = 0
-        groups.map { (letter, _) ->
+        groups.map { (letter, group) ->
             val header = idx
-            idx += 2
+            idx += group.size + 1
             letter to header
         }
     }
@@ -156,7 +160,7 @@ internal fun PickerScreen(
                 reversed = reversed,
                 onSelect = { selectSort(it) },
                 onReverse = { toggleReversed() },
-                extra = {
+                extra = { dismiss ->
                     Row(
                         Modifier
                             .fillMaxWidth()
@@ -168,7 +172,13 @@ internal fun PickerScreen(
                             modifier = Modifier.weight(1f),
                             style = MiuixTheme.textStyles.body2,
                         )
-                        JellySwitch(checked = includeSystem, onCheckedChange = onToggleSystem)
+                        JellySwitch(
+                            checked = includeSystem,
+                            onCheckedChange = { checked ->
+                                onToggleSystem(checked)
+                                dismiss()
+                            },
+                        )
                     }
                 },
                 trigger = { open ->
@@ -213,7 +223,18 @@ internal fun PickerScreen(
                     end = if (letterHeaders.isNotEmpty()) Space.xl else 0.dp,
                 ),
             ) {
-                if (ordered.isEmpty()) {
+                if (loading && ordered.isEmpty()) {
+                    item { GroupHeader("请稍后") }
+                    item {
+                        MiuixCard(
+                            modifier = Modifier
+                                .padding(horizontal = PagePad.gutter)
+                                .padding(bottom = Space.m),
+                        ) {
+                            AppListSkeleton(rows = 6)
+                        }
+                    }
+                } else if (ordered.isEmpty()) {
                     item { EmptyState("无匹配应用", icon = Icons.Rounded.Apps) }
                 } else if (sortId == "letter") {
                     groups.forEach { (letter, group) ->
@@ -226,29 +247,21 @@ internal fun PickerScreen(
                                 GroupHeader(letter)
                             }
                         }
-                        item(key = "card-$letter") {
-                            MiuixCard(
-                                modifier = Modifier
-                                    .padding(horizontal = PagePad.gutter)
-                                    .padding(bottom = Space.m),
-                            ) {
-                                group.forEach { app ->
-                                    PickerRow(app, sortId) { onPick(app) }
-                                }
-                            }
+                        itemsIndexed(
+                            items = group,
+                            key = { _, app -> app.packageName },
+                            contentType = { _, _ -> "pickerApp" },
+                        ) { index, app ->
+                            PickerCardRow(index, group.lastIndex, app, sortId, onPick)
                         }
                     }
                 } else {
-                    item {
-                        MiuixCard(
-                            modifier = Modifier
-                                .padding(horizontal = PagePad.gutter)
-                                .padding(bottom = Space.m),
-                        ) {
-                            ordered.forEach { app ->
-                                PickerRow(app, sortId) { onPick(app) }
-                            }
-                        }
+                    itemsIndexed(
+                        items = ordered,
+                        key = { _, app -> app.packageName },
+                        contentType = { _, _ -> "pickerApp" },
+                    ) { index, app ->
+                        PickerCardRow(index, ordered.lastIndex, app, sortId, onPick)
                     }
                 }
             }
@@ -284,6 +297,26 @@ internal fun PickerScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun PickerCardRow(index: Int, lastIndex: Int, app: AppInfo, sortId: String, onPick: (AppInfo) -> Unit) {
+    val shape = when {
+        lastIndex == 0 -> ShapeTokens.card
+        index == 0 -> xpShape(topStart = Radius.card, topEnd = Radius.card)
+        index == lastIndex -> xpShape(bottomStart = Radius.card, bottomEnd = Radius.card)
+        else -> xpShape(0.dp)
+    }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = PagePad.gutter)
+            .padding(bottom = if (index == lastIndex) Space.m else 0.dp)
+            .clip(shape)
+            .background(MiuixTheme.colorScheme.surface),
+    ) {
+        PickerRow(app, sortId) { onPick(app) }
     }
 }
 

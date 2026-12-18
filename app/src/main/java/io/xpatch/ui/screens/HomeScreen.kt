@@ -37,6 +37,7 @@ import io.xpatch.data.RestartCenter
 import io.xpatch.data.UserDirectory
 import io.xpatch.data.XpUser
 import io.xpatch.model.AppInfo
+import io.xpatch.ui.components.AppListSkeleton
 import io.xpatch.ui.components.DialogAction
 import io.xpatch.ui.components.EmptyState
 import io.xpatch.ui.components.EntryRow
@@ -47,7 +48,6 @@ import io.xpatch.ui.components.SwipeableNotificationBanner
 import io.xpatch.ui.components.UserTabs
 import io.xpatch.ui.components.XPatchDialog
 import io.xpatch.ui.components.XpCompactButton
-import io.xpatch.ui.components.XpPrimaryButton
 import io.xpatch.ui.components.XpTag
 import io.xpatch.ui.theme.Alpha
 import io.xpatch.ui.theme.PagePad
@@ -71,8 +71,8 @@ import top.yukonga.miuix.kmp.window.WindowListPopup
 internal fun HomeScreen(
     apps: List<AppInfo>,
     refreshing: Boolean,
+    catalogReady: Boolean,
     onRefresh: () -> Unit,
-    onAdd: () -> Unit,
     onOpen: (AppInfo) -> Unit,
     onOpenGuardLogs: (String, String) -> Unit,
     onReenableGuard: (ModuleGuardStore.Event) -> Unit,
@@ -165,9 +165,20 @@ internal fun HomeScreen(
                     }
                 }
                 if (apps.isEmpty() && hidden.isEmpty()) {
-                    item {
-                        EmptyState("暂无已打包应用", icon = Icons.Rounded.Apps) {
-                            XpPrimaryButton(text = "添加应用", onClick = onAdd)
+                    if (!catalogReady || refreshing) {
+                        item { GroupHeader("请稍后") }
+                        item {
+                            MiuixCard(
+                                modifier = Modifier
+                                    .padding(horizontal = PagePad.gutter)
+                                    .padding(bottom = Space.m),
+                            ) {
+                                AppListSkeleton()
+                            }
+                        }
+                    } else {
+                        item {
+                            EmptyState("还没有打包过的应用呢", icon = Icons.Rounded.Apps)
                         }
                     }
                 } else {

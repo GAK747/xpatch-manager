@@ -9,6 +9,8 @@ import io.xpatch.data.UserDirectory
 import io.xpatch.model.AppInfo
 import io.xpatch.model.ModuleInfo
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -22,6 +24,7 @@ internal data class CatalogState(
     val modules: List<ModuleInfo> = emptyList(),
     val catalogApps: List<AppInfo> = emptyList(),
     val catalogReady: Boolean = false,
+    val catalogLoading: Boolean = true,
     val users: List<io.xpatch.data.XpUser> = UserDirectory.cached(),
     val usersInstalledIn: Set<Int> = emptySet(),
     val homeUser: Int = UserDirectory.currentUserId(),
@@ -46,11 +49,14 @@ internal class CatalogCenter(
     )
     val state: StateFlow<CatalogState> = _state.asStateFlow()
 
+    private var systemJob: Job? = null
+
     init {
         refreshUsers()
     }
 
     fun applyCatalog(loaded: ManagerRepository.RefreshResult) {
+        systemJob?.cancel()
         _state.update { previous ->
             previous.copy(
                 patchedApps = loaded.patchedApps,
@@ -58,8 +64,13 @@ internal class CatalogCenter(
                 catalogApps = loaded.apps,
                 modules = loaded.modules,
                 catalogReady = loaded.packageScanComplete,
+                catalogLoading = false,
             )
         }
+    }
+
+    fun setCatalogLoading(loading: Boolean) {
+        _state.update { it.copy(catalogLoading = loading) }
     }
 
     fun bumpRefreshTick() {
@@ -67,11 +78,32 @@ internal class CatalogCenter(
     }
 
     fun setIncludeSystem(include: Boolean) {
-        _state.update { previous ->
-            previous.copy(
-                includeSystem = include,
-                patchableApps = previous.catalogApps.filter { app -> include || !app.isSystem },
-            )
+        if (include == _state.value.includeSystem) return
+        systemJob?.cancel()
+        if (!include) {
+            _state.update { previous ->
+                previous.copy(
+                    includeSystem = false,
+                    patchableApps = previous.catalogApps.filter { app -> !app.isSystem },
+                )
+            }
+            return
+        }
+        val previous = _state.value
+        val nonSystem = previous.catalogApps.filter { app -> !app.isSystem }
+        val system = previous.catalogApps.filter { app -> app.isSystem }
+        _state.update { it.copy(includeSystem = true, patchableApps = nonSystem) }
+        if (system.isEmpty()) return
+        val batchSize = (system.size + 3) / 4
+        systemJob = viewModelScope.launch {
+            val shown = ArrayList<AppInfo>(previous.catalogApps.size)
+            shown.addAll(nonSystem)
+            for (chunk in system.chunked(batchSize)) {
+                delay(80)
+                if (!_state.value.includeSystem) break
+                shown.addAll(chunk)
+                _state.update { it.copy(patchableApps = shown.sortedBy { app -> app.label.lowercase() }) }
+            }
         }
     }
 

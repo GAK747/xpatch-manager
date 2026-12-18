@@ -25,14 +25,16 @@ data class AppInfo(
     val versionName: String,
     val isSystem: Boolean,
     val enabledModules: Int,
-    val icon: Drawable?,
+    private val iconLoader: (() -> Drawable?)? = null,
     val apkPath: String = "",
     val versionCode: Long = 0L,
     val hookCore: String? = null,
     val runtimeVersion: Int = 0,
     val size: Long = 0L,
     val installTime: Long = 0L,
-)
+) {
+    val icon: Drawable? get() = iconLoader?.invoke()
+}
 
 data class ScopeEntry(
     val module: ModuleInfo,

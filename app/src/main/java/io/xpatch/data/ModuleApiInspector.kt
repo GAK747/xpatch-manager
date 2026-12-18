@@ -24,12 +24,13 @@ class ModuleApiInspector(private val context: Context) {
     fun inspect(modulePackage: String): Info? = runCatching {
         val info = runCatching {
             @Suppress("DEPRECATION")
-            context.packageManager.getApplicationInfo(modulePackage, 0)
+            context.packageManager.getApplicationInfo(modulePackage, PackageManager.GET_META_DATA)
         }.getOrNull() ?: return@runCatching null
-        inspect(info.sourceDir, modulePackage)
+        val declared = runCatching { info.metaData?.getBoolean(META_MODULE) == true }.getOrDefault(false)
+        inspect(info.sourceDir, modulePackage, declared)
     }.getOrNull()
 
-    fun inspect(apkPath: String, modulePackage: String?): Info? = runCatching {
+    fun inspect(apkPath: String, modulePackage: String?, declared: Boolean = false): Info? = runCatching {
         cacheKey(apkPath, modulePackage)?.let { key ->
             synchronized(lock) { cache[key] }?.let { return@runCatching it }
         }
@@ -53,6 +54,9 @@ class ModuleApiInspector(private val context: Context) {
             legacyModule = zip.getEntry(LEGACY_INIT) != null
         }
         val isModule = modernModule || modernEntry || legacyModule
+        if (!isModule && !declared) {
+            return@runCatching Info(emptyList(), API_100, false, false, 0, 0, 0, false)
+        }
 
         var legacyApiLevel = installedLegacyApiLevel(modulePackage)
         if (legacyApiLevel <= 0) legacyApiLevel = archiveLegacyApiLevel(apkPath)
@@ -181,6 +185,7 @@ class ModuleApiInspector(private val context: Context) {
         private const val KEY_MIN_API = "minApiVersion"
         private const val KEY_TARGET_API = "targetApiVersion"
         private const val META_MIN_VERSION = "xposedminversion"
+        private const val META_MODULE = "xposedmodule"
 
         fun label(level: Int): String = wrapperLabel(level)
 

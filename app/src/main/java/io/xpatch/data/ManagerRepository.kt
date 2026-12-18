@@ -342,8 +342,8 @@ class ManagerRepository(private val context: Context) {
         val patchKnown = stampKey(apk) in patches.entries
         val previousPatch = previous?.app?.let { app -> app.hookCore?.let { PatchInfo(it, app.runtimeVersion) } }
         val app = toAppInfo(info, if (patchKnown) patch else previousPatch)
-        val apiInfo = apiInspector.inspect(apk.path, info.packageName)
         val declared = runCatching { applicationInfo.metaData?.getBoolean(META_MODULE) == true }.getOrDefault(false)
+        val apiInfo = apiInspector.inspect(apk.path, info.packageName, declared)
         val module = if (apiInfo == null) previous?.module ?: if (declared) toModule(info, null) else null
         else if (declared || apiInfo.isModule) toModule(info, apiInfo) else null
         return PackageEntry(stamp, app, module, apiInfo != null && patchKnown)
@@ -516,7 +516,7 @@ class ManagerRepository(private val context: Context) {
             versionName = info.versionName.orEmpty(),
             isSystem = (applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0,
             enabledModules = 0,
-            icon = iconFor(applicationInfo, info.lastUpdateTime),
+            iconLoader = { iconFor(applicationInfo, info.lastUpdateTime) },
             apkPath = applicationInfo.sourceDir.orEmpty(),
             versionCode = versionCodeOf(info),
             hookCore = patch?.hookCore,
@@ -632,7 +632,7 @@ class ManagerRepository(private val context: Context) {
         const val PATCH_YES_WITH_SEP = "$PATCH_YES|"
         const val REFRESH_INTERVAL_MS = 2000L
         const val REPLACE_GUARD_MS = 120000L
-        const val APP_PARALLEL = 4
+        const val APP_PARALLEL = 16
         const val PATCH_PARALLEL = 8
         val HOOK_CORES = listOf("LSPlant", "LSPlantNoInline", "Pine")
     }
