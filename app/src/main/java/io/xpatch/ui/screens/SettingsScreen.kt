@@ -5,13 +5,11 @@ import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.FocusInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,15 +19,13 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -39,17 +35,18 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -67,11 +64,13 @@ import io.xpatch.data.UserDirectory
 import io.xpatch.data.XpUser
 import io.xpatch.patch.InstallHelper
 import io.xpatch.patch.PatchLog
+import io.xpatch.ui.components.ColorHex
 import io.xpatch.ui.components.DialogAction
 import io.xpatch.ui.components.SettingGroup
 import io.xpatch.ui.components.SettingItem
 import io.xpatch.ui.components.SettingSelectRow
 import io.xpatch.ui.components.SettingSwitchItem
+import io.xpatch.ui.components.ThemeColorCarousel
 import io.xpatch.ui.components.XPatchDialog
 import io.xpatch.ui.components.XpCompactButton
 import io.xpatch.ui.components.XpTag
@@ -82,7 +81,6 @@ import io.xpatch.ui.theme.IconSize
 import io.xpatch.ui.theme.PagePad
 import io.xpatch.ui.theme.Radius
 import io.xpatch.ui.theme.RowMetrics
-import io.xpatch.ui.theme.ShapeTokens
 import io.xpatch.ui.theme.Space
 import io.xpatch.ui.theme.StrokeWidth
 import io.xpatch.ui.theme.seedOf
@@ -103,6 +101,7 @@ import top.yukonga.miuix.kmp.basic.ListPopupColumn
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField as MiuixTextField
+import top.yukonga.miuix.kmp.basic.TextFieldDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.window.WindowListPopup
 
@@ -154,11 +153,6 @@ internal fun SettingsScreen(
     var installUserMenuOpen by remember { mutableStateOf(false) }
     val multiUser = users.size > 1
     val effectiveMonet = settings.monet && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    val appearanceIsDark = when (settings.themeMode) {
-        SettingsStore.THEME_LIGHT -> false
-        SettingsStore.THEME_DARK -> true
-        else -> isSystemInDarkTheme()
-    }
     val defaultInstallUsers = settings.installUsers.ifEmpty { setOf(UserDirectory.currentUserId()) }
     val installers = remember(context) { InstallHelper.listInstallers(context) }
 
@@ -225,16 +219,10 @@ internal fun SettingsScreen(
                     )
                     if (!effectiveMonet) {
                         ThemeColorRow(
-                            swatch = if (settings.customSeed != 0L) {
+                            color = if (settings.customSeed != 0L) {
                                 Color(settings.customSeed)
                             } else {
                                 seedOf(settings.themeColor)
-                            },
-                            value = if (settings.customSeed != 0L) {
-                                "自定义 · #" + (settings.customSeed and 0xFFFFFF)
-                                    .toString(16).uppercase().padStart(6, '0')
-                            } else {
-                                settings.themeColor.label + " · " + hexOf(seedOf(settings.themeColor))
                             },
                             onClick = { showThemeColorDialog = true },
                         )
@@ -257,9 +245,8 @@ internal fun SettingsScreen(
                 SettingGroup("界面") {
                     SettingSwitchItem(
                         title = "OLED 优化",
-                        subtitle = if (appearanceIsDark) "纯黑背景" else "仅深色模式可用",
+                        subtitle = "深色模式纯黑背景",
                         checked = settings.oledDark,
-                        enabled = appearanceIsDark,
                         onCheckedChange = onOledDarkChange,
                     )
                     SettingSelectRow(
@@ -284,8 +271,8 @@ internal fun SettingsScreen(
             item {
                 SettingGroup("外观与显示") {
                     SettingItem(
-                        title = "主题、配色与底栏",
-                        subtitle = appearanceSummary(settings),
+                        title = "主题设置",
+                        subtitle = "主题、配色与底栏",
                         arrow = true,
                         onClick = onOpenAppearance,
                     )
@@ -486,40 +473,18 @@ internal fun SettingsScreen(
     }
 }
 
-private fun appearanceSummary(settings: ManagerSettings): String {
-    val themeLabel = when (settings.themeMode) {
-        SettingsStore.THEME_LIGHT -> "浅色"
-        SettingsStore.THEME_DARK -> "深色"
-        else -> "跟随系统"
-    }
-    val sourceLabel = when {
-        settings.monet && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> "跟随壁纸"
-        settings.customSeed != 0L -> "自定义 · #" + (settings.customSeed and 0xFFFFFF)
-            .toString(16).uppercase().padStart(6, '0')
-        else -> settings.themeColor.label + " · " + hexOf(seedOf(settings.themeColor))
-    }
-    return themeLabel + " · " + sourceLabel
-}
-
 @Composable
-private fun ThemeColorRow(swatch: Color, value: String, onClick: () -> Unit) {
+private fun ThemeColorRow(color: Color, onClick: () -> Unit) {
     BasicComponent(
         title = "主题色",
         summary = null,
         enabled = true,
         insideMargin = PaddingValues(horizontal = PagePad.content, vertical = Space.m),
         endActions = {
-            Box(
-                modifier = Modifier
-                    .size(IconSize.large)
-                    .clip(CircleShape)
-                    .background(swatch),
-            )
-            Spacer(Modifier.width(Space.s))
             Text(
-                value,
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                ColorHex.format(color.toArgb().toLong() and 0xFFFFFFFFL),
+                style = MiuixTheme.textStyles.body2.tabularNumbers(),
+                color = color,
             )
             Spacer(Modifier.width(Space.s))
             Icon(
@@ -534,15 +499,6 @@ private fun ThemeColorRow(swatch: Color, value: String, onClick: () -> Unit) {
     )
 }
 
-private fun hexOf(color: Color): String =
-    "#" + (color.toArgb() and 0xFFFFFF).toString(16).uppercase().padStart(6, '0')
-
-private fun onSwatchColor(color: Color): Color {
-    val luminance = 0.2126f * color.red + 0.7152f * color.green + 0.0722f * color.blue
-    return if (luminance > 0.55f) Color.Black else Color.White
-}
-
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ThemeColorDialog(
     current: ThemeColor,
@@ -551,13 +507,57 @@ private fun ThemeColorDialog(
     onSelect: (ThemeColor) -> Unit,
     onCustom: (Long) -> Unit,
 ) {
-    var pickerColor by remember {
-        mutableStateOf(if (customSeed != 0L) Color(customSeed) else seedOf(current))
+    val initialColor = remember {
+        if (customSeed != 0L) Color(customSeed) else seedOf(current)
     }
+    var pickerColor by remember { mutableStateOf(initialColor) }
     var customExpanded by remember { mutableStateOf(customSeed != 0L) }
     var draftColor by remember { mutableStateOf(current) }
     var draftCustomSeed by remember { mutableStateOf(customSeed) }
+    var hexInvalid by remember { mutableStateOf(false) }
+    val hexState = rememberTextFieldState(
+        ColorHex.format(initialColor.toArgb().toLong() and 0xFFFFFFFFL),
+    )
+    val hexInteraction = remember { MutableInteractionSource() }
     val savedCustomActive = customSeed != 0L
+
+    fun syncHex(color: Color) {
+        val text = ColorHex.format(color.toArgb().toLong() and 0xFFFFFFFFL)
+        if (hexState.text.toString() != text) hexState.setTextAndPlaceCursorAtEnd(text)
+        hexInvalid = false
+    }
+
+    LaunchedEffect(hexState) {
+        snapshotFlow { hexState.text.toString() }.collect { raw ->
+            val parsed = ColorHex.parse(raw)
+            if (parsed == null) {
+                hexInvalid = true
+            } else {
+                hexInvalid = false
+                val currentArgb = pickerColor.toArgb().toLong() and 0xFFFFFFFFL
+                if (parsed != currentArgb) {
+                    pickerColor = Color(parsed)
+                    draftCustomSeed = parsed
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(hexInteraction) {
+        hexInteraction.interactions.collect { interaction ->
+            if (interaction is FocusInteraction.Unfocus) {
+                val parsed = ColorHex.parse(hexState.text.toString())
+                if (parsed != null) {
+                    val canonical = ColorHex.format(parsed)
+                    if (hexState.text.toString() != canonical) {
+                        hexState.setTextAndPlaceCursorAtEnd(canonical)
+                    }
+                    hexInvalid = false
+                }
+            }
+        }
+    }
+
     XPatchDialog(
         onDismiss = onDismiss,
         title = "主题色",
@@ -568,72 +568,18 @@ private fun ThemeColorDialog(
             },
         ),
     ) {
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(Space.m),
-            verticalArrangement = Arrangement.spacedBy(Space.m),
-        ) {
-            ThemeColor.entries.forEach { color ->
-                val selected = draftCustomSeed == 0L && color == draftColor
+        ThemeColorCarousel(
+            initialIndex = ThemeColor.entries.indexOf(current),
+            selectedIndex = if (draftCustomSeed == 0L) ThemeColor.entries.indexOf(draftColor) else null,
+            onFocusSelected = { index ->
+                val color = ThemeColor.entries[index]
                 val seed = seedOf(color)
-                Column(
-                    modifier = Modifier
-                        .widthIn(min = RowMetrics.control)
-                        .heightIn(min = RowMetrics.singleLine)
-                        .clip(ShapeTokens.control)
-                        .semantics { this.selected = selected }
-                        .clickable {
-                            draftColor = color
-                            draftCustomSeed = 0L
-                            pickerColor = seed
-                        }
-                        .padding(horizontal = Space.xs, vertical = Space.s),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(RowMetrics.iconLarge)
-                            .clip(CircleShape)
-                            .border(
-                                StrokeWidth.stroke,
-                                if (selected) MiuixTheme.colorScheme.primary else Color.Transparent,
-                                CircleShape,
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(RowMetrics.icon)
-                                .clip(CircleShape)
-                                .background(seed),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (selected) {
-                                Icon(
-                                    Icons.Rounded.Check,
-                                    contentDescription = null,
-                                    tint = onSwatchColor(seed),
-                                    modifier = Modifier.size(IconSize.medium),
-                                )
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(Space.s))
-                    Text(
-                        color.label,
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = if (selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
-                    )
-                    Spacer(Modifier.height(Space.xxs))
-                    Text(
-                        hexOf(seed),
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = if (selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    )
-                }
-            }
-        }
+                draftColor = color
+                draftCustomSeed = 0L
+                pickerColor = seed
+                syncHex(seed)
+            },
+        )
         Spacer(Modifier.height(Space.l))
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -656,21 +602,30 @@ private fun ThemeColorDialog(
             Box(
                 Modifier
                     .size(IconSize.badge)
-                    .clip(ShapeTokens.card)
+                    .clip(CircleShape)
                     .background(pickerColor)
                     .then(
                         if (draftCustomSeed != 0L) {
-                            Modifier.border(StrokeWidth.stroke, MiuixTheme.colorScheme.primary, ShapeTokens.card)
+                            Modifier.border(StrokeWidth.stroke, MiuixTheme.colorScheme.primary, CircleShape)
                         } else {
                             Modifier
                         },
                     ),
             )
             Spacer(Modifier.width(Space.s))
-            Text(
-                hexOf(pickerColor),
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            MiuixTextField(
+                state = hexState,
+                modifier = Modifier.width(88.dp),
+                insideMargin = DpSize(4.dp, 4.dp),
+                colors = TextFieldDefaults.textFieldColors(
+                    backgroundColor = Color.Transparent,
+                    labelColor = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                ),
+                label = "#AARRGGBB",
+                useLabelAsPlaceholder = true,
+                lineLimits = TextFieldLineLimits.SingleLine,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
+                interactionSource = hexInteraction,
             )
             Spacer(Modifier.width(Space.s))
             TextButton(
@@ -683,19 +638,25 @@ private fun ThemeColorDialog(
                 textStyle = MiuixTheme.textStyles.footnote1,
             )
         }
+        if (hexInvalid) {
+            Spacer(Modifier.height(Space.xxs))
+            Text(
+                "颜色格式无效，请输入 6 或 8 位十六进制，如 #FF4CAF50",
+                style = MiuixTheme.textStyles.footnote2,
+                color = MiuixTheme.colorScheme.error,
+            )
+        }
         if (customExpanded) {
             Spacer(Modifier.height(Space.m))
             ColorPicker(
                 color = pickerColor,
-                onColorChanged = { pickerColor = it },
+                showPreview = false,
+                onColorChanged = { color ->
+                    pickerColor = color
+                    draftCustomSeed = color.toArgb().toLong() and 0xFFFFFFFFL
+                    syncHex(color)
+                },
             )
-            Spacer(Modifier.height(Space.m))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                XpCompactButton(
-                    text = "应用自定义",
-                    onClick = { draftCustomSeed = pickerColor.toArgb().toLong() and 0xFFFFFFFFL },
-                )
-            }
         }
     }
 }

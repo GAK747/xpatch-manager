@@ -274,7 +274,6 @@ class SettingsStore(context: Context) {
         const val THEME_SYSTEM = 0
         const val THEME_LIGHT = 1
         const val THEME_DARK = 2
-
         const val HISTORY_LIMIT_DEFAULT = 50
         const val HISTORY_LIMIT_MIN = 1
         const val HISTORY_LIMIT_MAX = 500
