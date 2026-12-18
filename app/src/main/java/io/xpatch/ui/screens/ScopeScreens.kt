@@ -183,6 +183,7 @@ internal fun AppScopeScreen(
     onAppInfo: () -> Unit,
     onViewLogs: () -> Unit,
     onUpdateCore: () -> Unit,
+    onRestore: () -> Unit,
     inScope: (ModuleInfo) -> Boolean,
     onToggle: (ModuleInfo, Boolean) -> Unit,
     onOpenModule: (ModuleInfo) -> Unit,
@@ -400,6 +401,7 @@ internal fun AppScopeScreen(
                         ActionRow("优化启动速度", onDexopt, dexoptBlockReason, enabled = dexoptBlockReason == null)
                         ActionRow("应用信息", onAppInfo)
                         ActionRow("更新内核", onUpdateCore)
+                        ActionRow("还原应用", onRestore)
                     }
                 }
             }

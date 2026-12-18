@@ -78,7 +78,7 @@ runs:
 
     - name: Install cargo-ndk
       shell: bash
-      run: cargo install --locked cargo-ndk
+      run: cargo install --locked cargo-ndk --force
 
     - name: Setup Gradle
       uses: gradle/actions/setup-gradle@v4

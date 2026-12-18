@@ -226,6 +226,7 @@ fun MainScaffold(
     var modulesRefreshing by remember { mutableStateOf(false) }
     var pendingExportFileName by remember { mutableStateOf<String?>(null) }
     var pendingLogText by remember { mutableStateOf<String?>(null) }
+    var restoreInFlight by remember { mutableStateOf(false) }
     var pendingLogStream by remember {
         mutableStateOf<(suspend ((String) -> Unit) -> Unit)?>(null)
     }
@@ -2401,6 +2402,41 @@ fun MainScaffold(
                     onAppInfo = { services.commands.openAppDetails(current.app.packageName) },
                     onViewLogs = { nav.openLogs() },
                     onUpdateCore = { nav.navigate(Page.Config(PatchTarget.Installed(current.app))) },
+                    onRestore = restore@{
+                        val live = patchCenter.state.value
+                        if (restoreInFlight || live.busyText != null || live.pendingInstall != null ||
+                            live.pendingUninstall != null || live.confirmInstall != null ||
+                            live.uninstallingTarget != null
+                        ) {
+                            return@restore
+                        }
+                        val app = current.app
+                        restoreInFlight = true
+                        scope.launch {
+                            patchCenter.setBusy("正在提取内嵌原包…")
+                            try {
+                                val outcome = withContext(Dispatchers.IO) {
+                                    patchService.extractEmbedded(app)
+                                }
+                                patchCenter.setBusy(null)
+                                if (users.size > 1) {
+                                    patchCenter.setResult(null)
+                                    patchCenter.setPendingInstallUsers(setOf(UserDirectory.currentUserId()))
+                                    patchCenter.setConfirmInstall(outcome)
+                                } else {
+                                    beginInstall(outcome, emptySet())
+                                }
+                            } catch (error: CancellationException) {
+                                patchCenter.setBusy(null)
+                                throw error
+                            } catch (error: Throwable) {
+                                patchCenter.setBusy(null)
+                                patchCenter.setPageFailure("还原失败：" + (error.message ?: "未知错误"))
+                            } finally {
+                                restoreInFlight = false
+                            }
+                        }
+                    },
                     meta = remember(current.app.packageName, token) {
                         runCatching {
                             val pi = context.packageManager.getPackageInfo(current.app.packageName, 0)
@@ -2743,29 +2779,39 @@ fun MainScaffold(
                 onDismiss = { patchCenter.setShowPendingUserDialog(false) },
             )
         }
-        XPatchDialog(
-            onDismiss = { patchCenter.setPendingInstall(null) },
-            title = "签名不一致",
-            actions = listOf(
-                DialogAction("返回") { patchCenter.setPendingInstall(null) },
+        val installActions = buildList {
+            add(DialogAction("返回") { patchCenter.setPendingInstall(null) })
+            add(
                 DialogAction("卸载原应用", destructive = true) {
                     val target = pendingInstall
                     patchCenter.setPendingInstall(null)
                     patchCenter.setPendingUninstall(target)
                 },
-                DialogAction("继续安装") {
-                    patchCenter.setPendingInstall(null)
-                    installOutcome(outcome.copy(installUsers = pendingInstallUsers))
-                },
-            ),
+            )
+            if (!outcome.restore) {
+                add(
+                    DialogAction("继续安装") {
+                        patchCenter.setPendingInstall(null)
+                        installOutcome(outcome.copy(installUsers = pendingInstallUsers))
+                    },
+                )
+            }
+        }
+        XPatchDialog(
+            onDismiss = { patchCenter.setPendingInstall(null) },
+            title = "签名不一致",
+            actions = installActions,
         ) {
             Column {
                 InstallFact(label = "数据", value = if (outcome.forceOverwrite) "保留" else "清空且不可恢复")
-                InstallFact(label = "方式", value = if (outcome.forceOverwrite) {
-                    "保留数据卸载后重装"
-                } else {
-                    "卸载原包后安装新包"
-                })
+                InstallFact(
+                    label = "方式",
+                    value = when {
+                        outcome.restore -> "卸载当前应用后安装内嵌原包"
+                        outcome.forceOverwrite -> "保留数据卸载后重装"
+                        else -> "卸载原包后安装新包"
+                    },
+                )
                 if (outcome.forceOverwrite) {
                     InstallFact(label = "条件", value = "需要 Shizuku")
                 }
@@ -2910,6 +2956,7 @@ private fun InstallFact(label: String, value: String) {
 }
 
 private fun failureTitleOf(message: String): String = when {
+    message.startsWith("还原失败") -> "还原失败"
     "签名" in message && ("安装" in message || "卸载" in message) -> "安装失败"
     "优化" in message || "Dexopt" in message -> "优化失败"
     "安装" in message -> "安装失败"
@@ -2922,6 +2969,7 @@ private fun failureTitleOf(message: String): String = when {
 }
 
 private fun failureCodeOf(message: String): String = when {
+    message.startsWith("还原失败") -> "ERR-RESTORE"
     "签名" in message && ("安装" in message || "卸载" in message) -> "ERR-SIGN"
     "优化" in message || "Dexopt" in message -> "ERR-DEXOPT"
     "安装" in message -> "ERR-INSTALL"

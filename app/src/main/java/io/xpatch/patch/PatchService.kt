@@ -39,6 +39,7 @@ class PatchService(private val context: Context) {
 
         val forceOverwrite: Boolean = false,
         val installUsers: Set<Int> = emptySet(),
+        val restore: Boolean = false,
     )
 
     data class ExportResult(val path: String, val name: String, val uri: String, val size: Long)
@@ -254,6 +255,43 @@ class PatchService(private val context: Context) {
             if (char in "\\/:*?\"<>|" || char.isISOControl()) '_' else char
         }.joinToString("").trim().trimEnd('.')
         return cleaned.ifBlank { "app" }.take(64)
+    }
+
+    suspend fun extractEmbedded(app: AppInfo): Outcome = withContext(Dispatchers.IO) {
+        val source = copyInstalledApk(app)
+        val dir = File(context.cacheDir, "restore").apply { mkdirs() }
+        val workDir = File(dir, "tmp")
+        val target = File(dir, app.packageName + ".apk")
+        workDir.deleteRecursively()
+        target.delete()
+        val extracted = try {
+            ApkPatcher(context).extractEmbedded(source, workDir, PatchLog.of({}, PatchLog.LEVEL_NORMAL))
+        } catch (error: Throwable) {
+            workDir.deleteRecursively()
+            throw error
+        }
+        try {
+            if (!extracted.renameTo(target)) {
+                extracted.copyTo(target, overwrite = true)
+            }
+        } catch (error: Throwable) {
+            target.delete()
+            throw error
+        } finally {
+            extracted.delete()
+            workDir.deleteRecursively()
+        }
+        Outcome(
+            apk = target,
+            packageName = app.packageName,
+            label = app.label,
+            bootDex = "",
+            originalFactory = null,
+            config = "",
+            forceOverwrite = false,
+            installUsers = emptySet(),
+            restore = true,
+        )
     }
 
     fun install(outcome: Outcome): Int =

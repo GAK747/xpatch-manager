@@ -240,7 +240,11 @@ internal class PatchCenter(
                 when (step) {
                     is SilentInstaller.Result.Success -> {
                         _state.update { it.copy(busyText = null) }
-                        withContext(Dispatchers.IO) { syncInstalledScope(outcome.packageName, targets) }
+                        if (outcome.restore) {
+                            services.userPackages.invalidate()
+                        } else {
+                            withContext(Dispatchers.IO) { syncInstalledScope(outcome.packageName, targets) }
+                        }
                         _events.send(PatchEvent.Installed(outcome, step.message))
                     }
                     is SilentInstaller.Result.Failure -> {

@@ -8,10 +8,8 @@
 <p align="center">
   <a href="https://github.com/xunyyds/xpatch-manager/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/xunyyds/xpatch-manager/actions/workflows/ci.yml/badge.svg"></a>
   <a href="#-兼容性"><img alt="Platform" src="https://img.shields.io/badge/Android-10%20~%2017-3DDC84?logo=android&logoColor=white"></a>
-  <a href="#-致谢"><img alt="Hook" src="https://img.shields.io/badge/Hook-LSPlant%20%2B%20Dobby-6C5CE7"></a>
   <a href="#-构建"><img alt="Language" src="https://img.shields.io/badge/Kotlin%20%7C%20Java-11-7F52FF?logo=kotlin&logoColor=white"></a>
   <a href="#-构建"><img alt="Build" src="https://img.shields.io/badge/Build-Gradle-02303A?logo=gradle&logoColor=white"></a>
-  <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/License-GPL--3.0-2F81F7"></a>
   <a href="#-特性"><img alt="Status" src="https://img.shields.io/badge/Status-active-2EA043"></a>
   <a href="docs/CONTRIBUTING.md"><img alt="PRs" src="https://img.shields.io/badge/PRs-welcome-brightgreen"></a>
 </p>

@@ -391,6 +391,55 @@ class ApkPatcher(private val context: Context) {
         )
     }
 
+    fun extractEmbedded(sourceApk: File, workDir: File, log: PatchLog): File {
+        require(sourceApk.isFile) { "找不到已安装的安装包：${sourceApk.absolutePath}" }
+        workDir.mkdirs()
+        var current = sourceApk
+        var entries: List<Entry>
+        RandomAccessFile(current, "r").use { source ->
+            entries = readCentralDirectory(source, current.length())
+        }
+        var strip = discoverLayout(current, entries, log)
+        strippedBootDex.clear()
+        RandomAccessFile(current, "r").use { source ->
+            entries = dropStaleBootDex(source, entries, log, strippedBootDex)
+        }
+        var extracted: File? = null
+        var depth = 0
+        while (true) {
+            val stripped = stripInjected(current, entries, strip, log, strip.sourceEntry, workDir)
+            val next = stripped.file
+            if (next == null) {
+                val result = extracted
+                if (result != null) return result
+                val rejected = stripped.rejected
+                error(
+                    if (rejected.isEmpty()) {
+                        "未找到内嵌原包，无法还原该应用"
+                    } else {
+                        "未找到可验证的内嵌原包，无法还原该应用\n候选未通过校验：" + rejected.take(3).joinToString("；")
+                    },
+                )
+            }
+            if (depth >= MAX_STRIP_DEPTH) {
+                next.delete()
+                error("内嵌原包嵌套超过 $MAX_STRIP_DEPTH 层，无法还原该应用")
+            }
+            extracted?.delete()
+            extracted = next
+            current = next
+            depth++
+            RandomAccessFile(current, "r").use { source ->
+                entries = readCentralDirectory(source, current.length())
+            }
+            strip = discoverLayout(current, entries, log)
+            strippedBootDex.clear()
+            RandomAccessFile(current, "r").use { source ->
+                entries = dropStaleBootDex(source, entries, log, strippedBootDex)
+            }
+        }
+    }
+
     private fun discoverLayout(
         sourceApk: File,
         entries: List<Entry>,
@@ -790,6 +839,7 @@ class ApkPatcher(private val context: Context) {
         strip: InjectedEntrySet,
         log: PatchLog,
         preferredName: String? = null,
+        outDir: File = File(context.cacheDir, "patch"),
     ): EmbeddedSource.Outcome {
         val outerPackage = packageInfoOf(sourceApk)?.packageName.orEmpty()
         return RandomAccessFile(sourceApk, "r").use { source ->
@@ -809,7 +859,7 @@ class ApkPatcher(private val context: Context) {
                 injected = { name -> strip.isInjected(name) },
                 preferred = preferredSourceNames(preferredName),
                 packageNameOf = { file -> packageInfoOf(file)?.packageName },
-                outDir = File(context.cacheDir, "patch"),
+                outDir = outDir,
                 score = { entry -> scoreEmbedded(entry.name, entry.uncompressedSize, sourceApk.length()) },
                 strippedBootDex = strippedBootDex.toSet(),
                 onLog = log.asDebugSink(),
