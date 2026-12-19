@@ -154,9 +154,8 @@ class PatchService(private val context: Context) {
 
         val workDir = File(context.cacheDir, "patch").apply { mkdirs() }
         val unsigned = File(workDir, "$packageName-unsigned.apk")
-        val signed = File(workDir, "$packageName-xpatch.apk")
         unsigned.delete()
-        signed.delete()
+        File(workDir, "$packageName-xpatch.apk").delete()
         val tier = BypassTier.of(options.sigMode, options.bypassLevel)
         val embedSource = options.embedSource || tier.needsSource
         val effectiveEmbed = embedSource
@@ -184,7 +183,6 @@ class PatchService(private val context: Context) {
             )
         } catch (error: Throwable) {
             unsigned.delete()
-            signed.delete()
             throw error
         }
         result.layout?.let { layout -> log.step("布局 ${layout.dir} · config ${layout.configEntry}") }
@@ -198,48 +196,44 @@ class PatchService(private val context: Context) {
         if (profile != null && profile.kind != SignatureStore.Kind.BUILTIN) {
             log.warn("非内置签名档：模块保护通知可能无法送达管理器")
         }
+        val sourceKey = source.absolutePath + "|" + source.length() + "|" + source.lastModified()
+        val fingerprint = PatchFingerprint.of(sourceKey, options).take(8)
+        val outDir = outputDir().apply { mkdirs() }
+        val delivered = File(
+            outDir,
+            "${safeFileName(label)}-$packageName-$fingerprint.apk",
+        )
+        val staging = File(outDir, ".${delivered.name}.${System.nanoTime()}.staging")
+        staging.delete()
         try {
             if (profile != null) {
                 onProgress(85)
                 val signStart = System.currentTimeMillis()
-                ApkSigner(context).sign(unsigned, signed, profile)
+                ApkSigner(context).sign(unsigned, staging, profile)
                 log.milestone(
                     "签名 V2+V3（${profile.name}）· ${PatchLog.secs(System.currentTimeMillis() - signStart)}",
                 )
-                log.debug("签名产物 ${signed.length()} B")
+                log.debug("签名产物 ${staging.length()} B")
                 onProgress(92)
             } else {
                 log.debug("未签名产物通常无法安装；如需安装请选择签名")
                 onProgress(92)
-                if (!unsigned.renameTo(signed)) {
-                    unsigned.copyTo(signed, overwrite = true)
-                    unsigned.delete()
-                }
+                unsigned.copyTo(staging, overwrite = true)
             }
-        } catch (error: Throwable) {
-            unsigned.delete()
-            signed.delete()
-            throw error
-        }
-        unsigned.delete()
-
-        onProgress(95)
-        val sourceKey = source.absolutePath + "|" + source.length() + "|" + source.lastModified()
-        val fingerprint = PatchFingerprint.of(sourceKey, options).take(8)
-        val delivered = File(
-            outputDir().apply { mkdirs() },
-            "${safeFileName(label)}-$packageName-$fingerprint.apk",
-        )
-        val copied = runCatching { signed.copyTo(delivered, overwrite = true) }
-        if (copied.isSuccess) {
-            signed.delete()
+            onProgress(95)
+            PatchArtifactVerifier.verify(staging, profile != null)
+            PatchArtifactVerifier.moveAtomically(staging, delivered)
             log.milestone("完成 · ${delivered.name}")
-        } else {
-            log.step("产物另存失败，保留缓存：${signed.absolutePath}")
+        } catch (error: Throwable) {
+            staging.delete()
+            log.step("产物交付失败：${error.message}")
+            throw error
+        } finally {
+            unsigned.delete()
         }
 
         Outcome(
-            apk = if (delivered.exists()) delivered else signed,
+            apk = delivered,
             packageName = packageName,
             label = label,
             bootDex = result.bootDexName,

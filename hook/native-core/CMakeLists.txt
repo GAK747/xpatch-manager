@@ -1,20 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 project(xpCore C CXX ASM)
 
-set(CRASH_CORE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/crash_core" CACHE PATH "crash_core crate dir")
-if(ANDROID_ABI STREQUAL "arm64-v8a")
-  set(CRASH_RUST_TRIPLE "aarch64-linux-android")
-elseif(ANDROID_ABI STREQUAL "armeabi-v7a")
-  set(CRASH_RUST_TRIPLE "armv7-linux-androideabi")
-elseif(ANDROID_ABI STREQUAL "x86_64")
-  set(CRASH_RUST_TRIPLE "x86_64-linux-android")
-else()
-  set(CRASH_RUST_TRIPLE "${ANDROID_ABI}")
-endif()
-set(CRASH_CORE_LIB "${CMAKE_CURRENT_SOURCE_DIR}/crash_core/target/${CRASH_RUST_TRIPLE}/release/libcrash_core.a"
-    CACHE FILEPATH "libcrash_core.a path")
-
-
 set(LSPLANT_BUILD_SHARED OFF CACHE BOOL "" FORCE)
 set(DEX_BUILDER_BUILD_SHARED OFF CACHE BOOL "" FORCE)
 set(PHMAP_INSTALL OFF CACHE BOOL "" FORCE)
@@ -33,7 +19,17 @@ add_compile_options(
 add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/third_party/lsplant/src/main/jni" "${CMAKE_CURRENT_BINARY_DIR}/lsplant")
 add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/third_party/dobby" "${CMAKE_CURRENT_BINARY_DIR}/dobby")
 
-add_library(xpCore SHARED src/glue.cpp src/plt_redirect.cpp)
+add_library(xdl_static STATIC
+  "${CMAKE_CURRENT_SOURCE_DIR}/third_party/xdl/xdl.c"
+  "${CMAKE_CURRENT_SOURCE_DIR}/third_party/xdl/xdl_iterate.c"
+  "${CMAKE_CURRENT_SOURCE_DIR}/third_party/xdl/xdl_linker.c"
+  "${CMAKE_CURRENT_SOURCE_DIR}/third_party/xdl/xdl_lzma.c"
+  "${CMAKE_CURRENT_SOURCE_DIR}/third_party/xdl/xdl_util.c")
+target_include_directories(xdl_static PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/third_party/xdl/include")
+target_compile_features(xdl_static PUBLIC c_std_17)
+target_compile_options(xdl_static PRIVATE -Os -ffunction-sections -fdata-sections)
+
+add_library(xpCore SHARED src/glue.cpp src/plt_redirect.cpp src/crash_core.cpp)
 target_compile_features(xpCore PRIVATE cxx_std_23)
 
 target_compile_options(xpCore PRIVATE
@@ -44,17 +40,13 @@ target_compile_options(xpCore PRIVATE
 
 target_include_directories(xpCore PRIVATE
   "${CMAKE_CURRENT_SOURCE_DIR}/third_party/lsplant/src/main/jni/include"
-  "${CMAKE_CURRENT_SOURCE_DIR}/third_party/dobby/include"
-  "${CRASH_CORE_DIR}/include")
-
-add_library(crash_core_static STATIC IMPORTED GLOBAL)
-set_target_properties(crash_core_static PROPERTIES IMPORTED_LOCATION "${CRASH_CORE_LIB}")
+  "${CMAKE_CURRENT_SOURCE_DIR}/third_party/dobby/include")
 
 target_link_libraries(xpCore PRIVATE
   lsplant_static
   dex_builder_static
   dobby
-  crash_core_static
+  xdl_static
   log z dl)
 
 target_link_options(xpCore PRIVATE

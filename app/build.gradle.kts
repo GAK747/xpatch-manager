@@ -56,6 +56,9 @@ android {
                 keyPassword = releaseKeyPassword
                 storeType = "PKCS12"
             }
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
         }
     }
 

@@ -10,7 +10,7 @@
 #include <mutex>
 #include <string>
 #include <string_view>
-#include <unordered_map>
+#include <algorithm>
 #include <vector>
 
 #include <elf.h>
@@ -31,6 +31,7 @@ extern "C" int xp_crash_register_module(uint64_t start, uint64_t end, uint8_t ki
 
 #include "lsplant.hpp"
 #include "dobby.h"
+#include "xdl.h"
 
 namespace {
 
@@ -43,349 +44,61 @@ void logv(const char *fmt, ...) {
     va_end(ap);
 }
 
-struct SymbolTable {
-    uintptr_t base = 0;
-    bool loaded = false;
-    bool exported_only = false;
-    bool symtab_loaded = false;
-    bool symtab_ok = false;
-    std::unordered_map<std::string, uintptr_t> exact;
-    std::vector<std::pair<std::string, uintptr_t>> ordered;
-};
-
-SymbolTable g_syms;
+std::vector<std::pair<std::string, uintptr_t>> g_symbols;
 std::mutex g_syms_lock;
+void *g_xdl_handle = nullptr;
+bool g_symbols_ready = false;
 
-uintptr_t find_module_base(const char *name) {
-    struct Ctx {
-        const char *name;
-        uintptr_t base;
-    } ctx{name, 0};
-    dl_iterate_phdr(
-        [](struct dl_phdr_info *info, size_t, void *data) -> int {
-            auto *c = static_cast<Ctx *>(data);
-            if (info->dlpi_name && std::strstr(info->dlpi_name, c->name)) {
-                c->base = static_cast<uintptr_t>(info->dlpi_addr);
-                return 1;
-            }
-            return 0;
-        },
-        &ctx);
-    return ctx.base;
+void collect_symbol(const char *name, void *addr, size_t, void *data) {
+    static_cast<std::vector<std::pair<std::string, uintptr_t>> *>(data)->emplace_back(
+        name, reinterpret_cast<uintptr_t>(addr));
 }
 
-struct DynSymbolScan {
-    uintptr_t base = 0;
-    uintptr_t lo = 0;
-    uintptr_t hi = 0;
-    const ElfW(Sym) *symtab = nullptr;
-    const char *strtab = nullptr;
-    size_t strsz = 0;
-    size_t count = 0;
-    bool done = false;
-};
-
-bool in_module_range(const void *ptr, uintptr_t lo, uintptr_t hi, size_t need) {
-    uintptr_t addr = reinterpret_cast<uintptr_t>(ptr);
-    if (addr < lo || addr > hi) return false;
-    return need <= hi - addr;
-}
-
-size_t symmetric_chain_offset(uint32_t nbuckets, size_t chainIndex) {
-    return (static_cast<size_t>(nbuckets) + chainIndex) * sizeof(uint32_t);
-}
-
-bool module_range(const struct dl_phdr_info *info, uintptr_t *lo, uintptr_t *hi) {
-    uintptr_t start = static_cast<uintptr_t>(-1);
-    uintptr_t end = 0;
-    for (int i = 0; i < info->dlpi_phnum; i++) {
-        const ElfW(Phdr) &ph = info->dlpi_phdr[i];
-        if (ph.p_type != PT_LOAD) continue;
-        uintptr_t seg = static_cast<uintptr_t>(info->dlpi_addr) + ph.p_vaddr;
-        if (seg < start) start = seg;
-        if (seg + ph.p_memsz > end) end = seg + ph.p_memsz;
+bool init_symbols() {
+    if (g_symbols_ready) return true;
+    g_xdl_handle = xdl_open("libart.so", XDL_DEFAULT);
+    if (g_xdl_handle == nullptr) {
+        logv("xdl open libart.so failed");
+        return false;
     }
-    if (end <= start) return false;
-    *lo = start;
-    *hi = end;
+    std::vector<std::pair<std::string, uintptr_t>> symbols;
+    xdl_iterate_symbols(g_xdl_handle, collect_symbol, &symbols);
+    std::stable_sort(symbols.begin(), symbols.end(),
+                     [](const auto &a, const auto &b) { return a.first < b.first; });
+    symbols.erase(std::unique(symbols.begin(), symbols.end(),
+                              [](const auto &a, const auto &b) { return a.first == b.first; }),
+                  symbols.end());
+    g_symbols = std::move(symbols);
+    logv("xdl symbol index: %zu symbols", g_symbols.size());
+    if (g_symbols.empty()) return false;
+    g_symbols_ready = true;
     return true;
-}
-
-const void *dyn_ptr(const struct dl_phdr_info *info, uintptr_t value, uintptr_t lo, uintptr_t hi,
-                    size_t need) {
-    if (value == 0 || need == 0) return nullptr;
-    uintptr_t candidates[2] = {value, static_cast<uintptr_t>(info->dlpi_addr) + value};
-    for (uintptr_t candidate : candidates) {
-        if (candidate < lo) continue;
-        if (candidate > hi) continue;
-        if (need > hi - candidate) continue;
-        return reinterpret_cast<const void *>(candidate);
-    }
-    return nullptr;
-}
-
-void scan_dynamic_symbols(const struct dl_phdr_info *info, DynSymbolScan *out) {
-    if (info == nullptr || out == nullptr) return;
-    uintptr_t lo = 0;
-    uintptr_t hi = 0;
-    if (!module_range(info, &lo, &hi)) return;
-    const ElfW(Dyn) *dyn = nullptr;
-    for (int i = 0; i < info->dlpi_phnum; i++) {
-        const ElfW(Phdr) &ph = info->dlpi_phdr[i];
-        if (ph.p_type != PT_DYNAMIC) continue;
-        dyn = static_cast<const ElfW(Dyn) *>(
-            dyn_ptr(info, ph.p_vaddr, lo, hi, sizeof(ElfW(Dyn))));
-        break;
-    }
-    if (dyn == nullptr) return;
-    uintptr_t symtabRaw = 0;
-    uintptr_t strtabRaw = 0;
-    uintptr_t gnuHashRaw = 0;
-    uintptr_t sysvHashRaw = 0;
-    size_t strsz = 0;
-    for (int guard = 0; guard < 512; guard++) {
-        if (!in_module_range(dyn, lo, hi, sizeof(ElfW(Dyn)))) return;
-        if (dyn->d_tag == DT_NULL) break;
-        switch (dyn->d_tag) {
-            case DT_SYMTAB: symtabRaw = static_cast<uintptr_t>(dyn->d_un.d_ptr); break;
-            case DT_STRTAB: strtabRaw = static_cast<uintptr_t>(dyn->d_un.d_ptr); break;
-            case DT_STRSZ: strsz = static_cast<size_t>(dyn->d_un.d_val); break;
-            case DT_GNU_HASH: gnuHashRaw = static_cast<uintptr_t>(dyn->d_un.d_ptr); break;
-            case DT_HASH: sysvHashRaw = static_cast<uintptr_t>(dyn->d_un.d_ptr); break;
-            default: break;
-        }
-        dyn++;
-    }
-    if (symtabRaw == 0 || strtabRaw == 0) return;
-    const uint32_t *gnuHash = static_cast<const uint32_t *>(
-        dyn_ptr(info, gnuHashRaw, lo, hi, 4 * sizeof(uint32_t)));
-    const uint32_t *sysvHash = static_cast<const uint32_t *>(
-        dyn_ptr(info, sysvHashRaw, lo, hi, 2 * sizeof(uint32_t)));
-    if (gnuHash == nullptr && sysvHash == nullptr) return;
-    size_t count = 0;
-    if (gnuHash != nullptr) {
-        uint32_t nbuckets = gnuHash[0];
-        uint32_t symoffset = gnuHash[1];
-        uint32_t bloomSize = gnuHash[2];
-        if (nbuckets == 0 || nbuckets > (1u << 20) || bloomSize > (1u << 16)) return;
-        size_t headWords = 4 + static_cast<size_t>(bloomSize) * (sizeof(uintptr_t) / 4);
-        const uint32_t *head = static_cast<const uint32_t *>(
-            dyn_ptr(info, reinterpret_cast<uintptr_t>(gnuHash), lo, hi,
-                    (headWords + nbuckets) * sizeof(uint32_t)));
-        if (head == nullptr) return;
-        const uint32_t *buckets = gnuHash + headWords;
-        uint32_t maxBucket = 0;
-        for (uint32_t i = 0; i < nbuckets; i++) {
-            if (buckets[i] > maxBucket) maxBucket = buckets[i];
-        }
-        if (maxBucket < symoffset) {
-            count = symoffset;
-        } else {
-            size_t index = maxBucket;
-            size_t guard = 0;
-            while (guard++ < (1u << 22)) {
-                uintptr_t chainAddr = reinterpret_cast<uintptr_t>(gnuHash)
-                        + headWords * sizeof(uint32_t)
-                        + symmetric_chain_offset(nbuckets, index - symoffset);
-                const uint32_t *slot = static_cast<const uint32_t *>(
-                    dyn_ptr(info, chainAddr, lo, hi, sizeof(uint32_t)));
-                if (slot == nullptr) return;
-                if ((*slot & 1u) != 0) {
-                    count = index + 1;
-                    break;
-                }
-                index++;
-            }
-        }
-    } else {
-        count = sysvHash[1];
-        if (count == 0 || count > (1u << 22)) return;
-    }
-    if (count == 0) return;
-    const void *symCheck = dyn_ptr(info, symtabRaw, lo, hi, count * sizeof(ElfW(Sym)));
-    if (symCheck == nullptr) return;
-    const char *strs = static_cast<const char *>(dyn_ptr(info, strtabRaw, lo, hi, 1));
-    if (strs == nullptr) return;
-    out->base = static_cast<uintptr_t>(info->dlpi_addr);
-    out->count = count;
-    out->strtab = strs;
-    out->symtab = static_cast<const ElfW(Sym) *>(symCheck);
-    out->strsz = strsz;
-    out->lo = lo;
-    out->hi = hi;
-    out->done = true;
-}
-
-void load_symtab() {
-    if (g_syms.loaded) return;
-
-    uintptr_t base = find_module_base("libart.so");
-    if (!base) {
-        logv("libart base not found");
-        return;
-    }
-
-    struct Ctx {
-        uintptr_t base;
-        DynSymbolScan scan;
-    } ctx{base, {}};
-    dl_iterate_phdr(
-        [](struct dl_phdr_info *info, size_t, void *data) -> int {
-            auto *c = static_cast<Ctx *>(data);
-            if (info == nullptr || info->dlpi_name == nullptr) return 0;
-            if (std::strstr(info->dlpi_name, "libart.so") == nullptr) return 0;
-            if (static_cast<uintptr_t>(info->dlpi_addr) != c->base) return 0;
-            scan_dynamic_symbols(info, &c->scan);
-            return 1;
-        },
-        &ctx);
-    if (!ctx.scan.done || ctx.scan.count == 0) {
-        logv("libart .dynsym unavailable (gnu_hash/sysv_hash missing)");
-        return;
-    }
-    g_syms.base = base;
-    g_syms.exported_only = true;
-    g_syms.exact.reserve(ctx.scan.count / 4);
-    g_syms.ordered.reserve(ctx.scan.count / 4);
-    size_t usable = 0;
-    for (size_t i = 0; i < ctx.scan.count; i++) {
-        const ElfW(Sym) &sym = ctx.scan.symtab[i];
-        if (sym.st_name == 0 || sym.st_shndx == SHN_UNDEF || sym.st_value == 0) continue;
-        if (ctx.scan.strsz > 0 && sym.st_name >= ctx.scan.strsz) continue;
-        if (!in_module_range(ctx.scan.strtab + sym.st_name, ctx.scan.lo, ctx.scan.hi, 1)) continue;
-        const char *name = ctx.scan.strtab + sym.st_name;
-        if (name[0] == '\0') continue;
-        g_syms.exact.emplace(name, base + static_cast<uintptr_t>(sym.st_value));
-        g_syms.ordered.emplace_back(name, base + static_cast<uintptr_t>(sym.st_value));
-        usable++;
-    }
-    logv("libart .dynsym loaded: %zu/%zu symbols, base=0x%lx", usable, ctx.scan.count,
-         static_cast<unsigned long>(base));
-    g_syms.loaded = usable > 0;
 }
 
 void *resolve_exact(std::string_view name) {
     std::lock_guard<std::mutex> guard(g_syms_lock);
-    load_symtab();
-    auto it = g_syms.exact.find(std::string(name));
-    if (it == g_syms.exact.end()) return nullptr;
+    auto it = std::lower_bound(
+        g_symbols.begin(), g_symbols.end(), name,
+        [](const std::pair<std::string, uintptr_t> &entry, std::string_view value) {
+            return entry.first < value;
+        });
+    if (it == g_symbols.end() || it->first != name) return nullptr;
     return reinterpret_cast<void *>(it->second);
 }
 
-bool load_symtab_mapped() {
-    if (g_syms.symtab_loaded) return g_syms.symtab_ok;
-    g_syms.symtab_loaded = true;
-
-    const char *kPaths[] = {
-        "/apex/com.android.art/lib64/libart.so",
-        "/system/lib64/libart.so",
-    };
-    const char *path = nullptr;
-    struct stat st{};
-    for (auto *p : kPaths) {
-        if (stat(p, &st) == 0) {
-            path = p;
-            break;
-        }
-    }
-    uintptr_t base = find_module_base("libart.so");
-    if (path == nullptr || base == 0) {
-        logv("symtab fallback: libart path/base missing");
-        return false;
-    }
-    int fd = open(path, O_RDONLY | O_CLOEXEC);
-    if (fd < 0) {
-        logv("symtab fallback: open failed errno=%d", errno);
-        return false;
-    }
-    void *mapped = mmap(nullptr, static_cast<size_t>(st.st_size), PROT_READ, MAP_PRIVATE, fd, 0);
-    close(fd);
-    if (mapped == MAP_FAILED) {
-        logv("symtab fallback: mmap failed errno=%d", errno);
-        return false;
-    }
-    const char *image = static_cast<const char *>(mapped);
-    size_t size = static_cast<size_t>(st.st_size);
-    bool ok = false;
-    do {
-        if (size < sizeof(Elf64_Ehdr)) break;
-        auto *eh = reinterpret_cast<const Elf64_Ehdr *>(image);
-        if (memcmp(eh->e_ident, ELFMAG, SELFMAG) != 0 || eh->e_ident[EI_CLASS] != ELFCLASS64) break;
-        if (eh->e_shoff == 0 || eh->e_shnum == 0) break;
-        if (eh->e_shoff + static_cast<size_t>(eh->e_shnum) * sizeof(Elf64_Shdr) > size) break;
-        auto *sh = reinterpret_cast<const Elf64_Shdr *>(image + eh->e_shoff);
-        const Elf64_Shdr *symtab = nullptr;
-        const Elf64_Shdr *strtab = nullptr;
-        for (int i = 0; i < eh->e_shnum; i++) {
-            if (sh[i].sh_type != SHT_SYMTAB) continue;
-            symtab = &sh[i];
-            if (sh[i].sh_link < eh->e_shnum) strtab = &sh[sh[i].sh_link];
-            break;
-        }
-        if (symtab == nullptr || strtab == nullptr) break;
-        if (symtab->sh_offset + symtab->sh_size > size) break;
-        if (strtab->sh_offset + strtab->sh_size > size) break;
-        auto *syms = reinterpret_cast<const Elf64_Sym *>(image + symtab->sh_offset);
-        size_t count = symtab->sh_size / sizeof(Elf64_Sym);
-        const char *strs = image + strtab->sh_offset;
-        g_syms.base = base;
-        g_syms.exact.reserve(count / 4);
-        g_syms.ordered.reserve(count / 4);
-        for (size_t i = 0; i < count; i++) {
-            const auto &sym = syms[i];
-            if (sym.st_name == 0 || sym.st_shndx == SHN_UNDEF || sym.st_value == 0) continue;
-            if (sym.st_name >= strtab->sh_size) continue;
-            const char *nm = strs + sym.st_name;
-            if (nm[0] == '\0') continue;
-            uintptr_t addr = base + static_cast<uintptr_t>(sym.st_value);
-            g_syms.exact.emplace(nm, addr);
-            g_syms.ordered.emplace_back(nm, addr);
-        }
-        logv("symtab fallback loaded: %zu symbols (mmap, 峰值内存 0)", g_syms.exact.size());
-        ok = true;
-    } while (false);
-    munmap(mapped, static_cast<size_t>(st.st_size));
-    g_syms.symtab_ok = ok;
-    return ok;
-}
-
-bool name_has_uniq_suffix(const std::string &candidate, const std::string &prefix) {
-    if (candidate.size() <= prefix.size()) return false;
-    if (candidate.compare(0, prefix.size(), prefix) != 0) return false;
-    return candidate.compare(prefix.size(), 8, ".__uniq.") == 0;
-}
-
 void *resolve_prefix(std::string_view prefix) {
-    std::string p(prefix);
-    {
-        std::lock_guard<std::mutex> guard(g_syms_lock);
-        load_symtab();
-        auto exact = g_syms.exact.find(p);
-        if (exact != g_syms.exact.end()) return reinterpret_cast<void *>(exact->second);
-        for (auto &kv : g_syms.ordered) {
-            if (kv.first.size() >= p.size() && kv.first.compare(0, p.size(), p) == 0) {
-                return reinterpret_cast<void *>(kv.second);
-            }
-        }
-    }
     std::lock_guard<std::mutex> guard(g_syms_lock);
-    if (!load_symtab_mapped()) return nullptr;
-    auto exact = g_syms.exact.find(p);
-    if (exact != g_syms.exact.end()) return reinterpret_cast<void *>(exact->second);
-    for (auto &kv : g_syms.ordered) {
-        if (kv.first.size() >= p.size() && kv.first.compare(0, p.size(), p) == 0) {
-            return reinterpret_cast<void *>(kv.second);
-        }
-        if (name_has_uniq_suffix(kv.first, p)) {
-            return reinterpret_cast<void *>(kv.second);
-        }
+    auto it = std::lower_bound(
+        g_symbols.begin(), g_symbols.end(), prefix,
+        [](const std::pair<std::string, uintptr_t> &entry, std::string_view value) {
+            return entry.first < value;
+        });
+    for (; it != g_symbols.end(); ++it) {
+        if (it->first.size() < prefix.size()) continue;
+        if (it->first.compare(0, prefix.size(), prefix) != 0) break;
+        return reinterpret_cast<void *>(it->second);
     }
     return nullptr;
-}
-void *resolve_exact_or_prefix(std::string_view prefix) {
-    void *hit = resolve_exact(prefix);
-    if (hit != nullptr) return hit;
-    return resolve_prefix(prefix);
 }
 
 void set_hidden_api_exemptions(JNIEnv *env) {
