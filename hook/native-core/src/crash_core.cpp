@@ -13,6 +13,10 @@
 #include <unistd.h>
 #include <zlib.h>
 
+#if defined(__aarch64__) || defined(__x86_64__)
+#include <libunwind.h>
+#endif
+
 namespace {
 
 constexpr size_t HEADER_SIZE = 144;
@@ -25,6 +29,8 @@ constexpr size_t MAX_FRAMES = 64;
 constexpr size_t MAX_MAPS = 128;
 constexpr size_t MAX_MODULES = 16;
 constexpr size_t MAX_CRUMBS = 64;
+constexpr size_t MAX_READABLE_RANGES = 1024;
+constexpr size_t ALT_STACK_SIZE = 128 * 1024;
 constexpr size_t RECORD_SIZE =
     HEADER_SIZE + MAX_FRAMES * FRAME_SIZE + MAX_MAPS * MAP_SIZE +
     MAX_MODULES * MODULE_SIZE + MAX_CRUMBS * CRUMB_SIZE + FOOTER_SIZE;
@@ -60,11 +66,15 @@ struct ModuleEntry {
     uint64_t fingerprint;
 };
 
+struct ModuleRange {
+    uint64_t start;
+    uint64_t end;
+};
+
 struct PreviousAction {
-    uintptr_t handler;
-    uint32_t flags;
-    uintptr_t restorer;
-    uint64_t mask;
+    struct sigaction action;
+    bool valid;
+    bool simple;
 };
 
 struct Frames {
@@ -73,15 +83,47 @@ struct Frames {
     bool truncated;
 };
 
+struct AddressSpace {
+    uint64_t readable_start[MAX_READABLE_RANGES];
+    uint64_t readable_end[MAX_READABLE_RANGES];
+    size_t readable_count;
+    bool readable_overflow;
+    MapEntry maps[MAX_MAPS];
+    size_t map_count;
+    bool map_overflow;
+
+    bool is_readable(uint64_t address, size_t size) const {
+        size_t low = 0;
+        size_t high = readable_count;
+        while (low < high) {
+            size_t middle = low + (high - low) / 2;
+            if (readable_start[middle] <= address) {
+                low = middle + 1;
+            } else {
+                high = middle;
+            }
+        }
+        if (low == 0) return false;
+        const size_t index = low - 1;
+        return address >= readable_start[index] && address <= readable_end[index] &&
+               size <= readable_end[index] - address;
+    }
+
+    uint32_t map_index_for(uint64_t pc) const {
+        for (size_t i = 0; i < map_count; ++i) {
+            if (pc >= maps[i].start && pc < maps[i].end) return static_cast<uint32_t>(i);
+        }
+        return MAP_INDEX_UNMAPPED;
+    }
+};
+
 std::atomic<bool> g_in_handler{false};
 std::atomic<bool> g_initialized{false};
 std::atomic<uint32_t> g_crumb_count{0};
 std::atomic<bool> g_crumb_overflow{false};
 std::atomic<uint32_t> g_module_count{0};
 std::atomic<uint32_t> g_next_module_id{1};
-std::atomic<uint32_t> g_map_count{0};
-std::atomic<bool> g_map_overflow{false};
-std::atomic<bool> g_frame_overflow{false};
+std::atomic_flag g_module_lock = ATOMIC_FLAG_INIT;
 
 std::atomic<uint64_t> g_crumb_ts[MAX_CRUMBS]{};
 std::atomic<uint64_t> g_crumb_payload[MAX_CRUMBS]{};
@@ -90,19 +132,10 @@ std::atomic<uint32_t> g_crumb_seq[MAX_CRUMBS]{};
 std::atomic<uint32_t> g_crumb_serial[MAX_CRUMBS]{};
 std::atomic_flag g_crumb_lock[MAX_CRUMBS]{};
 ModuleEntry g_modules[MAX_MODULES]{};
-MapEntry g_maps[MAX_MAPS]{};
-constexpr size_t MAX_READABLE_RANGES = 512;
-std::atomic<uint64_t> g_readable_start[2][MAX_READABLE_RANGES]{};
-std::atomic<uint64_t> g_readable_end[2][MAX_READABLE_RANGES]{};
-std::atomic<uint32_t> g_readable_counts[2]{};
-std::atomic<uint32_t> g_readable_active{0};
-std::atomic<uint64_t> g_readable_generation{0};
-std::atomic<bool> g_readable_overflow{false};
-std::atomic_flag g_collect_maps_lock = ATOMIC_FLAG_INIT;
+ModuleRange g_module_ranges[MAX_MODULES]{};
 uint8_t g_buffer[RECORD_SIZE]{};
 PreviousAction g_previous[6]{};
 void *g_old_stack = nullptr;
-size_t g_old_stack_size = 0;
 int g_dir_fd = -1;
 uint8_t g_process_name[64]{};
 uint32_t g_sdk_int = 0;
@@ -187,8 +220,13 @@ int record_crumb(uint8_t kind, uint16_t code, uint64_t payload) {
 
 int register_module(uint64_t start, uint64_t end, uint8_t kind, const char *package,
                     uint64_t version_code, uint64_t fingerprint) {
+    while (g_module_lock.test_and_set(std::memory_order_acquire)) {
+    }
     uint32_t count = g_module_count.load(std::memory_order_relaxed);
-    if (static_cast<size_t>(count) >= MAX_MODULES) return -1;
+    if (static_cast<size_t>(count) >= MAX_MODULES) {
+        g_module_lock.clear(std::memory_order_release);
+        return -1;
+    }
     uint32_t id = g_next_module_id.fetch_add(1, std::memory_order_relaxed);
     ModuleEntry entry{};
     entry.id = id;
@@ -200,31 +238,10 @@ int register_module(uint64_t start, uint64_t end, uint8_t kind, const char *pack
     entry.version_code = version_code;
     entry.fingerprint = fingerprint;
     g_modules[count] = entry;
-    g_module_count.store(count + 1, std::memory_order_relaxed);
-    (void) start;
-    (void) end;
+    g_module_ranges[count] = ModuleRange{start, end};
+    g_module_count.store(count + 1, std::memory_order_release);
+    g_module_lock.clear(std::memory_order_release);
     return 0;
-}
-
-bool map_for_address(uint64_t pc, size_t *out_index, uint32_t *out_module) {
-    uint32_t count = g_map_count.load(std::memory_order_relaxed);
-    if (count > MAX_MAPS) count = MAX_MAPS;
-    for (uint32_t i = 0; i < count; ++i) {
-        const MapEntry &map = g_maps[i];
-        if (pc >= map.start && pc < map.end) {
-            *out_index = i;
-            *out_module = map.module_id;
-            return true;
-        }
-    }
-    return false;
-}
-
-uint32_t map_index_for(uint64_t pc) {
-    size_t index = 0;
-    uint32_t module = 0;
-    if (map_for_address(pc, &index, &module)) return static_cast<uint32_t>(index);
-    return MAP_INDEX_UNMAPPED;
 }
 
 bool parse_hex(const char *line, size_t len, size_t *pos, uint64_t *out) {
@@ -252,39 +269,19 @@ bool parse_hex(const char *line, size_t len, size_t *pos, uint64_t *out) {
     return true;
 }
 
-bool parse_dec(const char *line, size_t len, size_t *pos, uint64_t *out) {
-    uint64_t value = 0;
-    size_t digits = 0;
-    while (*pos < len) {
-        char c = line[*pos];
-        if (c < '0' || c > '9') break;
-        uint64_t digit = static_cast<uint64_t>(c - '0');
-        if (value > (UINT64_MAX - digit) / 10) return false;
-        value = value * 10 + digit;
-        ++digits;
-        ++*pos;
-    }
-    if (digits == 0) return false;
-    *out = value;
-    return true;
-}
-
-uint32_t module_id_for_path(const char *path, size_t path_len) {
-    if (path_len == 0) return 0;
-    uint32_t count = g_module_count.load(std::memory_order_relaxed);
+uint32_t module_id_for_address(uint64_t pc) {
+    uint32_t count = g_module_count.load(std::memory_order_acquire);
+    if (count > MAX_MODULES) count = MAX_MODULES;
     for (uint32_t i = 0; i < count; ++i) {
-        const ModuleEntry &module = g_modules[i];
-        size_t package_len = 0;
-        while (package_len < 64 && module.package[package_len] != 0) ++package_len;
-        if (package_len > 0 && path_len >= package_len &&
-            std::memcmp(path, module.package, package_len) == 0) {
-            return module.id;
+        if (pc >= g_module_ranges[i].start && pc < g_module_ranges[i].end) {
+            return g_modules[i].id;
         }
     }
     return 0;
 }
 
-bool parse_map_line(const char *line, size_t len, MapEntry *out) {
+bool parse_map_line(const char *line, size_t len, MapEntry *out, bool *readable,
+                    bool *executable) {
     if (len < 10) return false;
     size_t pos = 0;
     uint64_t start = 0;
@@ -297,97 +294,68 @@ bool parse_map_line(const char *line, size_t len, MapEntry *out) {
     if (pos >= len || line[pos] != ' ') return false;
     ++pos;
     if (pos + 4 > len) return false;
-    if (line[pos + 2] != 'x') return false;
+    *readable = line[pos] == 'r';
+    *executable = line[pos + 2] == 'x';
     pos += 4;
     if (pos >= len || line[pos] != ' ') return false;
     ++pos;
     if (!parse_hex(line, len, &pos, &offset)) return false;
-    while (pos < len && line[pos] == ' ') ++pos;
-    while (pos < len && line[pos] != ' ') ++pos;
-    while (pos < len && line[pos] == ' ') ++pos;
-    uint64_t inode = 0;
-    if (!parse_dec(line, len, &pos, &inode)) return false;
-    (void) inode;
-    while (pos < len && line[pos] == ' ') ++pos;
-    size_t path_start = pos;
-    while (pos < len && line[pos] != ' ') ++pos;
-    const char *path = line + path_start;
-    size_t path_len = pos - path_start;
     out->start = start;
     out->end = end;
     out->offset = offset;
-    out->module_id = module_id_for_path(path, path_len);
+    out->module_id = module_id_for_address(start);
     std::memset(out->build_id, 0, sizeof(out->build_id));
     return true;
 }
 
-bool parse_map_range(const char *line, size_t len, uint64_t *start, uint64_t *end,
-                     bool *readable) {
-    size_t pos = 0;
-    if (!parse_hex(line, len, &pos, start)) return false;
-    if (pos >= len || line[pos] != '-') return false;
-    ++pos;
-    if (!parse_hex(line, len, &pos, end)) return false;
-    if (pos >= len || line[pos] != ' ') return false;
-    ++pos;
-    if (pos >= len) return false;
-    *readable = line[pos] == 'r';
-    return true;
-}
-
-size_t collect_maps() {
-    size_t count = 0;
-    size_t range_count = 0;
-    if (g_collect_maps_lock.test_and_set(std::memory_order_acquire)) {
-        return g_map_count.load(std::memory_order_relaxed);
-    }
+void capture_address_space(AddressSpace *space) {
+    space->readable_count = 0;
+    space->readable_overflow = false;
+    space->map_count = 0;
+    space->map_overflow = false;
     int fd = open("/proc/self/maps", O_RDONLY);
-    if (fd < 0) {
-        g_collect_maps_lock.clear(std::memory_order_release);
-        return 0;
-    }
-    uint32_t target = g_readable_active.load(std::memory_order_relaxed) == 0 ? 1 : 0;
+    if (fd < 0) return;
     uint8_t buf[8192];
-    uint8_t carry[256];
+    uint8_t carry[8192];
     size_t carry_len = 0;
-    uint8_t data[8448];
+    uint8_t data[16384];
     while (true) {
         ssize_t n = read(fd, buf, sizeof(buf));
         if (n <= 0) break;
-        size_t total = carry_len + static_cast<size_t>(n);
+        size_t carried = carry_len;
+        size_t total = carried + static_cast<size_t>(n);
         if (total > sizeof(data)) total = sizeof(data);
-        if (carry_len > 0) std::memcpy(data, carry, carry_len);
-        size_t copy = total - carry_len;
+        if (carried > 0) std::memcpy(data, carry, carried);
+        carry_len = 0;
+        size_t copy = total - carried;
         if (copy > static_cast<size_t>(n)) copy = static_cast<size_t>(n);
-        std::memcpy(data + carry_len, buf, copy);
+        std::memcpy(data + carried, buf, copy);
         size_t start = 0;
         while (start < total) {
             size_t end = start;
             while (end < total && data[end] != '\n') ++end;
             if (end > start) {
-                uint64_t range_start = 0;
-                uint64_t range_end = 0;
-                bool readable = false;
-                if (parse_map_range(reinterpret_cast<const char *>(data + start), end - start,
-                                    &range_start, &range_end, &readable) &&
-                    readable) {
-                    if (range_count < MAX_READABLE_RANGES) {
-                        g_readable_start[target][range_count].store(
-                            range_start, std::memory_order_relaxed);
-                        g_readable_end[target][range_count].store(
-                            range_end, std::memory_order_relaxed);
-                        ++range_count;
-                    } else {
-                        g_readable_overflow.store(true, std::memory_order_relaxed);
-                    }
-                }
                 MapEntry map{};
-                if (parse_map_line(reinterpret_cast<const char *>(data + start), end - start, &map)) {
-                    if (count < MAX_MAPS) {
-                        g_maps[count] = map;
-                        ++count;
-                    } else {
-                        g_map_overflow.store(true, std::memory_order_relaxed);
+                bool readable = false;
+                bool executable = false;
+                if (parse_map_line(reinterpret_cast<const char *>(data + start), end - start,
+                                   &map, &readable, &executable)) {
+                    if (readable) {
+                        if (space->readable_count < MAX_READABLE_RANGES) {
+                            space->readable_start[space->readable_count] = map.start;
+                            space->readable_end[space->readable_count] = map.end;
+                            ++space->readable_count;
+                        } else {
+                            space->readable_overflow = true;
+                        }
+                    }
+                    if (executable) {
+                        if (space->map_count < MAX_MAPS) {
+                            space->maps[space->map_count] = map;
+                            ++space->map_count;
+                        } else {
+                            space->map_overflow = true;
+                        }
                     }
                 }
             }
@@ -402,31 +370,6 @@ size_t collect_maps() {
         }
     }
     close(fd);
-    g_readable_counts[target].store(static_cast<uint32_t>(range_count), std::memory_order_release);
-    g_readable_active.store(target, std::memory_order_release);
-    g_readable_generation.fetch_add(1, std::memory_order_release);
-    g_map_count.store(static_cast<uint32_t>(count), std::memory_order_relaxed);
-    g_collect_maps_lock.clear(std::memory_order_release);
-    return count;
-}
-
-bool is_readable_range(uint64_t address, size_t size) {
-    for (int attempt = 0; attempt < 3; ++attempt) {
-        uint64_t generation = g_readable_generation.load(std::memory_order_acquire);
-        uint32_t active = g_readable_active.load(std::memory_order_acquire);
-        uint32_t count = g_readable_counts[active].load(std::memory_order_acquire);
-        bool found = false;
-        for (uint32_t i = 0; i < count; ++i) {
-            uint64_t start = g_readable_start[active][i].load(std::memory_order_relaxed);
-            uint64_t end = g_readable_end[active][i].load(std::memory_order_relaxed);
-            if (address >= start && address <= end && size <= end - address) {
-                found = true;
-                break;
-            }
-        }
-        if (g_readable_generation.load(std::memory_order_acquire) == generation) return found;
-    }
-    return false;
 }
 
 uint64_t read_u64(uint64_t address) {
@@ -436,6 +379,7 @@ uint64_t read_u64(uint64_t address) {
 }
 
 void push_frame(Frames *frames, uint64_t pc, uint64_t sp, uint64_t fp) {
+    if (frames->len > 0 && frames->items[frames->len - 1].pc == pc) return;
     if (frames->len < MAX_FRAMES) {
         frames->items[frames->len] = Frame{pc, sp, fp, MAP_INDEX_UNMAPPED};
         ++frames->len;
@@ -444,31 +388,78 @@ void push_frame(Frames *frames, uint64_t pc, uint64_t sp, uint64_t fp) {
     }
 }
 
-void capture_frame_pointer(uint64_t fp, Frames *frames) {
+#if defined(__aarch64__) || defined(__x86_64__)
+void capture_cfi(uint64_t pc, uint64_t sp, uint64_t fp, uint64_t lr, Frames *frames,
+                 const AddressSpace *space) {
+    (void) lr;
+    if (pc == 0 || sp == 0 || !space->is_readable(sp, sizeof(uint64_t))) return;
+    unw_context_t local{};
+    unw_cursor_t cursor{};
+    if (unw_getcontext(&local) != 0) return;
+    if (unw_init_local(&cursor, &local) != 0) return;
+    if (unw_set_reg(&cursor, UNW_REG_IP, pc) != 0) return;
+    if (unw_set_reg(&cursor, UNW_REG_SP, sp) != 0) return;
+#if defined(__aarch64__)
+    if (unw_set_reg(&cursor, UNW_AARCH64_FP, fp) != 0) return;
+    if (unw_set_reg(&cursor, UNW_AARCH64_X30, lr) != 0) return;
+#else
+    if (unw_set_reg(&cursor, UNW_X86_64_RBP, fp) != 0) return;
+#endif
+    for (;;) {
+        int rc = unw_step(&cursor);
+        if (rc <= 0) return;
+        unw_word_t ip = 0;
+        if (unw_get_reg(&cursor, UNW_REG_IP, &ip) != 0 || ip == 0) return;
+        unw_word_t next_sp = 0;
+        unw_word_t next_fp = 0;
+        (void) unw_get_reg(&cursor, UNW_REG_SP, &next_sp);
+#if defined(__aarch64__)
+        (void) unw_get_reg(&cursor, UNW_AARCH64_FP, &next_fp);
+#else
+        (void) unw_get_reg(&cursor, UNW_X86_64_RBP, &next_fp);
+#endif
+        if (frames->len >= MAX_FRAMES) {
+            frames->truncated = true;
+            return;
+        }
+        push_frame(frames, static_cast<uint64_t>(ip), static_cast<uint64_t>(next_sp),
+                   static_cast<uint64_t>(next_fp));
+    }
+}
+#endif
+
+void capture_frame_pointer(uint64_t fp, Frames *frames, const AddressSpace *space) {
     uint64_t current_fp = fp;
-    uint64_t previous = 0;
+    uint64_t previous_return = 0;
     size_t count = 0;
     while (current_fp != 0 && count < MAX_FRAMES) {
         if (current_fp % 8 != 0 || current_fp < 0x1000) break;
-        if (!is_readable_range(current_fp, 16)) break;
+        if (!space->is_readable(current_fp, 16)) break;
         uint64_t next_fp = read_u64(current_fp);
         uint64_t return_pc = read_u64(current_fp + 8);
-        if (return_pc == 0 || return_pc == previous) break;
+        if (return_pc == 0 || return_pc == previous_return) break;
         push_frame(frames, return_pc, 0, current_fp);
-        previous = current_fp;
+        previous_return = return_pc;
         current_fp = next_fp;
         ++count;
     }
 }
 
-Frames capture_frames(uint64_t pc, uint64_t sp, uint64_t fp) {
+Frames capture_frames(uint64_t pc, uint64_t sp, uint64_t fp, uint64_t lr,
+                      const AddressSpace *space) {
+    (void) lr;
     Frames frames{};
     frames.len = 0;
     frames.truncated = false;
     if (pc != 0) push_frame(&frames, pc, sp, fp);
-    if (frames.len < 3) capture_frame_pointer(fp, &frames);
+#if defined(__aarch64__) || defined(__x86_64__)
+    capture_cfi(pc, sp, fp, lr, &frames, space);
+#endif
+    if (frames.len < 3 && space->is_readable(fp, 16)) {
+        capture_frame_pointer(fp, &frames, space);
+    }
     for (size_t i = 0; i < frames.len; ++i) {
-        frames.items[i].map_index = map_index_for(frames.items[i].pc);
+        frames.items[i].map_index = space->map_index_for(frames.items[i].pc);
     }
     return frames;
 }
@@ -519,11 +510,11 @@ void write_frames(uint8_t *buffer, const Frames &frames) {
     }
 }
 
-void write_maps(uint8_t *buffer, size_t count) {
+void write_maps(uint8_t *buffer, const AddressSpace &space, size_t count) {
     if (count > MAX_MAPS) count = MAX_MAPS;
     size_t offset = HEADER_SIZE + MAX_FRAMES * FRAME_SIZE;
     for (size_t i = 0; i < count; ++i) {
-        const MapEntry &map = g_maps[i];
+        const MapEntry &map = space.maps[i];
         put_u64(buffer + offset, map.start);
         put_u64(buffer + offset + 8, map.end);
         put_u64(buffer + offset + 16, map.offset);
@@ -548,11 +539,11 @@ void write_modules(uint8_t *buffer, size_t count) {
 }
 
 void write_crumbs(uint8_t *buffer, size_t count) {
-    (void) count;
     size_t offset = HEADER_SIZE + MAX_FRAMES * FRAME_SIZE + MAX_MAPS * MAP_SIZE +
                     MAX_MODULES * MODULE_SIZE;
     uint32_t total = g_crumb_count.load(std::memory_order_relaxed);
-    size_t available = total < MAX_CRUMBS ? total : MAX_CRUMBS;
+    size_t available = total < count ? total : count;
+    if (available > MAX_CRUMBS) available = MAX_CRUMBS;
     uint32_t start = total - static_cast<uint32_t>(available);
     for (size_t i = 0; i < available; ++i) {
         uint32_t number = start + static_cast<uint32_t>(i);
@@ -580,11 +571,10 @@ void write_crumbs(uint8_t *buffer, size_t count) {
     }
 }
 
-uint32_t compute_flags() {
+uint32_t compute_flags(bool map_overflow) {
     uint32_t flags = 0;
     if (g_crumb_overflow.load(std::memory_order_relaxed)) flags |= FLAG_CRUMB_OVERFLOW;
-    if (g_map_overflow.load(std::memory_order_relaxed)) flags |= FLAG_MAP_OVERFLOW;
-    if (g_frame_overflow.load(std::memory_order_relaxed)) flags |= FLAG_FRAME_OVERFLOW;
+    if (map_overflow) flags |= FLAG_MAP_OVERFLOW;
     return flags;
 }
 
@@ -603,16 +593,19 @@ void write_footer(uint8_t *buffer, size_t length, bool truncated) {
     buffer[length - 1] = 0;
 }
 
-void read_signal_context(void *context, uint64_t *pc, uint64_t *sp, uint64_t *fp) {
+void read_signal_context(void *context, uint64_t *pc, uint64_t *sp, uint64_t *fp,
+                         uint64_t *lr) {
     *pc = 0;
     *sp = 0;
     *fp = 0;
+    *lr = 0;
     if (context == nullptr) return;
     const ucontext_t *uc = static_cast<const ucontext_t *>(context);
 #if defined(__aarch64__)
     *pc = static_cast<uint64_t>(uc->uc_mcontext.pc);
     *sp = static_cast<uint64_t>(uc->uc_mcontext.sp);
     *fp = static_cast<uint64_t>(uc->uc_mcontext.regs[29]);
+    *lr = static_cast<uint64_t>(uc->uc_mcontext.regs[30]);
 #elif defined(__x86_64__)
     *pc = static_cast<uint64_t>(uc->uc_mcontext.gregs[REG_RIP]);
     *sp = static_cast<uint64_t>(uc->uc_mcontext.gregs[REG_RSP]);
@@ -621,6 +614,7 @@ void read_signal_context(void *context, uint64_t *pc, uint64_t *sp, uint64_t *fp
     *pc = static_cast<uint64_t>(uc->uc_mcontext.arm_pc);
     *sp = static_cast<uint64_t>(uc->uc_mcontext.arm_sp);
     *fp = static_cast<uint64_t>(uc->uc_mcontext.arm_fp);
+    *lr = static_cast<uint64_t>(uc->uc_mcontext.arm_lr);
 #endif
 }
 
@@ -745,53 +739,79 @@ void publish_record(const uint8_t *buffer, size_t length, int dir_fd, uint32_t p
     close(fd);
 }
 
-void forward_default(int sig, siginfo_t *info, void *context) {
-    (void) info;
-    (void) context;
+[[noreturn]] void forward_default(int sig) {
     struct sigaction action{};
     action.sa_handler = SIG_DFL;
     sigemptyset(&action.sa_mask);
     action.sa_flags = 0;
     sigaction(sig, &action, nullptr);
+    sigset_t set;
+    sigemptyset(&set);
+    sigaddset(&set, sig);
+    sigprocmask(SIG_UNBLOCK, &set, nullptr);
     pid_t pid = getpid();
     long tid = syscall(SYS_gettid);
     syscall(SYS_tgkill, pid, tid, sig);
+    _exit(128 + sig);
 }
 
 void forward_previous(int sig, siginfo_t *info, void *context) {
     PreviousAction previous = prev_action(sig);
-    if (previous.handler == 0) {
-        forward_default(sig, info, context);
-        return;
+    if (!previous.valid) {
+        forward_default(sig);
     }
-    if (previous.handler == reinterpret_cast<uintptr_t>(SIG_DFL) ||
-        previous.handler == reinterpret_cast<uintptr_t>(SIG_IGN)) {
-        forward_default(sig, info, context);
-        return;
+    uintptr_t handler = previous.simple
+        ? reinterpret_cast<uintptr_t>(previous.action.sa_handler)
+        : reinterpret_cast<uintptr_t>(previous.action.sa_sigaction);
+    if (handler == 0 ||
+        handler == reinterpret_cast<uintptr_t>(SIG_DFL) ||
+        handler == reinterpret_cast<uintptr_t>(SIG_IGN)) {
+        forward_default(sig);
     }
-    auto fn = reinterpret_cast<void (*)(int, siginfo_t *, void *)>(previous.handler);
-    fn(sig, info, context);
+    if ((previous.action.sa_flags & SA_RESETHAND) != 0) {
+        struct sigaction action{};
+        action.sa_handler = SIG_DFL;
+        sigemptyset(&action.sa_mask);
+        action.sa_flags = 0;
+        sigaction(sig, &action, nullptr);
+    }
+    sigset_t old_mask;
+    sigprocmask(SIG_BLOCK, &previous.action.sa_mask, &old_mask);
+    if ((previous.action.sa_flags & SA_NODEFER) != 0) {
+        sigset_t set;
+        sigemptyset(&set);
+        sigaddset(&set, sig);
+        sigprocmask(SIG_UNBLOCK, &set, nullptr);
+    }
+    if (previous.simple) {
+        previous.action.sa_handler(sig);
+    } else {
+        previous.action.sa_sigaction(sig, info, context);
+    }
+    sigprocmask(SIG_SETMASK, &old_mask, nullptr);
 }
 
 void xp_crash_handler(int sig, siginfo_t *info, void *context) {
     if (g_in_handler.exchange(true, std::memory_order_seq_cst)) {
-        forward_default(sig, info, context);
-        return;
+        forward_default(sig);
     }
+    AddressSpace space;
+    capture_address_space(&space);
     uint64_t pc = 0;
     uint64_t sp = 0;
     uint64_t fp = 0;
-    read_signal_context(context, &pc, &sp, &fp);
+    uint64_t lr = 0;
+    read_signal_context(context, &pc, &sp, &fp, &lr);
     uint64_t fault = fault_address(context);
     uint32_t sigcode = info == nullptr ? 0 : static_cast<uint32_t>(info->si_code);
-    Frames frames = capture_frames(pc, sp, fp);
-    uint32_t map_count = g_map_count.load(std::memory_order_relaxed);
+    Frames frames = capture_frames(pc, sp, fp, lr, &space);
+    size_t map_count = space.map_count;
     if (map_count > MAX_MAPS) map_count = MAX_MAPS;
-    uint32_t module_count = g_module_count.load(std::memory_order_relaxed);
+    uint32_t module_count = g_module_count.load(std::memory_order_acquire);
     if (module_count > MAX_MODULES) module_count = MAX_MODULES;
     uint32_t crumb_count = g_crumb_count.load(std::memory_order_relaxed);
     if (crumb_count > MAX_CRUMBS) crumb_count = MAX_CRUMBS;
-    uint32_t flags = compute_flags();
+    uint32_t flags = compute_flags(space.map_overflow);
     if (frames.truncated) flags |= FLAG_FRAME_OVERFLOW;
     size_t frames_len = frames.len;
     if (frames_len > MAX_FRAMES) frames_len = MAX_FRAMES;
@@ -805,14 +825,16 @@ void xp_crash_handler(int sig, siginfo_t *info, void *context) {
                 static_cast<uint16_t>(map_count), static_cast<uint16_t>(module_count),
                 static_cast<uint16_t>(crumb_count), record_size, flags);
     write_frames(g_buffer, frames);
-    write_maps(g_buffer, map_count);
+    write_maps(g_buffer, space, map_count);
     write_modules(g_buffer, module_count);
+    if (space.readable_overflow) {
+        logcat_line("readable maps overflow");
+    }
     write_crumbs(g_buffer, crumb_count);
     write_footer(g_buffer, record_size, frames.truncated);
     publish_record(g_buffer, record_size, g_dir_fd, static_cast<uint32_t>(getpid()),
                    thread_id_u32(), now_ms());
     forward_previous(sig, info, context);
-    g_in_handler.store(false, std::memory_order_release);
 }
 
 void install_handlers() {
@@ -825,15 +847,17 @@ void install_handlers() {
         int rc = sigaction(SIGNAL_LIST[i], &action, &previous);
         if (rc != 0) continue;
         PreviousAction previous_action{};
-        previous_action.handler = reinterpret_cast<uintptr_t>(previous.sa_sigaction);
-        previous_action.flags = static_cast<uint32_t>(previous.sa_flags);
+        previous_action.action = previous;
+        previous_action.valid = true;
+        previous_action.simple = (previous.sa_flags & SA_SIGINFO) == 0;
         set_prev_action(SIGNAL_LIST[i], previous_action);
     }
 }
 
 void init_alt_stack() {
-    size_t size = static_cast<size_t>(SIGSTKSZ) > 16 * 1024 ? static_cast<size_t>(SIGSTKSZ)
-                                                            : 16 * 1024;
+    size_t size = static_cast<size_t>(SIGSTKSZ) > ALT_STACK_SIZE
+        ? static_cast<size_t>(SIGSTKSZ)
+        : ALT_STACK_SIZE;
     void *stack = std::malloc(size);
     if (stack == nullptr) return;
     stack_t alt{};
@@ -845,7 +869,6 @@ void init_alt_stack() {
         return;
     }
     g_old_stack = stack;
-    g_old_stack_size = size;
 }
 
 }
@@ -872,10 +895,6 @@ extern "C" int xp_crash_init(const char *dir, uint32_t sdk_int, const char *proc
         g_crumb_serial[i].store(0xFFFFFFFFu, std::memory_order_relaxed);
     }
     (void) crc32(0L, Z_NULL, 0);
-    collect_maps();
-    if (g_readable_overflow.load(std::memory_order_relaxed)) {
-        __android_log_print(ANDROID_LOG_WARN, "XPatchCrash", "readable maps overflow");
-    }
     install_handlers();
     init_alt_stack();
     g_initialized.store(true, std::memory_order_seq_cst);
@@ -891,7 +910,5 @@ extern "C" int xp_crash_register_module(uint64_t start, uint64_t end, uint8_t ki
                                          const char *package, uint64_t version_code,
                                          uint64_t fingerprint) {
     if (package == nullptr) return -1;
-    int result = register_module(start, end, kind, package, version_code, fingerprint);
-    if (result == 0) collect_maps();
-    return result;
+    return register_module(start, end, kind, package, version_code, fingerprint);
 }

@@ -32,6 +32,11 @@ internal object AcknowledgementsData {
             "https://github.com/jmpews/Dobby",
         ),
         AcknowledgementEntry(
+            "xDL",
+            "MIT · Android 动态链接与内部符号解析",
+            "https://github.com/hexhacking/xDL",
+        ),
+        AcknowledgementEntry(
             "FPA（fun.fpa）",
             "GPL-3.0 · 注入流程与模块加载的方案参考",
         ),

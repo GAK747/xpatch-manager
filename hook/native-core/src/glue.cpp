@@ -10,6 +10,7 @@
 #include <mutex>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <algorithm>
 #include <vector>
 
@@ -44,61 +45,97 @@ void logv(const char *fmt, ...) {
     va_end(ap);
 }
 
-std::vector<std::pair<std::string, uintptr_t>> g_symbols;
+struct SymbolEntry {
+    std::string_view name;
+    uintptr_t addr;
+};
+
 std::mutex g_syms_lock;
 void *g_xdl_handle = nullptr;
-bool g_symbols_ready = false;
+bool g_xdl_opened = false;
+bool g_symbol_index_built = false;
+std::vector<SymbolEntry> g_symbol_index;
+std::unordered_map<std::string, void *> g_exact_cache;
+std::unordered_map<std::string, void *> g_prefix_cache;
 
-void collect_symbol(const char *name, void *addr, size_t, void *data) {
-    static_cast<std::vector<std::pair<std::string, uintptr_t>> *>(data)->emplace_back(
-        name, reinterpret_cast<uintptr_t>(addr));
-}
-
-bool init_symbols() {
-    if (g_symbols_ready) return true;
+bool ensure_xdl_handle_locked() {
+    if (g_xdl_opened) return g_xdl_handle != nullptr;
+    g_xdl_opened = true;
     g_xdl_handle = xdl_open("libart.so", XDL_DEFAULT);
     if (g_xdl_handle == nullptr) {
         logv("xdl open libart.so failed");
         return false;
     }
-    std::vector<std::pair<std::string, uintptr_t>> symbols;
+    return true;
+}
+
+void collect_symbol(const char *name, void *addr, size_t, void *data) {
+    static_cast<std::vector<SymbolEntry> *>(data)->push_back(
+        SymbolEntry{std::string_view(name), reinterpret_cast<uintptr_t>(addr)});
+}
+
+const std::vector<SymbolEntry> &symbol_index_locked() {
+    if (g_symbol_index_built) return g_symbol_index;
+    g_symbol_index_built = true;
+    std::vector<SymbolEntry> symbols;
     xdl_iterate_symbols(g_xdl_handle, collect_symbol, &symbols);
     std::stable_sort(symbols.begin(), symbols.end(),
-                     [](const auto &a, const auto &b) { return a.first < b.first; });
+                     [](const SymbolEntry &a, const SymbolEntry &b) { return a.name < b.name; });
     symbols.erase(std::unique(symbols.begin(), symbols.end(),
-                              [](const auto &a, const auto &b) { return a.first == b.first; }),
+                              [](const SymbolEntry &a, const SymbolEntry &b) {
+                                  return a.name == b.name;
+                              }),
                   symbols.end());
-    g_symbols = std::move(symbols);
-    logv("xdl symbol index: %zu symbols", g_symbols.size());
-    if (g_symbols.empty()) return false;
-    g_symbols_ready = true;
-    return true;
+    g_symbol_index = std::move(symbols);
+    logv("xdl symbol index: %zu symbols", g_symbol_index.size());
+    return g_symbol_index;
+}
+
+void *exact_from_index_locked(std::string_view name) {
+    const auto &symbols = symbol_index_locked();
+    auto it = std::lower_bound(
+        symbols.begin(), symbols.end(), name,
+        [](const SymbolEntry &entry, std::string_view value) { return entry.name < value; });
+    if (it == symbols.end() || it->name != name) return nullptr;
+    return reinterpret_cast<void *>(it->addr);
+}
+
+bool init_symbols() {
+    std::lock_guard<std::mutex> guard(g_syms_lock);
+    return ensure_xdl_handle_locked();
 }
 
 void *resolve_exact(std::string_view name) {
     std::lock_guard<std::mutex> guard(g_syms_lock);
-    auto it = std::lower_bound(
-        g_symbols.begin(), g_symbols.end(), name,
-        [](const std::pair<std::string, uintptr_t> &entry, std::string_view value) {
-            return entry.first < value;
-        });
-    if (it == g_symbols.end() || it->first != name) return nullptr;
-    return reinterpret_cast<void *>(it->second);
+    if (!ensure_xdl_handle_locked()) return nullptr;
+    std::string key(name);
+    auto cached = g_exact_cache.find(key);
+    if (cached != g_exact_cache.end()) return cached->second;
+    void *addr = xdl_sym(g_xdl_handle, key.c_str(), nullptr);
+    if (addr == nullptr) addr = exact_from_index_locked(name);
+    g_exact_cache.emplace(std::move(key), addr);
+    return addr;
 }
 
 void *resolve_prefix(std::string_view prefix) {
     std::lock_guard<std::mutex> guard(g_syms_lock);
-    auto it = std::lower_bound(
-        g_symbols.begin(), g_symbols.end(), prefix,
-        [](const std::pair<std::string, uintptr_t> &entry, std::string_view value) {
-            return entry.first < value;
-        });
-    for (; it != g_symbols.end(); ++it) {
-        if (it->first.size() < prefix.size()) continue;
-        if (it->first.compare(0, prefix.size(), prefix) != 0) break;
-        return reinterpret_cast<void *>(it->second);
+    if (!ensure_xdl_handle_locked()) return nullptr;
+    std::string key(prefix);
+    auto cached = g_prefix_cache.find(key);
+    if (cached != g_prefix_cache.end()) return cached->second;
+    void *addr = xdl_sym(g_xdl_handle, key.c_str(), nullptr);
+    if (addr == nullptr) {
+        const auto &symbols = symbol_index_locked();
+        auto it = std::lower_bound(
+            symbols.begin(), symbols.end(), prefix,
+            [](const SymbolEntry &entry, std::string_view value) { return entry.name < value; });
+        if (it != symbols.end() && it->name.size() >= prefix.size()
+            && it->name.compare(0, prefix.size(), prefix) == 0) {
+            addr = reinterpret_cast<void *>(it->addr);
+        }
     }
-    return nullptr;
+    g_prefix_cache.emplace(std::move(key), addr);
+    return addr;
 }
 
 void set_hidden_api_exemptions(JNIEnv *env) {
@@ -173,11 +210,16 @@ bool init_jni_cache(JNIEnv *env) {
     }
     g_method_class = reinterpret_cast<jclass>(env->NewGlobalRef(local));
     env->DeleteLocalRef(local);
-    if (g_method_class == nullptr) return false;
+    if (g_method_class == nullptr) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        return false;
+    }
     g_method_invoke = env->GetMethodID(g_method_class, "invoke",
                                        "(Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;");
     if (g_method_invoke == nullptr) {
         env->ExceptionClear();
+        env->DeleteGlobalRef(g_method_class);
+        g_method_class = nullptr;
         return false;
     }
     return true;
@@ -860,7 +902,10 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *) {
     if (vm->GetEnv(reinterpret_cast<void **>(&env), JNI_VERSION_1_6) != JNI_OK) {
         return JNI_ERR;
     }
-    if (!init_jni_cache(env)) logv("jni cache init failed");
+    if (!init_jni_cache(env)) {
+        logv("jni cache init failed");
+        return JNI_ERR;
+    }
     jclass nativeCalls = env->FindClass("io/xpatch/core/NativeCalls");
     if (nativeCalls != nullptr) {
         JNINativeMethod methods[] = {

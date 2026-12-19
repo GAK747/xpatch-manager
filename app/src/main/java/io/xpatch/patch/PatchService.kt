@@ -203,8 +203,7 @@ class PatchService(private val context: Context) {
             outDir,
             "${safeFileName(label)}-$packageName-$fingerprint.apk",
         )
-        val staging = File(outDir, ".${delivered.name}.${System.nanoTime()}.staging")
-        staging.delete()
+        val staging = ApkStaging.prepare(outDir, delivered)
         try {
             if (profile != null) {
                 onProgress(85)

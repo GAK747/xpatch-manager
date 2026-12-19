@@ -12,6 +12,7 @@ XPatch 建立在许多优秀项目之上。本文件说明来源、许可以及�
 |---|---|---|
 | [LSPosed / LSPlant](https://github.com/LSPosed/LSPlant) | LGPL-3.0 | ART Hook 后端（静态链接进 `hook_core.so`） |
 | [jmpews / Dobby](https://github.com/jmpews/Dobby) | Apache-2.0 | 内联 Hook 后端（静态链接进 `hook_core.so`） |
+| [hexhacking / xDL](https://github.com/hexhacking/xDL) | MIT | Android 动态链接与内部符号解析，2.4.0（静态链接进 `hook_core.so`） |
 
 ## 二、方案参考
 
