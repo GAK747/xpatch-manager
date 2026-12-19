@@ -27,7 +27,7 @@ Supports **Android 10 – 17**.
 | | |
 |---|---|
 | **No root** | Injection happens inside the repackaged app; Shizuku is optional for installation |
-| **In-house kernel** | Native layer written in C++ and Rust; ART and inline hooking backed by the open-source LSPlant and Dobby |
+| **In-house kernel** | Native layer written in C/C++; ART and inline hooking backed by the open-source LSPlant and Dobby |
 | **In-place patching** | Only the affected zip entries are rewritten — output size stays close to the original |
 | **Overwrite install** | Strips XPatch's own legacy injection layer, re-signs, and installs over the existing app |
 | **Full module support** | Java / native method hooks, deopt, module-bundled native libraries and resources |
@@ -67,7 +67,7 @@ and rebuilds the module class loader.
 ./gradlew.bat :app:testReleaseUnitTest
 ```
 
-Requires Android SDK, NDK, CMake/Ninja, Rust toolchain (with `cargo-ndk` and android targets) and JDK 21. Gradle uses the bundled wrapper (9.7.1). Release builds need `XP_RELEASE_*` signing configuration. See [`build.md`](build.md) for details.
+Requires Android SDK, NDK, CMake/Ninja and JDK 21. Gradle uses the bundled wrapper (9.7.1). Release builds need `XP_RELEASE_*` signing configuration. See [`build.md`](build.md) for details.
 
 ## Contributing
 

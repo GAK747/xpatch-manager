@@ -34,10 +34,6 @@ abstract class CmakeHookCoreTask : DefaultTask() {
     @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val thirdPartyDir: DirectoryProperty
 
-    @get:InputFile
-    @get:PathSensitive(PathSensitivity.NONE)
-    abstract val crashLib: RegularFileProperty
-
     @get:Input
     abstract val androidAbi: Property<String>
 
@@ -104,7 +100,6 @@ abstract class CmakeHookCoreTask : DefaultTask() {
             "-DCMAKE_C_ABI_COMPILED=1",
             "-DCMAKE_CXX_ABI_COMPILED=1",
             "-DCMAKE_ASM_ABI_COMPILED=1",
-            "-DCRASH_CORE_LIB=" + crashLib.get().asFile.absolutePath,
         )
         runTool(configure, nativeCore, environment, "cmake(configure, $abi)")
 

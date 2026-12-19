@@ -164,8 +164,6 @@ fun Project.registerXpTasks(compileSdk: Int, buildToolsVersion: String, ndkDirec
     wireGeneratedAsset(buildFileProviderDexTask)
 
     val xpNativeCoreDir: File = File(xpRepoRoot, "hook/native-core")
-    val xpCrashCoreDir: File = File(xpNativeCoreDir, "crash_core")
-    val xpRustWorkspaceDir: File = File(xpNativeCoreDir, "rust")
     val xpGeneratedAssetsDir = layout.buildDirectory.dir("generated/xp-assets/xp")
     val xpNativeBuildRoot = layout.buildDirectory.dir("native")
     val xpNativeTempDir = layout.buildDirectory.dir("native/tmp")
@@ -177,55 +175,6 @@ fun Project.registerXpTasks(compileSdk: Int, buildToolsVersion: String, ndkDirec
         xpStubSdkDir,
     )
     val xpCmakeDir: File? = XpNativeTools.resolveCmakeDir(this, xpStubSdkDir)
-    val xpCargo: File? = XpNativeTools.resolveCargo(this)
-    val xpCargoHome: File? = XpNativeTools.resolveCargoHome(this, xpCargo)
-    val xpRustupHome: File? = XpNativeTools.resolveRustupHome(this, xpCargoHome)
-    val xpCargoOffline: Boolean = XpNativeTools.propertyBoolean(this, "xp.cargoOffline")
-
-    val xpCargoRegistryDir: File = File(xpCargoHome ?: File(System.getProperty("user.home"), ".cargo"), "registry")
-    val xpRustRemapFlags: String =
-        "--remap-path-prefix=${xpCrashCoreDir.absolutePath}=/xp-native/crash_core " +
-            "--remap-path-prefix=${xpRustWorkspaceDir.absolutePath}=/xp-native/rust " +
-            "--remap-path-prefix=${xpCargoRegistryDir.absolutePath}=/xp-native/cargo-registry"
-
-    val xpArm64Triple: String = XpNativeTools.rustTripleOf("arm64-v8a")
-    val xpX86Triple: String = XpNativeTools.rustTripleOf("x86_64")
-
-    val xpCargoArm64Task = tasks.register("cargoCrashCoreArm64", CargoCrashCoreTask::class.java) { task ->
-        task.group = "xp"
-        task.description = "用 cargo-ndk 构建 arm64-v8a 的 crash_core 静态库"
-        task.crateManifest.set(File(xpCrashCoreDir, "Cargo.toml"))
-        task.crateLock.set(File(xpCrashCoreDir, "Cargo.lock"))
-        task.crateSources.set(File(xpCrashCoreDir, "src"))
-        task.rustTriple.set(xpArm64Triple)
-        task.remapFlags.set(xpRustRemapFlags)
-        task.offline.set(xpCargoOffline)
-        task.crateDir.set(xpCrashCoreDir)
-        xpCargo?.let { task.cargoExe.set(it) }
-        xpNdkDir?.let { task.ndkDir.set(it) }
-        xpCargoHome?.let { task.cargoHome.set(it) }
-        xpRustupHome?.let { task.rustupHome.set(it) }
-        task.tempDir.set(xpNativeTempDir)
-        task.staticLib.set(File(xpCrashCoreDir, "target/$xpArm64Triple/release/libcrash_core.a"))
-    }
-
-    val xpCargoX86Task = tasks.register("cargoCrashCoreX86_64", CargoCrashCoreTask::class.java) { task ->
-        task.group = "xp"
-        task.description = "用 cargo-ndk 构建 x86_64 的 crash_core 静态库"
-        task.crateManifest.set(File(xpCrashCoreDir, "Cargo.toml"))
-        task.crateLock.set(File(xpCrashCoreDir, "Cargo.lock"))
-        task.crateSources.set(File(xpCrashCoreDir, "src"))
-        task.rustTriple.set(xpX86Triple)
-        task.remapFlags.set(xpRustRemapFlags)
-        task.offline.set(xpCargoOffline)
-        task.crateDir.set(xpCrashCoreDir)
-        xpCargo?.let { task.cargoExe.set(it) }
-        xpNdkDir?.let { task.ndkDir.set(it) }
-        xpCargoHome?.let { task.cargoHome.set(it) }
-        xpRustupHome?.let { task.rustupHome.set(it) }
-        task.tempDir.set(xpNativeTempDir)
-        task.staticLib.set(File(xpCrashCoreDir, "target/$xpX86Triple/release/libcrash_core.a"))
-    }
 
     val xpCmakeArm64Task = tasks.register("cmakeHookCoreArm64", CmakeHookCoreTask::class.java) { task ->
         task.group = "xp"
@@ -233,7 +182,6 @@ fun Project.registerXpTasks(compileSdk: Int, buildToolsVersion: String, ndkDirec
         task.cmakeLists.set(File(xpNativeCoreDir, "CMakeLists.txt"))
         task.sourceDir.set(File(xpNativeCoreDir, "src"))
         task.thirdPartyDir.set(File(xpNativeCoreDir, "third_party"))
-        task.crashLib.set(xpCargoArm64Task.flatMap { it.staticLib })
         task.androidAbi.set("arm64-v8a")
         task.androidPlatform.set(xpAndroidPlatform)
         task.nativeCoreDir.set(xpNativeCoreDir)
@@ -253,7 +201,6 @@ fun Project.registerXpTasks(compileSdk: Int, buildToolsVersion: String, ndkDirec
         task.cmakeLists.set(File(xpNativeCoreDir, "CMakeLists.txt"))
         task.sourceDir.set(File(xpNativeCoreDir, "src"))
         task.thirdPartyDir.set(File(xpNativeCoreDir, "third_party"))
-        task.crashLib.set(xpCargoX86Task.flatMap { it.staticLib })
         task.androidAbi.set("x86_64")
         task.androidPlatform.set(xpAndroidPlatform)
         task.nativeCoreDir.set(xpNativeCoreDir)

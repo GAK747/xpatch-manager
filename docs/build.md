@@ -7,9 +7,6 @@
 - JDK 21，由 `JAVA_HOME` 指定；仓库根 `.java-version` 是 CI 读取的同一份声明。
 - Gradle：仓库自带 wrapper（9.7.1），缓存目录由 `GRADLE_USER_HOME` 指定。
 - Android SDK：由根目录 `local.properties` 的 `sdk.dir` 或 `ANDROID_SDK_ROOT` 指定，Gradle 从中解析 build-tools（`d8`、`zipalign`、`apksigner`）、`android.jar`、NDK 与 CMake/Ninja。
-- Rust：`cargo` / `rustc` / `cargo-ndk`，以及 `aarch64-linux-android`、`x86_64-linux-android` target；可用 `-Pxp.cargo=` 覆盖路径，离线时加 `-Pxp.cargoOffline=true`。
-
-共享工具链目录（可选）：在 `local.properties` 写 `xp.devRoot=<目录>`，构建会优先从该目录解析 Rust（`rust/cargo`、`rust/rustup`）、NDK 与 CMake，不依赖开发机的 `PATH`。对应单项目覆盖项为 `xp.cargoHome` / `xp.rustupHome` / `xp.ndk` / `xp.cmake`。
 
 产物目录固定在仓库根：`build-app/`（管理器）与 `build-XPatch/`（根工程报告），不落在各模块下，避免 Windows 长路径与 native 中间产物过深。
 

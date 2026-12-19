@@ -1,5 +1,5 @@
 name: Setup toolchain
-description: 安装 JDK、Android SDK（含 ninja 升级）、Rust、cargo-ndk 与 Gradle
+description: 安装 JDK、Android SDK（含 ninja 升级）与 Gradle
 
 inputs:
   cache-read-only:
@@ -60,25 +60,6 @@ runs:
         unzip -oq "$RUNNER_TEMP/ninja.zip" -d "$RUNNER_TEMP/ninja"
         install -m 0755 "$RUNNER_TEMP/ninja/ninja" "$bin/ninja"
         "$bin/ninja" --version
-
-    - name: Setup Rust
-      uses: dtolnay/rust-toolchain@stable
-      with:
-        targets: aarch64-linux-android x86_64-linux-android
-
-    - name: Cache cargo
-      uses: actions/cache@v4
-      with:
-        path: |
-          ~/.cargo/bin
-          ~/.cargo/registry
-          ~/.cargo/git
-        key: cargo-${{ runner.os }}-${{ hashFiles('hook/native-core/crash_core/Cargo.lock') }}
-        restore-keys: cargo-${{ runner.os }}-
-
-    - name: Install cargo-ndk
-      shell: bash
-      run: cargo install --locked cargo-ndk --force
 
     - name: Setup Gradle
       uses: gradle/actions/setup-gradle@v4

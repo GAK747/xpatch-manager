@@ -73,7 +73,7 @@ flowchart LR
 
 ```
 XPatch/
-├── hook/native-core/  # 原生内核（C++ + Rust），第三方依赖以源码内置
+├── hook/native-core/  # 原生内核（C++），第三方依赖以源码内置
 ├── core/runtime/      # 运行时内核源码（Java）
 ├── core/file_provider/ # 文件提供器 dex 源码
 ├── app/               # 管理器 Compose 应用
@@ -92,7 +92,7 @@ XPatch/
 ./gradlew.bat :app:testReleaseUnitTest
 ```
 
-需要 Android SDK、NDK、CMake/Ninja、Rust 工具链（含 `cargo-ndk` 与 android target）与 JDK 21。
+需要 Android SDK、NDK、CMake/Ninja 与 JDK 21。
 Gradle 用仓库自带 wrapper（9.7.1）。发布包需要 `XP_RELEASE_*` 签名配置。
 完整流程见 [`docs/build.md`](docs/build.md)。
 
