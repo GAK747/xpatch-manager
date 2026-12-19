@@ -154,28 +154,76 @@ void *inline_hooker(void *target, void *hooker) {
 
 bool inline_unhooker(void *func) { return DobbyDestroy(func) == 0; }
 
-jobject do_hook(JNIEnv *env, jobject target, jclass callback_cls) {
-    jmethodID ctor = env->GetMethodID(callback_cls, "<init>",
-                                      "(Ljava/lang/reflect/Executable;)V");
-    if (!ctor) {
+struct CallbackIds {
+    jmethodID ctor;
+    jmethodID callback;
+    jfieldID backup;
+};
+
+std::mutex g_callback_cache_lock;
+std::vector<std::pair<jclass, CallbackIds>> g_callback_cache;
+jclass g_method_class = nullptr;
+jmethodID g_method_invoke = nullptr;
+
+bool init_jni_cache(JNIEnv *env) {
+    jclass local = env->FindClass("java/lang/reflect/Method");
+    if (local == nullptr) {
+        env->ExceptionClear();
+        return false;
+    }
+    g_method_class = reinterpret_cast<jclass>(env->NewGlobalRef(local));
+    env->DeleteLocalRef(local);
+    if (g_method_class == nullptr) return false;
+    g_method_invoke = env->GetMethodID(g_method_class, "invoke",
+                                       "(Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;");
+    if (g_method_invoke == nullptr) {
+        env->ExceptionClear();
+        return false;
+    }
+    return true;
+}
+
+bool get_callback_ids(JNIEnv *env, jclass callback_cls, CallbackIds *out) {
+    std::lock_guard<std::mutex> guard(g_callback_cache_lock);
+    for (const auto &entry : g_callback_cache) {
+        if (env->IsSameObject(entry.first, callback_cls)) {
+            *out = entry.second;
+            return true;
+        }
+    }
+    CallbackIds ids{};
+    ids.ctor = env->GetMethodID(callback_cls, "<init>", "(Ljava/lang/reflect/Executable;)V");
+    if (ids.ctor == nullptr) {
         logv("callback ctor not found");
         env->ExceptionClear();
-        return nullptr;
+        return false;
     }
-    jobject callback = env->NewObject(callback_cls, ctor, target);
+    ids.callback = env->GetMethodID(callback_cls, "callback",
+                                    "([Ljava/lang/Object;)Ljava/lang/Object;");
+    if (ids.callback == nullptr) {
+        logv("callback method not found");
+        env->ExceptionClear();
+        return false;
+    }
+    ids.backup = env->GetFieldID(callback_cls, "backup", "Ljava/lang/reflect/Executable;");
+    if (ids.backup == nullptr) env->ExceptionClear();
+    jclass global = reinterpret_cast<jclass>(env->NewGlobalRef(callback_cls));
+    if (global == nullptr) return false;
+    g_callback_cache.emplace_back(global, ids);
+    *out = ids;
+    return true;
+}
+
+jobject do_hook(JNIEnv *env, jobject target, jclass callback_cls) {
+    CallbackIds ids{};
+    if (!get_callback_ids(env, callback_cls, &ids)) return nullptr;
+    jobject callback = env->NewObject(callback_cls, ids.ctor, target);
     if (!callback) {
         logv("callback alloc failed");
         env->ExceptionClear();
         return nullptr;
     }
-    jmethodID cb = env->GetMethodID(callback_cls, "callback",
-                                    "([Ljava/lang/Object;)Ljava/lang/Object;");
-    if (!cb) {
-        logv("callback method not found");
-        env->ExceptionClear();
-        return nullptr;
-    }
-    jobject cb_method = env->ToReflectedMethod(callback_cls, cb, JNI_FALSE);
+    jobject cb_method = env->ToReflectedMethod(callback_cls, ids.callback, JNI_FALSE);
     if (!cb_method) {
         logv("callback reflect failed");
         env->ExceptionClear();
@@ -188,13 +236,7 @@ jobject do_hook(JNIEnv *env, jobject target, jclass callback_cls) {
         return nullptr;
     }
     logv("lsplant hook ok backup=%p", reinterpret_cast<void *>(backup));
-    jfieldID field = env->GetFieldID(callback_cls, "backup",
-                                     "Ljava/lang/reflect/Executable;");
-    if (field) {
-        env->SetObjectField(callback, field, backup);
-    } else {
-        env->ExceptionClear();
-    }
+    if (ids.backup) env->SetObjectField(callback, ids.backup, backup);
     return callback;
 }
 
@@ -209,17 +251,14 @@ jboolean native_deopt(JNIEnv *env, jclass, jobject target) {
 
 jobject native_invoke(JNIEnv *env, jclass, jobject backup, jobject this_obj,
                       jobjectArray args) {
-    jclass method_cls = env->FindClass("java/lang/reflect/Method");
-    if (!method_cls) return nullptr;
-    jmethodID invoke = env->GetMethodID(method_cls, "invoke",
-                                        "(Ljava/lang/Object;[Ljava/lang/Object;)Ljava/lang/Object;");
-    if (!invoke) return nullptr;
-    return env->CallObjectMethod(backup, invoke, this_obj, args);
+    if (g_method_invoke == nullptr) return nullptr;
+    return env->CallObjectMethod(backup, g_method_invoke, this_obj, args);
 }
 
 void native_disable_profile_saver(JNIEnv *, jclass) {}
 
 bool init_lsplant(JNIEnv *env) {
+    if (!init_symbols()) return false;
     lsplant::InitInfo info{};
     info.inline_hooker = [](void *target, void *hooker) { return inline_hooker(target, hooker); };
     info.inline_unhooker = [](void *func) { return inline_unhooker(func); };
@@ -821,6 +860,7 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *) {
     if (vm->GetEnv(reinterpret_cast<void **>(&env), JNI_VERSION_1_6) != JNI_OK) {
         return JNI_ERR;
     }
+    if (!init_jni_cache(env)) logv("jni cache init failed");
     jclass nativeCalls = env->FindClass("io/xpatch/core/NativeCalls");
     if (nativeCalls != nullptr) {
         JNINativeMethod methods[] = {
