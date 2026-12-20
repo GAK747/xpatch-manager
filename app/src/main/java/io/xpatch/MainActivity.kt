@@ -15,7 +15,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import io.xpatch.data.CrashStore
 import io.xpatch.data.DiagLog
-import io.xpatch.data.ExitInfoCollector
 import io.xpatch.data.PermissionCenter
 import io.xpatch.data.ScopeFileWriter
 import io.xpatch.data.SettingsStore
@@ -48,7 +47,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         CrashStore.migrateLegacy(this)
         CrashStore.install(this)
-        ExitInfoCollector.collect(this)
         DiagLog.install(this)
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
