@@ -3,6 +3,7 @@ package io.xpatch.data
 import android.content.Context
 import android.os.Build
 import io.xpatch.BuildConfig
+import io.xpatch.R
 import java.io.File
 import java.io.PrintWriter
 import java.io.StringWriter
@@ -27,7 +28,7 @@ object CrashStore {
     private fun ownDir(context: Context): File = File(crashDir(context), OWN_DIR)
 
     fun install(context: Context) {
-        val appContext = context.applicationContext
+        val appContext = AppLanguage.localizedContext(context.applicationContext)
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
             runCatching { record(appContext, thread, throwable) }
@@ -129,10 +130,10 @@ object CrashStore {
                 .toString()
             file.writeText(
                 buildString {
-                    appendLine("时间: " + SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US).format(Date()))
-                    appendLine("线程: " + thread.name)
-                    appendLine("版本: " + BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")")
-                    appendLine("设备: " + Build.MANUFACTURER + " " + Build.MODEL + " / Android " + Build.VERSION.RELEASE)
+                    appendLine(context.getString(R.string.crash_header_time, SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US).format(Date())))
+                    appendLine(context.getString(R.string.crash_header_thread, thread.name))
+                    appendLine(context.getString(R.string.crash_header_version, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE))
+                    appendLine(context.getString(R.string.crash_header_device, Build.MANUFACTURER, Build.MODEL, Build.VERSION.RELEASE))
                     appendLine()
                     append(trace)
                 },

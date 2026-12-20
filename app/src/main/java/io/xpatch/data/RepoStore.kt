@@ -1,6 +1,7 @@
 package io.xpatch.data
 
 import android.content.Context
+import io.xpatch.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -250,12 +251,12 @@ class RepoStore(private val context: Context) {
             val info = JSONObject(request(INFO_URL + module.packageName))
                 .optJSONArray("modules")
                 ?.optJSONObject(0)
-                ?: error("仓库未返回该模块的详情")
+                ?: error(context.getString(R.string.repo_error_no_detail))
             tag = info.optString("tag")
             fileName = info.optString("file_name")
             resolvedVersion = info.optString("version").ifBlank { module.version }
         }
-        require(tag.isNotBlank() && fileName.isNotBlank()) { "模块缺少可下载文件" }
+        require(tag.isNotBlank() && fileName.isNotBlank()) { context.getString(R.string.repo_error_no_downloadable_file) }
 
         val url = FILE_URL + module.packageName + "/" + tag + "/" + fileName
         val dir = File(context.cacheDir, "repo").apply { mkdirs() }
@@ -270,7 +271,7 @@ class RepoStore(private val context: Context) {
             }
             onProgress(percent, progress.bytesPerSecond)
         }
-        if (!ok) error("下载失败：" + module.name)
+        if (!ok) error(context.getString(R.string.msg_download_failed, module.name))
 
         recordDownload(module.packageName, resolvedVersion, tag, fileName, target)
         target
@@ -399,7 +400,9 @@ class RepoStore(private val context: Context) {
         connection.instanceFollowRedirects = true
         connection.setRequestProperty("User-Agent", USER_AGENT)
         connection.connect()
-        require(connection.responseCode in 200..299) { "请求失败：HTTP ${connection.responseCode}" }
+        require(connection.responseCode in 200..299) {
+            context.getString(R.string.repo_error_http, connection.responseCode)
+        }
         return connection
     }
 

@@ -1,6 +1,7 @@
 package io.xpatch.data
 
 import android.content.Context
+import io.xpatch.R
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -22,20 +23,19 @@ class ScopeFileWriter(
     ) {
         val ok: Boolean get() = mediaReady
 
-        val failureText: String?
-            get() {
-                if (ok) return null
-                return buildString {
-                    append(appPackage).append("（").append(UserDirectory.labelOf(userId)).append("）：")
-                    if (!mediaReady) {
-                        append(if (hasScope) "作用域写入失败" else "作用域清空失败")
-                    }
-                    if (errors.isNotEmpty()) {
-                        if (!mediaReady) append("；")
-                        append(errors.joinToString("；"))
-                    }
+        fun failureText(context: Context): String? {
+            if (ok) return null
+            return buildString {
+                append(context.getString(R.string.scope_writer_failure_prefix, appPackage, UserDirectory.labelOf(context, userId)))
+                if (!mediaReady) {
+                    append(context.getString(if (hasScope) R.string.scope_writer_write_failed else R.string.scope_writer_clear_failed))
+                }
+                if (errors.isNotEmpty()) {
+                    if (!mediaReady) append(context.getString(R.string.list_sep_semicolon))
+                    append(errors.joinToString(context.getString(R.string.list_sep_semicolon)))
                 }
             }
+        }
     }
 
     fun syncAll(
@@ -52,8 +52,8 @@ class ScopeFileWriter(
         val results = IoPool.map(pairs) { (target, userId) -> sync(target, userId) }
         val failed = results.filter { !it.ok }
         failed.forEach { result ->
-            val text = result.value?.failureText
-                ?: "作用域同步异常：${result.error?.message ?: "未知错误"}"
+            val text = result.value?.failureText(context)
+                ?: context.getString(R.string.scope_writer_sync_error, result.error?.message ?: context.getString(R.string.error_unknown))
             runCatching { onEvent(text) }
         }
         return failed.size
@@ -76,11 +76,11 @@ class ScopeFileWriter(
             val cleared = try {
                 files.writeText(mediaFile.absolutePath, emptyPayload())
             } catch (e: java.io.IOException) {
-                errors.add("media 清空: 写入失败 - ${e.message}")
+                errors.add(context.getString(R.string.scope_writer_media_clear_write_failed, e.message.orEmpty()))
                 false
             }
             if (!cleared) {
-                errors.add("media 清空: 未写入")
+                errors.add(context.getString(R.string.scope_writer_media_clear_not_written))
             }
             return Result(appPackage, userId, false, cleared, errors)
         }
@@ -89,11 +89,11 @@ class ScopeFileWriter(
         val written = try {
             files.writeText(mediaFile.absolutePath, payload)
         } catch (e: java.io.IOException) {
-            errors.add("media: 写入失败 - ${e.message}")
+            errors.add(context.getString(R.string.scope_writer_media_write_failed, e.message.orEmpty()))
             false
         }
         if (!written) {
-            errors.add("media: 未写入")
+            errors.add(context.getString(R.string.scope_writer_media_not_written))
         }
         return Result(appPackage, userId, true, written, errors)
     }

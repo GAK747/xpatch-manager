@@ -1,5 +1,6 @@
 package io.xpatch.ui.screens
 
+import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -28,10 +29,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import io.xpatch.R
 import io.xpatch.data.CrashCatalog
 import io.xpatch.data.CrashReport
 import io.xpatch.data.RuntimeLogStore
@@ -62,11 +66,6 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton as MiuixTextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-private val LOG_LAYER_LABELS = LogLayer.entries.map { it.label }
-private val LOG_VIEW_LABELS = LogViewMode.entries.map { it.label }
-private val GROUP_ORDER_SHORTS = GroupOrder.entries.map { it.short }
-private val TIME_ORDER_LABELS = TimeOrder.entries.map { it.label }
-
 @Composable
 internal fun FilterPanel(
     state: LogsState,
@@ -75,45 +74,50 @@ internal fun FilterPanel(
     onReset: () -> Unit,
 ) {
     var appPickerOpen by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val layerLabels = LogLayer.entries.map { stringResource(it.labelRes) }
+    val viewLabels = LogViewMode.entries.map { stringResource(it.labelRes) }
+    val groupOrderShorts = GroupOrder.entries.map { stringResource(it.shortRes) }
+    val timeOrderLabels = TimeOrder.entries.map { stringResource(it.labelRes) }
     BottomSheet(
         onDismiss = onDismiss,
-        header = { SheetHeader(title = "筛选与排序", onReset = onReset, onDismiss = onDismiss) },
+        header = { SheetHeader(title = stringResource(R.string.logspanel_filter_sort_title), onReset = onReset, onDismiss = onDismiss) },
     ) {
-        PanelRow("层级") {
+        PanelRow(stringResource(R.string.logspanel_layer)) {
             SegmentedControl(
-                options = LOG_LAYER_LABELS,
+                options = layerLabels,
                 selectedIndex = LogLayer.entries.indexOf(state.layer),
                 modifier = Modifier.fillMaxWidth(),
             ) { index -> state.layer = LogLayer.entries[index] }
         }
-        PanelRow("视图") {
+        PanelRow(stringResource(R.string.logspanel_view)) {
             SegmentedControl(
-                options = LOG_VIEW_LABELS,
+                options = viewLabels,
                 selectedIndex = LogViewMode.entries.indexOf(state.view),
                 modifier = Modifier.fillMaxWidth(),
             ) { index -> state.view = LogViewMode.entries[index] }
         }
-        PanelRow("模块先后") {
+        PanelRow(stringResource(R.string.logspanel_group_order)) {
             SegmentedControl(
-                options = GROUP_ORDER_SHORTS,
+                options = groupOrderShorts,
                 selectedIndex = GroupOrder.entries.indexOf(state.groupOrder),
                 modifier = Modifier.fillMaxWidth(),
             ) { index -> state.groupOrder = GroupOrder.entries[index] }
         }
-        PanelRow("时间顺序") {
+        PanelRow(stringResource(R.string.logspanel_time_order)) {
             SegmentedControl(
-                options = TIME_ORDER_LABELS,
+                options = timeOrderLabels,
                 selectedIndex = TimeOrder.entries.indexOf(state.timeOrder),
                 modifier = Modifier.fillMaxWidth(),
             ) { index -> state.timeOrder = TimeOrder.entries[index] }
         }
-        PanelRow("应用") {
+        PanelRow(stringResource(R.string.logspanel_app)) {
             Row(
                 Modifier.heightIn(min = ControlHeight.min),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    appChipText(state.apps, apps),
+                    appChipText(context, state.apps, apps),
                     style = MiuixTheme.textStyles.body2,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
@@ -122,7 +126,7 @@ internal fun FilterPanel(
                 )
                 Spacer(Modifier.width(Space.s))
                 XpCompactButton(
-                    text = "选择",
+                    text = stringResource(R.string.logspanel_select),
                     onClick = { appPickerOpen = true },
                 )
             }
@@ -164,10 +168,10 @@ internal fun AppFilterDialog(
     var draft by remember { mutableStateOf(selected) }
     XPatchDialog(
         onDismiss = onDismiss,
-        title = "按应用筛选",
+        title = stringResource(R.string.logspanel_filter_by_app),
         actions = listOf(
-            DialogAction("取消", onClick = onDismiss),
-            DialogAction("应用", onClick = { onConfirm(draft) }),
+            DialogAction(stringResource(R.string.action_cancel), onClick = onDismiss),
+            DialogAction(stringResource(R.string.logspanel_app), onClick = { onConfirm(draft) }),
         ),
     ) {
         Row(
@@ -175,13 +179,13 @@ internal fun AppFilterDialog(
             horizontalArrangement = Arrangement.spacedBy(Space.s),
         ) {
             MiuixTextButton(
-                text = "全部应用",
+                text = stringResource(R.string.logspanel_all_apps),
                 onClick = { draft = emptySet() },
                 textStyle = MiuixTheme.textStyles.footnote1,
                 insideMargin = PaddingValues(horizontal = Space.m, vertical = Space.xs),
             )
             MiuixTextButton(
-                text = "全选",
+                text = stringResource(R.string.settings_backup_select_all),
                 onClick = { draft = apps.map { it.target }.toSet() },
                 enabled = apps.isNotEmpty(),
                 textStyle = MiuixTheme.textStyles.footnote1,
@@ -258,7 +262,7 @@ internal fun AppFilterDialog(
         }
         if (apps.isEmpty()) {
             Text(
-                "暂无应用日志",
+                stringResource(R.string.logspanel_no_app_logs),
                 style = MiuixTheme.textStyles.footnote1,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 modifier = Modifier.padding(vertical = Space.m),
@@ -275,10 +279,10 @@ internal fun ClearConfirmDialog(
 ) {
     XPatchDialog(
         onDismiss = onDismiss,
-        title = "清理崩溃记录",
+        title = stringResource(R.string.logs_clear_crash),
         actions = listOf(
-            DialogAction("取消", onClick = onDismiss),
-            DialogAction("清理", destructive = true, onClick = onConfirm),
+            DialogAction(stringResource(R.string.action_cancel), onClick = onDismiss),
+            DialogAction(stringResource(R.string.logspanel_clear_action), destructive = true, onClick = onConfirm),
         ),
     ) {
         scope.lines.forEachIndexed { index, line ->
@@ -313,7 +317,7 @@ internal fun ClearResultDialog(result: ClearOutcome, onDismiss: () -> Unit) {
     XPatchDialog(
         onDismiss = onDismiss,
         title = result.title,
-        actions = listOf(DialogAction("知道了", onClick = onDismiss)),
+        actions = listOf(DialogAction(stringResource(R.string.dialog_know_it), onClick = onDismiss)),
     ) {
         Text(
             result.message,
@@ -325,6 +329,7 @@ internal fun ClearResultDialog(result: ClearOutcome, onDismiss: () -> Unit) {
 }
 
 internal fun buildExportOptions(
+    context: Context,
     tab: LogsTab,
     matched: Int,
     ordered: List<RuntimeLogStore.Entry>,
@@ -340,20 +345,20 @@ internal fun buildExportOptions(
     return if (tab == LogsTab.Runtime) {
         listOfNotNull(
             LogExportOption(
-                label = "导出当前筛选",
+                label = context.getString(R.string.logspanel_export_filtered),
                 fileName = "xpatch-runtime-filtered-$stamp.zip",
                 stream = { write -> store.exportTo(ordered) { write(it) } },
                 hasContent = matched > 0,
             ),
             LogExportOption(
-                label = "导出已加载日志",
+                label = context.getString(R.string.logspanel_export_loaded),
                 fileName = "xpatch-runtime-loaded-$stamp.zip",
                 stream = { write -> store.exportTo(loadedEntries) { write(it) } },
                 hasContent = totalLoaded > 0,
             ),
             fullExport?.let { stream ->
                 LogExportOption(
-                    label = "导出全部日志",
+                    label = context.getString(R.string.logspanel_export_all_logs),
                     fileName = "xpatch-runtime-all-$stamp.zip",
                     hasContent = true,
                     stream = stream,
@@ -365,13 +370,13 @@ internal fun buildExportOptions(
         val allName = "xpatch-crash-all-$stamp.zip"
         listOf(
             LogExportOption(
-                label = "导出当前筛选",
+                label = context.getString(R.string.logspanel_export_filtered),
                 fileName = filteredName,
                 hasContent = filteredCrashes.isNotEmpty(),
                 archive = { crashArchive(filteredCrashes, filteredName) },
             ),
             LogExportOption(
-                label = "导出全部崩溃",
+                label = context.getString(R.string.logspanel_export_all_crashes),
                 fileName = allName,
                 hasContent = allCrashes.isNotEmpty(),
                 archive = { crashArchive(allCrashes, allName) },
@@ -384,23 +389,22 @@ internal data class ClearScope(
     val lines: List<String>,
 )
 
-internal fun clearScope(usage: CrashCatalog.Usage): ClearScope = ClearScope(
+internal fun clearScope(context: Context, usage: CrashCatalog.Usage): ClearScope = ClearScope(
     listOf(
-        "共 " + countText(usage.count) + " 条（管理器 " +
-            countText(usage.ownCount) + " 条，宿主 " + countText(usage.hostCount) + " 条）",
-        "宿主私有目录原始文件需 Shizuku 权限",
-        "清理后不可恢复",
+        context.getString(R.string.logspanel_clear_scope_summary, countText(usage.count), countText(usage.ownCount), countText(usage.hostCount)),
+        context.getString(R.string.logspanel_clear_scope_shizuku_note),
+        context.getString(R.string.logspanel_clear_scope_irreversible_note),
     ),
 )
 
-internal fun appChipText(selected: Set<String>, apps: List<LogAppFilter>): String = when {
-    selected.isEmpty() -> "全部应用"
+internal fun appChipText(context: Context, selected: Set<String>, apps: List<LogAppFilter>): String = when {
+    selected.isEmpty() -> context.getString(R.string.logspanel_all_apps)
     selected.size == 1 -> {
         val target = selected.first()
         apps.firstOrNull { it.target == target }?.label ?: target
     }
 
-    else -> countText(selected.size) + " 个应用"
+    else -> context.getString(R.string.logspanel_apps_count, countText(selected.size))
 }
 
 internal data class ClearRuntimeGroup(
@@ -438,13 +442,13 @@ internal fun ClearLogsSheet(
 
     BottomSheet(
         onDismiss = onDismiss,
-        header = { SheetHeader(title = "清理日志", onDismiss = onDismiss) },
+        header = { SheetHeader(title = stringResource(R.string.logspanel_clear_logs_title), onDismiss = onDismiss) },
     ) {
         val close = LocalSheetDismiss.current ?: onDismiss
         Column(Modifier.fillMaxWidth()) {
             ClearSection(
-                title = "运行日志",
-                summary = countText(groups.size) + " 个应用 · " + readableSize(groups.sumOf { it.bytes }),
+                title = stringResource(R.string.logs_tab_runtime),
+                summary = stringResource(R.string.logspanel_clear_section_summary, countText(groups.size), readableSize(groups.sumOf { it.bytes })),
                 checked = selectedTargets.size == groups.size && groups.isNotEmpty(),
                 enabled = groups.isNotEmpty(),
                 expanded = expandedRuntime,
@@ -456,7 +460,7 @@ internal fun ClearLogsSheet(
             ) {
                 if (groups.isEmpty()) {
                     Text(
-                        "暂无运行日志",
+                        stringResource(R.string.logs_no_runtime_logs),
                         style = MiuixTheme.textStyles.footnote1,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         modifier = Modifier.padding(horizontal = PagePad.content, vertical = Space.m),
@@ -501,7 +505,7 @@ internal fun ClearLogsSheet(
                                     fontWeight = if (checked) FontWeight.Medium else FontWeight.Normal,
                                 )
                                 Text(
-                                    countText(group.moduleCount) + " 个模块 · " + readableSize(group.bytes),
+                                    stringResource(R.string.logspanel_module_count_summary, countText(group.moduleCount), readableSize(group.bytes)),
                                     style = MiuixTheme.textStyles.footnote2.tabularNumbers(),
                                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                 )
@@ -512,8 +516,8 @@ internal fun ClearLogsSheet(
             }
 
             ClearSection(
-                title = "管理器崩溃",
-                summary = countText(ownCrashCount) + " 个文件 · " + readableSize(ownCrashBytes),
+                title = stringResource(R.string.logspanel_manager_crash),
+                summary = stringResource(R.string.logspanel_crash_summary, countText(ownCrashCount), readableSize(ownCrashBytes)),
                 checked = clearOwn,
                 enabled = ownCrashCount > 0,
                 expanded = expandedOwn,
@@ -521,7 +525,7 @@ internal fun ClearLogsSheet(
                 onToggleExpand = { expandedOwn = !expandedOwn },
             ) {
                 Text(
-                    "本机崩溃记录",
+                    stringResource(R.string.logspanel_local_crash_records),
                     style = MiuixTheme.textStyles.footnote1,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     modifier = Modifier.padding(horizontal = PagePad.content, vertical = Space.s),
@@ -529,8 +533,8 @@ internal fun ClearLogsSheet(
             }
 
             ClearSection(
-                title = "宿主崩溃",
-                summary = countText(hostCrashCount) + " 个文件 · " + readableSize(hostCrashBytes),
+                title = stringResource(R.string.logspanel_host_crash),
+                summary = stringResource(R.string.logspanel_crash_summary, countText(hostCrashCount), readableSize(hostCrashBytes)),
                 checked = clearHost,
                 enabled = hostCrashCount > 0,
                 expanded = expandedHost,
@@ -538,7 +542,7 @@ internal fun ClearLogsSheet(
                 onToggleExpand = { expandedHost = !expandedHost },
             ) {
                 Text(
-                    "同步清理设备侧宿主崩溃原文件",
+                    stringResource(R.string.logspanel_host_crash_note),
                     style = MiuixTheme.textStyles.footnote1,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     modifier = Modifier.padding(horizontal = PagePad.content, vertical = Space.s),
@@ -551,8 +555,8 @@ internal fun ClearLogsSheet(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    if (selectedCount == 0) "未选择"
-                    else "已选 " + countText(selectedCount) + " 项 · " + readableSize(totalBytes),
+                    if (selectedCount == 0) stringResource(R.string.logspanel_nothing_selected)
+                    else stringResource(R.string.logspanel_selected_summary, countText(selectedCount), readableSize(totalBytes)),
                     style = MiuixTheme.textStyles.footnote1.tabularNumbers(),
                     fontWeight = if (selectedCount > 0) FontWeight.Medium else FontWeight.Normal,
                     color = if (selectedCount > 0) {
@@ -563,14 +567,14 @@ internal fun ClearLogsSheet(
                     modifier = Modifier.weight(1f),
                 )
                 MiuixTextButton(
-                    text = "取消",
+                    text = stringResource(R.string.action_cancel),
                     onClick = close,
                     textStyle = MiuixTheme.textStyles.footnote1,
                     insideMargin = PaddingValues(horizontal = Space.m, vertical = Space.xs),
                 )
                 Spacer(Modifier.width(Space.xs))
                 XpCompactButton(
-                    text = "清理",
+                    text = stringResource(R.string.logspanel_clear_action),
                     onClick = { onConfirm(selectedTargets, clearOwn, clearHost) },
                     enabled = selectedCount > 0,
                     container = MiuixTheme.colorScheme.errorContainer,
@@ -624,7 +628,7 @@ private fun ClearSection(
             ) {
                 Icon(
                     Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                    contentDescription = if (expanded) "收起" else "展开",
+                    contentDescription = stringResource(if (expanded) R.string.config_collapse else R.string.config_expand),
                     modifier = Modifier.rotate(if (expanded) 90f else 0f),
                 )
             }

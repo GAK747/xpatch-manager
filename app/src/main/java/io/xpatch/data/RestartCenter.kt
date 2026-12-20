@@ -1,6 +1,7 @@
 package io.xpatch.data
 
 import android.content.Context
+import io.xpatch.R
 import io.xpatch.notify.AppNotifications
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -33,11 +34,14 @@ object RestartCenter {
 
     private var appContext: Context? = null
 
+    private var initialized = false
+
     fun init(context: Context) {
-        val app = context.applicationContext
+        val app = AppLanguage.localizedContext(context.applicationContext)
         val loaded = synchronized(LOCK) {
-            if (appContext != null) return
             appContext = app
+            if (initialized) return@synchronized emptyList()
+            initialized = true
             readPending(app).also { _pending.value = it }
         }
         AppNotifications.ensureChannels(app)
@@ -176,13 +180,13 @@ object RestartCenter {
     }
 
     private fun toastFailure(context: Context) {
-        val app = context.applicationContext
+        val app = AppLanguage.localizedContext(context.applicationContext)
         android.os.Handler(android.os.Looper.getMainLooper()).post {
             runCatching {
                 val reason = if (ManagerServices.of(app).registry.refresh().granted) {
-                    "重启失败：提权通道无响应"
+                    app.getString(R.string.restart_failure_channel)
                 } else {
-                    "重启失败：请先授权 Shizuku"
+                    app.getString(R.string.restart_failure_grant)
                 }
                 android.widget.Toast.makeText(app, reason, android.widget.Toast.LENGTH_SHORT).show()
             }

@@ -2,6 +2,7 @@ package io.xpatch.data
 
 import android.content.Context
 import android.os.Environment
+import io.xpatch.R
 import java.io.File
 import java.io.RandomAccessFile
 
@@ -10,7 +11,7 @@ class ShellFiles(
     private val registry: ShellRegistry,
 ) {
 
-    private val appContext = context.applicationContext
+    private val appContext = AppLanguage.localizedContext(context.applicationContext)
 
     fun readText(path: String, maxBytes: Int): String? {
         val file = File(path)
@@ -18,7 +19,7 @@ class ShellFiles(
             return try {
                 tailText(file, maxBytes)
             } catch (e: java.io.IOException) {
-                throw java.io.IOException("读取文件失败: $path", e)
+                throw java.io.IOException(appContext.getString(R.string.shell_file_read_failed, path), e)
             }
         }
         if (!registry.canExec) return null

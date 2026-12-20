@@ -2,6 +2,7 @@ package io.xpatch.ui.screens
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import io.xpatch.R
 import io.xpatch.data.DiagLog
 import io.xpatch.data.ManagerServices
 import io.xpatch.data.PatchRecord
@@ -149,7 +150,7 @@ internal class PatchCenter(
 
             val sourceKey = patchSourceKey(target)
             val fingerprint = PatchFingerprint.of(sourceKey, options)
-            val summary = PatchFingerprint.summary(options)
+            val summary = PatchFingerprint.summary(services.context, options)
             val recordVersionName = options.versionName ?: patchVersionName(target)
             val recordVersionCode = options.versionCode?.toLong() ?: patchVersionCode(target)
 
@@ -210,7 +211,7 @@ internal class PatchCenter(
             }.onFailure { error ->
                 if (error is CancellationException) throw error
                 DiagLog.add(3, 3)
-                _state.update { it.copy(failure = error.message ?: "未知错误") }
+                _state.update { it.copy(failure = error.message ?: services.context.getString(R.string.error_unknown)) }
             }
             _state.update { it.copy(running = false) }
         }
@@ -224,7 +225,7 @@ internal class PatchCenter(
             _state.update {
                 it.copy(
                     busyText = if (services.registry.state.value.available) {
-                        "正在通过 Shizuku 安装…"
+                        services.context.getString(R.string.patch_busy_install_shizuku)
                     } else {
                         null
                     },
@@ -232,7 +233,7 @@ internal class PatchCenter(
             }
             try {
                 val step = if (outcome.forceOverwrite) {
-                    _state.update { it.copy(busyText = "正在强行覆盖安装…") }
+                    _state.update { it.copy(busyText = services.context.getString(R.string.patch_busy_force_overwrite)) }
                     services.installer.installForceOverwrite(outcome.apk, outcome.packageName)
                 } else {
                     services.installer.install(outcome.apk, outcome.packageName, targets)
@@ -252,7 +253,7 @@ internal class PatchCenter(
                             _state.update {
                                 it.copy(
                                     busyText = null,
-                                    failure = step.message + "\n\n请确认 Shizuku 已授权，或改为普通打包后再安装。",
+                                    failure = step.message + services.context.getString(R.string.patch_force_overwrite_failed_hint),
                                 )
                             }
                         } else {
@@ -265,7 +266,7 @@ internal class PatchCenter(
                             _state.update {
                                 it.copy(
                                     busyText = null,
-                                    failure = "安装到其他用户需要 Shizuku，当前不可用。\n\n请先安装并授权 Shizuku 后重试，或只选择当前用户。",
+                                    failure = services.context.getString(R.string.patch_other_user_needs_shizuku),
                                 )
                             }
                         } else {
@@ -342,7 +343,7 @@ internal class ScopeCenter(
                 }
                 if (!result.ok) {
                     DiagLog.add(3, 6)
-                    _state.update { it.copy(lastFailure = result.failureText) }
+                    _state.update { it.copy(lastFailure = result.failureText(services.context)) }
                 } else if (userId == UserDirectory.currentUserId()) {
                     val version = services.repository.scopeSyncVersion(appPackage)
                     services.repository.acknowledgeScopeSync(appPackage, version)

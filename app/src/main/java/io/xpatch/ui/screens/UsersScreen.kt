@@ -20,9 +20,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import io.xpatch.R
 import io.xpatch.data.UserDirectory
 import io.xpatch.data.XpUser
 import io.xpatch.ui.components.SettingGroup
@@ -47,7 +50,7 @@ internal fun UsersScreen(
         contentPadding = PaddingValues(top = Space.s, bottom = rememberListBottomPadding(true)),
     ) {
         item {
-            SettingGroup("${users.size} 个用户") {
+            SettingGroup(stringResource(R.string.users_group_title, users.size)) {
                 users.forEach { user ->
                     val hasManager = user.id in installedIn
                     UserRow(
@@ -77,6 +80,8 @@ private fun UserRow(
     hasManager: Boolean,
     onClick: (() -> Unit)?,
 ) {
+    val context = LocalContext.current
+    val label = user.label(context)
     Row(
         Modifier
             .fillMaxWidth()
@@ -94,7 +99,7 @@ private fun UserRow(
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                avatarOf(user),
+                avatarOf(label),
                 style = MiuixTheme.textStyles.headline2,
                 fontWeight = FontWeight.SemiBold,
                 color = if (isCurrent) MiuixTheme.colorScheme.onPrimaryContainer
@@ -104,7 +109,7 @@ private fun UserRow(
         Spacer(Modifier.width(Space.m))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
             Text(
-                user.label,
+                label,
                 style = MiuixTheme.textStyles.headline2,
                 color = MiuixTheme.colorScheme.onSurface,
                 maxLines = 1,
@@ -112,7 +117,7 @@ private fun UserRow(
             )
             Spacer(Modifier.height(Space.xxs))
             Text(
-                user.subtitle,
+                user.subtitle(context),
                 style = MiuixTheme.textStyles.footnote1,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 maxLines = 1,
@@ -122,19 +127,19 @@ private fun UserRow(
         Spacer(Modifier.width(Space.m))
         when {
             !hasManager -> Text(
-                "安装到该用户",
+                stringResource(R.string.users_install_to_this_user),
                 style = MiuixTheme.textStyles.body2,
                 color = MiuixTheme.colorScheme.primary,
             )
 
             isCurrent -> Text(
-                "当前",
+                stringResource(R.string.settings_current),
                 style = MiuixTheme.textStyles.body2,
                 color = MiuixTheme.colorScheme.primary,
             )
 
             else -> Text(
-                "已安装",
+                stringResource(R.string.repo_state_installed),
                 style = MiuixTheme.textStyles.body2,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
@@ -142,8 +147,8 @@ private fun UserRow(
     }
 }
 
-private fun avatarOf(user: XpUser): String {
-    val name = user.label.trim()
+private fun avatarOf(label: String): String {
+    val name = label.trim()
     if (name.isEmpty()) return "#"
     val first = name.first()
     return if (first.isLetterOrDigit()) first.uppercase() else "#"

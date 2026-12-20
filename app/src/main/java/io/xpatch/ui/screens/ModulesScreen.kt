@@ -9,6 +9,8 @@ import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import io.xpatch.R
 import io.xpatch.model.ModuleInfo
 import io.xpatch.ui.components.EmptyState
 import io.xpatch.ui.components.EntryRow
@@ -49,7 +51,7 @@ internal fun ModulesScreen(
         ) {
             item {
                 SearchField(
-                    query, onQueryChange, "搜索模块 / 包名",
+                    query, onQueryChange, stringResource(R.string.scope_search_placeholder),
                     outsidePadding = PaddingValues(horizontal = PagePad.gutter, vertical = Space.m),
                 )
             }
@@ -60,8 +62,8 @@ internal fun ModulesScreen(
                         .padding(bottom = Space.m),
                 ) {
                     ArrowPreference(
-                        title = "模块仓库",
-                        summary = "浏览并下载在线模块",
+                        title = stringResource(R.string.page_repo_title),
+                        summary = stringResource(R.string.modules_repo_summary),
                         onClick = onOpenRepo,
                     )
                 }
@@ -69,20 +71,20 @@ internal fun ModulesScreen(
             item {
                 GroupHeader(
                     if (query.isBlank()) {
-                        "全部模块 ${filtered.size} 个"
+                        stringResource(R.string.scope_all_modules, filtered.size)
                     } else {
-                        "${filtered.size} 个匹配模块"
+                        stringResource(R.string.scope_matched_modules, filtered.size)
                     },
                 )
             }
             if (filtered.isEmpty()) {
                 item {
                     if (modules.isEmpty()) {
-                        EmptyState("暂无已安装模块", icon = Icons.Rounded.Extension) {
-                            XpCompactButton(text = "前往模块仓库", onClick = onOpenRepo)
+                        EmptyState(stringResource(R.string.scope_no_installed_module), icon = Icons.Rounded.Extension) {
+                            XpCompactButton(text = stringResource(R.string.modules_go_repo), onClick = onOpenRepo)
                         }
                     } else {
-                        EmptyState("无匹配模块", icon = Icons.Rounded.Extension)
+                        EmptyState(stringResource(R.string.scope_no_matched_module), icon = Icons.Rounded.Extension)
                     }
                 }
             }
@@ -117,9 +119,10 @@ internal fun ModuleRow(
     )
 }
 
+@Composable
 internal fun moduleSubtitle(module: ModuleInfo): String {
     val parts = mutableListOf<String>()
     if (module.versionName.isNotBlank()) parts.add(module.versionName)
-    parts.add("已启用 ${module.enabledApps} 个应用")
+    parts.add(stringResource(R.string.modules_enabled_apps, module.enabledApps))
     return parts.joinToString(" · ")
 }

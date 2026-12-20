@@ -52,6 +52,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.onClick
@@ -357,7 +358,7 @@ internal fun LiquidBottomTabs(
                     tint = tint,
                 )
                 Text(
-                    text = tab.label,
+                    text = stringResource(tab.labelRes),
                     color = tint,
                     fontSize = 11.sp,
                     lineHeight = 14.sp,

@@ -3,6 +3,7 @@ package io.xpatch.data
 import android.content.Context
 import android.os.Process
 import android.os.UserManager
+import io.xpatch.R
 
 data class XpUser(
     val id: Int,
@@ -11,14 +12,16 @@ data class XpUser(
 ) {
     val isCurrent: Boolean get() = id == UserDirectory.currentUserId()
 
-    val label: String get() = name.ifBlank { "用户 $id" }
+    fun label(context: Context): String = name.ifBlank { context.getString(R.string.users_name_fallback, id) }
 
-    val subtitle: String
-        get() = "ID $id" + when {
-            id == 0 -> " · 主用户"
-            isCurrent -> " · 当前"
-            else -> " · 分身"
-        }
+    fun subtitle(context: Context): String = context.getString(
+        when {
+            id == 0 -> R.string.users_subtitle_primary
+            isCurrent -> R.string.users_subtitle_current
+            else -> R.string.users_subtitle_clone
+        },
+        id,
+    )
 }
 
 object UserDirectory {
@@ -44,19 +47,21 @@ object UserDirectory {
 
     fun of(id: Int): XpUser = cached().firstOrNull { it.id == id } ?: currentUser()
 
-    fun labelOf(id: Int): String = of(id).label
+    fun labelOf(context: Context, id: Int): String = of(id).label(context)
 
     fun currentUser(): XpUser {
         val id = currentUserId()
         return XpUser(id, "")
     }
 
-    fun channelLabel(state: ShellState): String =
-        when {
-            state.granted -> "当前使用 Shizuku"
-            state.available -> "Shizuku 可用但未授权"
-            else -> "未启用 Shizuku，只能管理当前用户"
-        }
+    fun channelLabel(context: Context, state: ShellState): String =
+        context.getString(
+            when {
+                state.granted -> R.string.users_channel_shizuku
+                state.available -> R.string.users_channel_need_grant
+                else -> R.string.users_channel_no_shizuku
+            },
+        )
 
     private fun readShellUsers(commands: ShellCommands): List<XpUser> {
         val raw = commands.exec("cmd user list")

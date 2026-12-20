@@ -36,10 +36,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import io.xpatch.R
 import io.xpatch.data.SignatureStore
 import io.xpatch.ui.components.DialogAction
 import io.xpatch.ui.components.GroupHeader
@@ -78,10 +80,10 @@ import top.yukonga.miuix.kmp.window.WindowListPopup
 
 private enum class ImportKind { Single, Pair }
 
-private enum class Slot(val label: String) {
-    Keystore("密钥库文件"),
-    Cert("证书文件"),
-    PrivateKey("私钥文件"),
+private enum class Slot(val labelRes: Int) {
+    Keystore(R.string.sig_slot_keystore),
+    Cert(R.string.sig_slot_cert),
+    PrivateKey(R.string.sig_slot_private_key),
 }
 
 private data class StagedFile(val file: File, val name: String)
@@ -136,7 +138,7 @@ internal fun SignaturesScreen(
             file = out,
             name = displayName?.takeIf { it.isNotBlank() }
                 ?: uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
-                ?: "所选文件",
+                ?: context.getString(R.string.sig_picked_file),
         )
     }.getOrNull()
 
@@ -165,7 +167,7 @@ internal fun SignaturesScreen(
         scope.launch {
             val copy = withContext(Dispatchers.IO) { tmpCopy(uri) }
             if (copy == null) {
-                importError = "读取文件失败"
+                importError = context.getString(R.string.sig_read_file_failed)
                 dialogOpen = true
                 return@launch
             }
@@ -216,7 +218,7 @@ internal fun SignaturesScreen(
                 throw e
             } catch (e: Exception) {
                 phase = ImportPhase.Failed(
-                    e.message?.takeIf { it.isNotBlank() } ?: "导入失败",
+                    e.message?.takeIf { it.isNotBlank() } ?: context.getString(R.string.sig_import_failed),
                     logs,
                 )
             }
@@ -233,7 +235,7 @@ internal fun SignaturesScreen(
     ) {
         if (builtin.isNotEmpty()) {
             item {
-                SettingGroup("内置签名") {
+                SettingGroup(stringResource(R.string.sig_group_builtin)) {
                     builtin.forEach { profile ->
                         SignatureRow(profile, profile.id == defaultId, onSelect, null)
                     }
@@ -241,7 +243,7 @@ internal fun SignaturesScreen(
             }
         }
         item {
-            GroupHeader("自定义签名")
+            GroupHeader(stringResource(R.string.sig_group_custom))
             if (custom.isNotEmpty()) {
                 SettingGroup {
                     custom.forEach { profile ->
@@ -267,7 +269,7 @@ internal fun SignaturesScreen(
                         )
                         Spacer(Modifier.width(Space.m))
                         Text(
-                            text = "导入自定义签名",
+                            text = stringResource(R.string.sig_import_custom),
                             style = MiuixTheme.textStyles.body1,
                             fontWeight = FontWeight.Medium,
                             color = MiuixTheme.colorScheme.primary,
@@ -279,8 +281,8 @@ internal fun SignaturesScreen(
                     ) {
                         ListPopupColumn {
                             val options = listOf(
-                                DropdownItem(text = "导入 keystore 文件", summary = "key / p12 / jks / bks"),
-                                DropdownItem(text = "导入证书 + 私钥", summary = "der / pem + pk8"),
+                                DropdownItem(text = stringResource(R.string.sig_import_keystore), summary = "key / p12 / jks / bks"),
+                                DropdownItem(text = stringResource(R.string.sig_import_cert_key), summary = "der / pem + pk8"),
                             )
                             options.forEachIndexed { index, item ->
                                 DropdownImpl(
@@ -311,41 +313,41 @@ internal fun SignaturesScreen(
     if (dialogOpen) {
         val currentPhase = phase
         val missing = missingSlot()
-        val passwordLabel = if (kind == ImportKind.Single) "文件密码（留空则无）" else "私钥密码（留空则无）"
+        val passwordLabel = stringResource(if (kind == ImportKind.Single) R.string.sig_password_file else R.string.sig_password_key)
         val title = when (currentPhase) {
-            is ImportPhase.Working -> "正在导入"
-            is ImportPhase.Done -> "已保存"
-            is ImportPhase.Failed -> "导入失败"
+            is ImportPhase.Working -> stringResource(R.string.sig_importing)
+            is ImportPhase.Done -> stringResource(R.string.sig_saved)
+            is ImportPhase.Failed -> stringResource(R.string.sig_import_failed)
             null -> if (missing != null) {
-                "选择" + missing.label
+                stringResource(R.string.sig_pick_slot_title, stringResource(missing.labelRes))
             } else if (kind == ImportKind.Single) {
-                "导入签名文件"
+                stringResource(R.string.sig_import_signature_file)
             } else {
-                "导入证书与私钥"
+                stringResource(R.string.sig_import_cert_key_title)
             }
         }
         val actions = when (currentPhase) {
             is ImportPhase.Working -> emptyList()
             is ImportPhase.Done -> listOf(
-                DialogAction("继续导入") {
+                DialogAction(stringResource(R.string.sig_action_continue_import)) {
                     resetImport()
                     menuOpen = true
                 },
-                DialogAction("完成") { resetImport() },
+                DialogAction(stringResource(R.string.online_action_done)) { resetImport() },
             )
             is ImportPhase.Failed -> listOf(
-                DialogAction("取消") { resetImport() },
-                DialogAction("重试") { startImport() },
+                DialogAction(stringResource(R.string.action_cancel)) { resetImport() },
+                DialogAction(stringResource(R.string.action_retry)) { startImport() },
             )
             null -> if (missing != null) {
                 listOf(
-                    DialogAction("取消") { resetImport() },
-                    DialogAction("选择" + missing.label) { launchPick(missing) },
+                    DialogAction(stringResource(R.string.action_cancel)) { resetImport() },
+                    DialogAction(stringResource(R.string.sig_pick_slot_title, stringResource(missing.labelRes))) { launchPick(missing) },
                 )
             } else {
                 listOf(
-                    DialogAction("取消") { resetImport() },
-                    DialogAction("导入", enabled = importName.isNotBlank()) { startImport() },
+                    DialogAction(stringResource(R.string.action_cancel)) { resetImport() },
+                    DialogAction(stringResource(R.string.sig_action_import), enabled = importName.isNotBlank()) { startImport() },
                 )
             }
         }
@@ -364,7 +366,7 @@ internal fun SignaturesScreen(
 
                 is ImportPhase.Done -> {
                     Text(
-                        "「" + currentPhase.name + "」已保存",
+                        stringResource(R.string.sig_saved_named, currentPhase.name),
                         style = MiuixTheme.textStyles.body2,
                         color = MiuixTheme.colorScheme.onSurface,
                     )
@@ -382,7 +384,7 @@ internal fun SignaturesScreen(
                     )
                     Spacer(Modifier.height(Space.m))
                     requiredSlots().forEach { slot ->
-                        StagedRow(slot.label, staged[slot]) { launchPick(slot) }
+                        StagedRow(stringResource(slot.labelRes), staged[slot]) { launchPick(slot) }
                     }
                     Spacer(Modifier.height(Space.s))
                     PasswordField(importPassword, { importPassword = it }, passwordLabel)
@@ -392,14 +394,14 @@ internal fun SignaturesScreen(
 
                 null -> {
                     requiredSlots().forEach { slot ->
-                        StagedRow(slot.label, staged[slot]) { launchPick(slot) }
+                        StagedRow(stringResource(slot.labelRes), staged[slot]) { launchPick(slot) }
                     }
                     if (missing == null) {
                         Spacer(Modifier.height(Space.m))
                         MiuixTextField(
                             state = rememberSyncedTextFieldState(importName) { importName = it },
                             modifier = Modifier.fillMaxWidth(),
-                            label = "签名名称",
+                            label = stringResource(R.string.sig_name_label),
                             useLabelAsPlaceholder = true,
                             lineLimits = TextFieldLineLimits.SingleLine,
                         )
@@ -407,7 +409,7 @@ internal fun SignaturesScreen(
                         PasswordField(importPassword, { importPassword = it }, passwordLabel)
                         Spacer(Modifier.height(Space.xs))
                         Text(
-                            if (kind == ImportKind.Single) "支持 BKS / PKCS12 / JKS" else "证书 DER / PEM，私钥 PKCS8",
+                            stringResource(if (kind == ImportKind.Single) R.string.sig_format_hint_single else R.string.sig_format_hint_pair),
                             style = MiuixTheme.textStyles.footnote2,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         )
@@ -428,10 +430,10 @@ internal fun SignaturesScreen(
     pendingDelete?.let { profile ->
         XPatchDialog(
             onDismiss = { pendingDelete = null },
-            title = "删除签名",
+            title = stringResource(R.string.sig_delete_title),
             actions = listOf(
-                DialogAction("取消") { pendingDelete = null },
-                DialogAction("删除", destructive = true) {
+                DialogAction(stringResource(R.string.action_cancel)) { pendingDelete = null },
+                DialogAction(stringResource(R.string.repo_action_delete), destructive = true) {
                     pendingDelete = null
                     onDelete(profile)
                 },
@@ -444,7 +446,7 @@ internal fun SignaturesScreen(
             )
             Spacer(Modifier.height(Space.xs))
             Text(
-                "删除后无法恢复",
+                stringResource(R.string.sig_delete_irreversible),
                 style = MiuixTheme.textStyles.footnote1,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
@@ -492,7 +494,7 @@ private fun StagedRow(label: String, staged: StagedFile?, onPick: () -> Unit) {
             Text(label, style = MiuixTheme.textStyles.footnote2, color = secondary)
             Spacer(Modifier.height(Space.xxs))
             Text(
-                staged?.name ?: "未选择",
+                staged?.name ?: stringResource(R.string.logspanel_nothing_selected),
                 style = MiuixTheme.textStyles.body2,
                 color = if (staged != null) MiuixTheme.colorScheme.onSurface else secondary,
                 maxLines = 1,
@@ -500,7 +502,7 @@ private fun StagedRow(label: String, staged: StagedFile?, onPick: () -> Unit) {
             )
         }
         MiuixTextButton(
-            text = if (staged == null) "选择" else "重选",
+            text = stringResource(if (staged == null) R.string.logspanel_select else R.string.sig_reselect),
             onClick = onPick,
             textStyle = MiuixTheme.textStyles.footnote1,
             insideMargin = PaddingValues(horizontal = Space.m, vertical = Space.xs),
@@ -590,7 +592,7 @@ internal fun SignatureRow(
             )
             Spacer(Modifier.height(Space.xxs))
             Text(
-                if (profile.kind == SignatureStore.Kind.BUILTIN) "内置" else "自定义",
+                stringResource(if (profile.kind == SignatureStore.Kind.BUILTIN) R.string.sig_kind_builtin else R.string.sig_kind_custom),
                 style = MiuixTheme.textStyles.footnote2,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 maxLines = 1,
@@ -598,7 +600,7 @@ internal fun SignatureRow(
         }
         if (onDelete != null) {
             MiuixTextButton(
-                text = "删除",
+                text = stringResource(R.string.repo_action_delete),
                 onClick = { onDelete() },
                 colors = ButtonDefaults.textButtonColors(
                     color = Color.Transparent,

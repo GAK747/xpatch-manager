@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Environment
 import android.provider.Settings
 import androidx.core.content.ContextCompat
+import io.xpatch.R
 
 object PermissionCenter {
 
@@ -27,8 +28,8 @@ object PermissionCenter {
 
     fun storageRuntimeNeeded(): Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
 
-    fun storageAccessName(): String =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) "所有文件访问" else "存储读取权限"
+    fun storageAccessName(context: Context): String =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) context.getString(R.string.permission_all_files_name) else context.getString(R.string.permission_storage_read_name)
 
     fun storageAccessGranted(context: Context): Boolean =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -57,8 +58,8 @@ object PermissionCenter {
             add(
                 Item(
                     id = Id.STORAGE,
-                    title = "存储权限",
-                    reason = "读取目标应用安装包、作用域文件与运行日志",
+                    title = context.getString(R.string.permission_storage_title),
+                    reason = context.getString(R.string.permission_storage_reason),
                     granted = storageAccessGranted(context),
                     kind = Kind.RUNTIME,
                 ),
@@ -68,8 +69,8 @@ object PermissionCenter {
             add(
                 Item(
                     id = Id.ALL_FILES,
-                    title = "所有文件访问",
-                    reason = "把模块作用域写入目标应用目录，并读取运行日志",
+                    title = context.getString(R.string.permission_all_files_title_name),
+                    reason = context.getString(R.string.permission_all_files_reason),
                     granted = storageAccessGranted(context),
                     kind = Kind.SETTINGS_PAGE,
                 ),
@@ -78,8 +79,8 @@ object PermissionCenter {
         add(
             Item(
                 id = Id.INSTALL,
-                title = "安装未知应用",
-                reason = "允许 XPatch 安装应用",
+                title = context.getString(R.string.permission_install_title),
+                reason = context.getString(R.string.permission_install_reason),
                 granted = context.packageManager.canRequestPackageInstalls(),
                 kind = Kind.SETTINGS_PAGE,
             ),
@@ -87,8 +88,8 @@ object PermissionCenter {
         add(
             Item(
                 id = Id.APP_LIST,
-                title = "应用列表访问",
-                reason = "读取已安装应用，用于打包时选择应用",
+                title = context.getString(R.string.permission_app_list_title),
+                reason = context.getString(R.string.permission_app_list_reason),
                 granted = appListVisible(context),
                 kind = Kind.DECLARED,
             ),
@@ -98,10 +99,10 @@ object PermissionCenter {
                 id = Id.SHIZUKU,
                 title = "Shizuku",
                 reason = when (shellStatus) {
-                    ShellStatus.NOT_INSTALLED -> "未安装 Shizuku；将使用系统安装器"
-                    ShellStatus.NOT_RUNNING -> "Shizuku 未运行；将使用系统安装器"
-                    ShellStatus.NO_PERMISSION -> "Shizuku 未授权；将使用系统安装器"
-                    else -> "静默安装、启动与停止应用、执行 Dexopt"
+                    ShellStatus.NOT_INSTALLED -> context.getString(R.string.permission_shizuku_not_installed)
+                    ShellStatus.NOT_RUNNING -> context.getString(R.string.permission_shizuku_not_running)
+                    ShellStatus.NO_PERMISSION -> context.getString(R.string.permission_shizuku_no_permission)
+                    else -> context.getString(R.string.permission_shizuku_granted_reason)
                 },
                 granted = shellAvailable && shellGranted,
                 kind = Kind.PRIVILEGED,
@@ -150,11 +151,11 @@ object PermissionCenter {
             )
         }
         if (intents.isEmpty()) {
-            onResult("存储权限请在系统设置中授予，或点击「申请」使用系统弹窗")
+            onResult(context.getString(R.string.permission_storage_grant_hint))
             return
         }
         launchSettings(context, intents) { opened ->
-            onResult(if (opened) null else "无法打开系统设置，请手动前往")
+            onResult(if (opened) null else context.getString(R.string.permission_open_settings_failed))
         }
     }
 

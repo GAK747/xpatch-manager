@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.vector.ImageVector
+import io.xpatch.R
 import io.xpatch.data.RepoStore
 import io.xpatch.model.AppInfo
 import io.xpatch.model.ModuleInfo
@@ -64,11 +65,11 @@ internal sealed interface Page {
     ) : Page
 }
 
-internal enum class Tab(val label: String, val icon: ImageVector) {
-    Home("首页", Icons.Rounded.Apps),
-    Modules("模块", Icons.Rounded.Extension),
-    Logs("日志", Icons.Rounded.BugReport),
-    Settings("设置", Icons.Rounded.Settings),
+internal enum class Tab(val labelRes: Int, val icon: ImageVector) {
+    Home(R.string.tab_home, Icons.Rounded.Apps),
+    Modules(R.string.tab_modules, Icons.Rounded.Extension),
+    Logs(R.string.tab_logs, Icons.Rounded.BugReport),
+    Settings(R.string.tab_settings, Icons.Rounded.Settings),
 }
 
 internal class Navigator {

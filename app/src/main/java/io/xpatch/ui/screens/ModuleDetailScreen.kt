@@ -4,7 +4,9 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Modifier
+import io.xpatch.R
 import io.xpatch.model.ModuleInfo
 import io.xpatch.ui.components.GroupHeader
 import io.xpatch.ui.components.SwitchableEntryRow
@@ -22,7 +24,7 @@ internal fun ModuleDetailScreen(
 ) {
     LazyColumn(contentPadding = PaddingValues(bottom = Space.xl)) {
         item { ModuleHeader(module) }
-        item { GroupHeader("对本应用") }
+        item { GroupHeader(stringResource(R.string.module_detail_group_for_app)) }
         item {
             MiuixCard(
                 modifier = Modifier
@@ -32,12 +34,12 @@ internal fun ModuleDetailScreen(
             ) {
                 SwitchableEntryRow(
                     icon = module.icon,
-                    title = "启用模块",
-                    subtitle = "作用于 $appLabel",
+                    title = stringResource(R.string.module_detail_enable_module),
+                    subtitle = stringResource(R.string.module_detail_applies_to, appLabel),
                     checked = checked,
                     onCheckedChange = onToggle,
                 )
-                DetailRow("已作用应用数", "$scopeCount 个")
+                DetailRow(stringResource(R.string.module_detail_scoped_count), stringResource(R.string.logs_count_suffix_n, countText(scopeCount)))
             }
         }
         item { ModuleInfoCard(module) }

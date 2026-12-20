@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalContext
 import io.xpatch.R
 import io.xpatch.data.UserDirectory
 import io.xpatch.data.XpUser
@@ -27,9 +28,11 @@ import io.xpatch.ui.theme.Space
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+@Composable
 internal fun userTargetText(selected: Set<Int>): String {
-    if (selected.isEmpty()) return UserDirectory.labelOf(UserDirectory.currentUserId())
-    return selected.sorted().joinToString("、") { UserDirectory.labelOf(it) }
+    val context = LocalContext.current
+    if (selected.isEmpty()) return UserDirectory.labelOf(context, UserDirectory.currentUserId())
+    return selected.sorted().joinToString(stringResource(R.string.list_sep)) { UserDirectory.labelOf(context, it) }
 }
 
 @Composable
@@ -40,9 +43,10 @@ internal fun UserTabs(
     modifier: Modifier = Modifier,
 ) {
     if (users.size <= 1) return
+    val context = LocalContext.current
     val index = users.indexOfFirst { it.id == selected }.coerceAtLeast(0)
     SegmentedControl(
-        options = users.map { "${it.label}（${it.id}）" },
+        options = users.map { stringResource(R.string.user_with_id, it.label(context), it.id) },
         selectedIndex = index,
         modifier = modifier.fillMaxWidth(),
         onSelect = { users.getOrNull(it)?.let { user -> onSelect(user.id) } },
@@ -56,6 +60,7 @@ internal fun UserTargetRows(
     onToggle: (Int) -> Unit,
 ) {
     val current = UserDirectory.currentUserId()
+    val context = LocalContext.current
     users.forEach { user ->
         val checked = user.id in selected
         Row(
@@ -67,12 +72,12 @@ internal fun UserTargetRows(
         ) {
             Column(Modifier.weight(1f)) {
                 Text(
-                    user.label,
+                    user.label(context),
                     style = MiuixTheme.textStyles.body2,
                     fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Normal,
                 )
                 Text(
-                    user.subtitle,
+                    user.subtitle(context),
                     style = MiuixTheme.textStyles.footnote2,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )

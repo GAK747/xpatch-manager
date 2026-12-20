@@ -2,6 +2,7 @@ package io.xpatch.data
 
 import android.content.Context
 import io.xpatch.BuildConfig
+import io.xpatch.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -81,10 +82,10 @@ object UpdateChecker {
             if (settings.updateCheckCache.isNotBlank()) {
                 parseBest(settings.updateCheckCache, beta)?.let { return@withContext judge(it) }
             }
-            return@withContext CheckResult.Failed("网络不可用，或所有源均失败，请稍后重试")
+            return@withContext CheckResult.Failed(context.getString(R.string.update_error_network))
         }
         val release = parseBest(body, beta)
-            ?: return@withContext CheckResult.Failed("更新信息解析失败")
+            ?: return@withContext CheckResult.Failed(context.getString(R.string.update_error_parse))
         store.setUpdateCheckCache(now, body)
         judge(release)
     }
@@ -96,7 +97,7 @@ object UpdateChecker {
         }
         val store = SettingsStore(context)
         val body = fetchBody(store, GITHUB_API_LIST) { parseReleaseList(it).isNotEmpty() }
-            ?: throw IllegalStateException("网络不可用，或所有源均失败，请稍后重试")
+            ?: throw IllegalStateException(context.getString(R.string.update_error_network))
         val releases = parseReleaseList(body)
             .sortedWith { a, b -> compareRelease(b, a) }
         historyCache = releases

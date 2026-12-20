@@ -11,6 +11,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.FileProvider
 import io.xpatch.MainActivity
+import io.xpatch.R
 import io.xpatch.data.SettingsStore
 import io.xpatch.patch.InstallHelper
 import java.io.File
@@ -53,31 +54,55 @@ object AppNotifications {
     private var channelsReady = false
 
     fun ensureChannels(context: Context) {
-        if (channelsReady) return
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
-            channelsReady = true
-            return
-        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager = context.getSystemService(NotificationManager::class.java)
         if (manager == null) return
-        manager.createNotificationChannel(
-            NotificationChannel(CHANNEL_RESTART, "重启提醒", NotificationManager.IMPORTANCE_DEFAULT).apply {
-                description = "模块作用域或 API 变更后提醒重启目标应用"
+        if (!channelsReady) {
+            runCatching { manager.deleteNotificationChannel("xp_module") }
+            channelsReady = true
+        }
+        applyChannel(
+            manager,
+            NotificationChannel(
+                CHANNEL_RESTART,
+                context.getString(R.string.notify_channel_restart_name),
+                NotificationManager.IMPORTANCE_DEFAULT,
+            ).apply {
+                description = context.getString(R.string.notify_channel_restart_desc)
             },
         )
-        manager.createNotificationChannel(
-            NotificationChannel(CHANNEL_DOWNLOAD, "下载", NotificationManager.IMPORTANCE_LOW).apply {
-                description = "模块与版本更新的下载进度，可在通知内暂停或取消"
+        applyChannel(
+            manager,
+            NotificationChannel(
+                CHANNEL_DOWNLOAD,
+                context.getString(R.string.notify_channel_download_name),
+                NotificationManager.IMPORTANCE_LOW,
+            ).apply {
+                description = context.getString(R.string.notify_channel_download_desc)
                 setShowBadge(false)
             },
         )
-        runCatching { manager.deleteNotificationChannel("xp_module") }
-        manager.createNotificationChannel(
-            NotificationChannel(CHANNEL_MODULE, "模块保护", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "模块导致应用频繁闪退时，自动移除并通知"
+        applyChannel(
+            manager,
+            NotificationChannel(
+                CHANNEL_MODULE,
+                context.getString(R.string.notify_channel_module_name),
+                NotificationManager.IMPORTANCE_HIGH,
+            ).apply {
+                description = context.getString(R.string.notify_channel_module_desc)
             },
         )
-        channelsReady = true
+    }
+
+    private fun applyChannel(manager: NotificationManager, channel: NotificationChannel) {
+        val existing = manager.getNotificationChannel(channel.id)
+        if (existing == null) {
+            manager.createNotificationChannel(channel)
+        } else {
+            existing.name = channel.name
+            existing.description = channel.description
+            manager.createNotificationChannel(existing)
+        }
     }
 
     fun enabled(context: Context): Boolean =
@@ -92,17 +117,17 @@ object AppNotifications {
     ): Notification {
         val restartIntent = actionIntent(context, ACTION_RESTART_APP, packageName, label, reason, userId)
         val ignoreIntent = actionIntent(context, ACTION_IGNORE_RESTART, packageName, label, reason, userId)
-        val suffix = if (userId == 0) "" else "（" + label + "）"
+        val suffix = if (userId == 0) "" else context.getString(R.string.notify_restart_suffix, label)
         return NotificationCompat.Builder(context, CHANNEL_RESTART)
             .setSmallIcon(android.R.drawable.stat_notify_sync)
-            .setContentTitle("需要重启 " + label + suffix)
+            .setContentTitle(context.getString(R.string.restart_needed_single, label + suffix))
             .setContentText(reason)
-            .setStyle(NotificationCompat.BigTextStyle().bigText("$reason\n重启后生效；也可以先忽略，之后在应用详情页手动重启。"))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(context.getString(R.string.notify_restart_big_text, reason)))
             .setContentIntent(openAppIntent(context))
             .setAutoCancel(true)
             .setOnlyAlertOnce(true)
-            .addAction(0, "重启", restartIntent)
-            .addAction(0, "忽略", ignoreIntent)
+            .addAction(0, context.getString(R.string.notify_action_restart), restartIntent)
+            .addAction(0, context.getString(R.string.notify_action_ignore), ignoreIntent)
             .build()
     }
 
@@ -125,11 +150,11 @@ object AppNotifications {
             .setContentIntent(openAppIntent(context))
             .setProgress(100, percent.coerceIn(0, 100), indeterminate)
         if (paused) {
-            builder.addAction(0, "继续", taskAction(context, ACTION_DOWNLOAD_RESUME, taskId))
+            builder.addAction(0, context.getString(R.string.notify_action_resume), taskAction(context, ACTION_DOWNLOAD_RESUME, taskId))
         } else {
-            builder.addAction(0, "暂停", taskAction(context, ACTION_DOWNLOAD_PAUSE, taskId))
+            builder.addAction(0, context.getString(R.string.notify_action_pause), taskAction(context, ACTION_DOWNLOAD_PAUSE, taskId))
         }
-        builder.addAction(0, "取消", taskAction(context, ACTION_DOWNLOAD_CANCEL, taskId))
+        builder.addAction(0, context.getString(R.string.action_cancel), taskAction(context, ACTION_DOWNLOAD_CANCEL, taskId))
         return builder.build()
     }
 
@@ -150,7 +175,7 @@ object AppNotifications {
             .setAutoCancel(false)
             .setContentIntent(openOnlineTaskIntent(context, taskId))
             .setProgress(100, percent.coerceIn(0, 100), indeterminate)
-            .addAction(0, "取消", taskAction(context, ACTION_DOWNLOAD_CANCEL, taskId))
+            .addAction(0, context.getString(R.string.action_cancel), taskAction(context, ACTION_DOWNLOAD_CANCEL, taskId))
             .build()
     }
 
@@ -168,7 +193,7 @@ object AppNotifications {
         return NotificationCompat.Builder(context, CHANNEL_DOWNLOAD)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
             .setContentTitle(title)
-            .setContentText("原包下载完成，点击继续打包")
+            .setContentText(context.getString(R.string.notify_online_ready))
             .setAutoCancel(true)
             .setContentIntent(openOnlineTaskIntent(context, taskId))
             .build()
@@ -195,7 +220,7 @@ object AppNotifications {
         return NotificationCompat.Builder(context, CHANNEL_DOWNLOAD)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
             .setContentTitle(title)
-            .setContentText("下载完成，点击安装")
+            .setContentText(context.getString(R.string.notify_install_ready))
             .setAutoCancel(true)
             .setContentIntent(pending)
             .build()
@@ -208,21 +233,18 @@ object AppNotifications {
         scopeWritten: Boolean = true,
     ): Notification {
         val text = if (scopeWritten) {
-            "已自动移除模块「$moduleLabel」"
+            context.getString(R.string.notify_module_crash_removed, moduleLabel)
         } else {
-            "未能写入作用域文件，请到作用域页手动移除「$moduleLabel」"
+            context.getString(R.string.notify_module_crash_remove_manual, moduleLabel)
         }
         val detail = if (scopeWritten) {
-            "发现模块「$moduleLabel」已连续 3 次导致「$appLabel」启动崩溃，已自动将其从该应用的作用域移除。" +
-                "如需恢复，可重新选择模块作用域"
+            context.getString(R.string.notify_module_crash_detail_removed, moduleLabel, appLabel)
         } else {
-            "发现模块「$moduleLabel」已连续 3 次导致「$appLabel」启动崩溃，已把它从管理器的作用域设置中移除，" +
-                "但作用域文件写入失败（通常是没给「所有文件访问」权限），下次启动仍可能加载该模块。" +
-                "请到模块作用域页手动确认，或授权后重试"
+            context.getString(R.string.notify_module_crash_detail_manual, moduleLabel, appLabel)
         }
         return NotificationCompat.Builder(context, CHANNEL_MODULE)
             .setSmallIcon(android.R.drawable.stat_notify_error)
-            .setContentTitle("发现模块导致「$appLabel」频繁闪退")
+            .setContentTitle(context.getString(R.string.notify_module_crash_title, appLabel))
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(detail))
             .setContentIntent(openAppIntent(context))

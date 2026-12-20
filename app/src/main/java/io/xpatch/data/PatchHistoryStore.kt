@@ -1,6 +1,7 @@
 package io.xpatch.data
 
 import android.content.Context
+import io.xpatch.R
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -168,7 +169,7 @@ class PatchHistoryStore(private val context: Context) {
         val parsed = parse(text)
         val mapped = parsed.map(remap).sortedByDescending { it.time }.toMutableList()
         saveLocked(mapped)
-        check(historyFile.isFile) { "无法写入打包历史" }
+        check(historyFile.isFile) { context.getString(R.string.patch_history_write_failed) }
         mapped.size
     }
 

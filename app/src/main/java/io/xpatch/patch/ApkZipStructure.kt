@@ -1,5 +1,7 @@
 package io.xpatch.patch
 
+import android.content.Context
+import io.xpatch.R
 import java.io.File
 import java.io.RandomAccessFile
 
@@ -26,11 +28,11 @@ internal object ApkZipStructure {
     private const val STORED = 0
     private const val DEFLATED = 8
 
-    fun read(file: File): ApkZipLayout = RandomAccessFile(file, "r").use { read(it) }
+    fun read(context: Context, file: File): ApkZipLayout = RandomAccessFile(file, "r").use { read(context, it) }
 
-    private fun read(file: RandomAccessFile): ApkZipLayout {
+    private fun read(context: Context, file: RandomAccessFile): ApkZipLayout {
         val length = file.length()
-        check(length >= EOCD_SIZE) { "APK 过小" }
+        check(length >= EOCD_SIZE) { context.getString(R.string.zip_error_too_small) }
         val tailLength = minOf(length, MAX_EOCD_SIZE.toLong()).toInt()
         val tailStart = length - tailLength
         val tail = ByteArray(tailLength)
@@ -45,10 +47,10 @@ internal object ApkZipStructure {
                 break
             }
         }
-        check(eocdIndex >= 0) { "APK 缺少 EOCD" }
+        check(eocdIndex >= 0) { context.getString(R.string.zip_error_missing_eocd) }
         val eocdOffset = tailStart + eocdIndex
         val eocdSize = (length - eocdOffset).toInt()
-        check(eocdSize in EOCD_SIZE..MAX_EOCD_SIZE) { "EOCD 长度异常" }
+        check(eocdSize in EOCD_SIZE..MAX_EOCD_SIZE) { context.getString(R.string.zip_error_eocd_length) }
         val diskNumber = readU16(tail, eocdIndex + 4)
         val directoryDiskNumber = readU16(tail, eocdIndex + 6)
         val entriesOnDisk = readU16(tail, eocdIndex + 8)
@@ -56,13 +58,13 @@ internal object ApkZipStructure {
         val directorySize = readU32(tail, eocdIndex + 12)
         val directoryOffset = readU32(tail, eocdIndex + 16)
         check(diskNumber == 0 && directoryDiskNumber == 0 && entriesOnDisk == entryCount) {
-            "不支持分卷 ZIP"
+            context.getString(R.string.zip_error_multi_volume)
         }
-        check(entryCount > 0) { "APK 没有任何条目" }
-        check(directorySize != U32_MAX && directoryOffset != U32_MAX) { "不支持 ZIP64" }
-        check(directoryOffset > 0 && directorySize > 0) { "中央目录异常" }
+        check(entryCount > 0) { context.getString(R.string.zip_error_no_entries) }
+        check(directorySize != U32_MAX && directoryOffset != U32_MAX) { context.getString(R.string.zip_error_zip64_unsupported) }
+        check(directoryOffset > 0 && directorySize > 0) { context.getString(R.string.zip_error_central_abnormal) }
         check(directoryOffset <= eocdOffset && directorySize == eocdOffset - directoryOffset) {
-            "中央目录与 EOCD 不一致"
+            context.getString(R.string.zip_error_central_eocd_mismatch)
         }
 
         val centralHeader = ByteArray(CENTRAL_SIZE)
@@ -72,11 +74,11 @@ internal object ApkZipStructure {
         var position = 0L
         var parsed = 0
         while (position < directorySize) {
-            check(directorySize - position >= CENTRAL_SIZE) { "中央目录记录损坏" }
+            check(directorySize - position >= CENTRAL_SIZE) { context.getString(R.string.zip_error_central_record_corrupt) }
             val recordOffset = directoryOffset + position
             file.seek(recordOffset)
             file.readFully(centralHeader)
-            check(readInt(centralHeader, 0) == CENTRAL_SIG) { "中央目录记录损坏" }
+            check(readInt(centralHeader, 0) == CENTRAL_SIG) { context.getString(R.string.zip_error_central_record_corrupt) }
             val flags = readU16(centralHeader, 8)
             val method = readU16(centralHeader, 10)
             val crc = readU32(centralHeader, 16)
@@ -88,20 +90,21 @@ internal object ApkZipStructure {
             val entryDisk = readU16(centralHeader, 34)
             val localOffset = readU32(centralHeader, 42)
             val payloadSize = nameLength.toLong() + extraLength + commentLength
-            check(payloadSize <= directorySize - position - CENTRAL_SIZE) { "中央目录记录越界" }
-            check(nameLength > 0) { "ZIP 条目缺少名称" }
-            check(flags and FLAG_ENCRYPTED == 0) { "不支持加密的 ZIP 条目" }
-            check(entryDisk == 0) { "不支持分卷 ZIP" }
-            check(method == STORED || method == DEFLATED) { "不支持的 ZIP 压缩方式" }
+            check(payloadSize <= directorySize - position - CENTRAL_SIZE) { context.getString(R.string.zip_error_central_record_oob) }
+            check(nameLength > 0) { context.getString(R.string.zip_error_entry_name_missing) }
+            check(flags and FLAG_ENCRYPTED == 0) { context.getString(R.string.zip_error_encrypted_unsupported) }
+            check(entryDisk == 0) { context.getString(R.string.zip_error_multi_volume) }
+            check(method == STORED || method == DEFLATED) { context.getString(R.string.zip_error_compression_unsupported) }
             check(compressedSize != U32_MAX && uncompressedSize != U32_MAX && localOffset != U32_MAX) {
-                "不支持 ZIP64"
+                context.getString(R.string.zip_error_zip64_unsupported)
             }
             file.seek(recordOffset + CENTRAL_SIZE)
             val nameBytes = ByteArray(nameLength)
             file.readFully(nameBytes)
             val name = String(nameBytes, Charsets.UTF_8)
-            check(seenNames.add(name)) { "ZIP 条目名称重复：$name" }
+            check(seenNames.add(name)) { context.getString(R.string.zip_error_duplicate_name, name) }
             verifyLocalEntry(
+                context = context,
                 file = file,
                 localHeader = localHeader,
                 nameBytes = nameBytes,
@@ -118,7 +121,7 @@ internal object ApkZipStructure {
             position += CENTRAL_SIZE + payloadSize
             parsed++
         }
-        check(parsed == entryCount) { "中央目录条目数不一致" }
+        check(parsed == entryCount) { context.getString(R.string.zip_error_entry_count_mismatch) }
         return ApkZipLayout(
             eocdOffset = eocdOffset,
             eocdSize = eocdSize,
@@ -130,6 +133,7 @@ internal object ApkZipStructure {
     }
 
     private fun verifyLocalEntry(
+        context: Context,
         file: RandomAccessFile,
         localHeader: ByteArray,
         nameBytes: ByteArray,
@@ -142,10 +146,10 @@ internal object ApkZipStructure {
         localOffset: Long,
         directoryOffset: Long,
     ) {
-        check(localOffset <= directoryOffset - LOCAL_SIZE) { "条目偏移越界：$name" }
+        check(localOffset <= directoryOffset - LOCAL_SIZE) { context.getString(R.string.zip_error_entry_offset_oob, name) }
         file.seek(localOffset)
         file.readFully(localHeader)
-        check(readInt(localHeader, 0) == LOCAL_SIG) { "本地文件头损坏：$name" }
+        check(readInt(localHeader, 0) == LOCAL_SIG) { context.getString(R.string.zip_error_local_header_corrupt, name) }
         val localFlags = readU16(localHeader, 6)
         val localMethod = readU16(localHeader, 8)
         val localCrc = readU32(localHeader, 14)
@@ -153,33 +157,33 @@ internal object ApkZipStructure {
         val localUncompressedSize = readU32(localHeader, 22)
         val localNameLength = readU16(localHeader, 26)
         val localExtraLength = readU16(localHeader, 28)
-        check(localFlags == flags) { "条目标志不一致：$name" }
-        check(localMethod == method) { "条目压缩方式不一致：$name" }
+        check(localFlags == flags) { context.getString(R.string.zip_error_flags_mismatch, name) }
+        check(localMethod == method) { context.getString(R.string.zip_error_method_mismatch, name) }
         if (flags and FLAG_DATA_DESCRIPTOR == 0) {
             check(
                 localCrc == crc &&
                     localCompressedSize == compressedSize &&
                     localUncompressedSize == uncompressedSize,
-            ) { "条目长度或校验值不一致：$name" }
+            ) { context.getString(R.string.zip_error_length_crc_mismatch, name) }
         } else {
-            check(localCrc == 0L || localCrc == crc) { "条目 CRC 不一致：$name" }
+            check(localCrc == 0L || localCrc == crc) { context.getString(R.string.zip_error_entry_crc_mismatch, name) }
             check(localCompressedSize == 0L || localCompressedSize == compressedSize) {
-                "条目压缩长度不一致：$name"
+                context.getString(R.string.zip_error_compressed_length_mismatch, name)
             }
             check(localUncompressedSize == 0L || localUncompressedSize == uncompressedSize) {
-                "条目原始长度不一致：$name"
+                context.getString(R.string.zip_error_uncompressed_length_mismatch, name)
             }
         }
-        check(localNameLength == nameBytes.size) { "条目名称长度不一致：$name" }
+        check(localNameLength == nameBytes.size) { context.getString(R.string.zip_error_name_length_mismatch, name) }
         val dataStart = localOffset + LOCAL_SIZE + localNameLength + localExtraLength
-        check(dataStart <= directoryOffset) { "条目数据越界：$name" }
-        check(compressedSize <= directoryOffset - dataStart) { "条目数据越界：$name" }
+        check(dataStart <= directoryOffset) { context.getString(R.string.zip_error_data_oob, name) }
+        check(compressedSize <= directoryOffset - dataStart) { context.getString(R.string.zip_error_data_oob, name) }
         file.seek(localOffset + LOCAL_SIZE)
         val localName = ByteArray(localNameLength)
         file.readFully(localName)
-        check(localName.contentEquals(nameBytes)) { "条目名称不一致：$name" }
+        check(localName.contentEquals(nameBytes)) { context.getString(R.string.zip_error_name_mismatch, name) }
         if (method == STORED) {
-            check(compressedSize == uncompressedSize) { "存储条目长度不一致：$name" }
+            check(compressedSize == uncompressedSize) { context.getString(R.string.zip_error_stored_length_mismatch, name) }
         }
     }
 

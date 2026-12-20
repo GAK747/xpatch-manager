@@ -32,8 +32,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import io.xpatch.R
 import io.xpatch.data.SettingsStore
 import io.xpatch.model.AppInfo
 import io.xpatch.ui.components.AppListSkeleton
@@ -89,13 +91,11 @@ internal fun PickerScreen(
         reversed = next
         settingsStore.setPickerSortReversed(next)
     }
-    val options = remember {
-        listOf(
-            SortOption("recent", "最近安装"),
-            SortOption("letter", "首字母"),
-            SortOption("size", "大小"),
-        )
-    }
+    val options = listOf(
+        SortOption("recent", stringResource(R.string.picker_sort_recent)),
+        SortOption("letter", stringResource(R.string.picker_sort_letter)),
+        SortOption("size", stringResource(R.string.picker_sort_size)),
+    )
 
     val ordered = remember(apps, includeSystem, query, sortId, reversed) {
         apps
@@ -136,12 +136,10 @@ internal fun PickerScreen(
         }
     }
 
-    val sortLabel = remember(sortId, reversed, options) {
-        (options.firstOrNull { it.id == sortId }?.label ?: "排序") + if (reversed) " ↓" else " ↑"
-    }
+    val sortLabel = (options.firstOrNull { it.id == sortId }?.label ?: stringResource(R.string.repo_sort_cd)) + if (reversed) " ↓" else " ↑"
 
     Column(Modifier.fillMaxSize()) {
-        StickySearchBar(background, query, onQueryChange, "搜索应用")
+        StickySearchBar(background, query, onQueryChange, stringResource(R.string.repo_search_app_placeholder))
         Row(
             Modifier
                 .fillMaxWidth()
@@ -149,7 +147,7 @@ internal fun PickerScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             MiuixText(
-                "共 ${ordered.size} 个应用",
+                stringResource(R.string.picker_total_apps, ordered.size),
                 style = MiuixTheme.textStyles.footnote1.tabularNumbers(),
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
@@ -168,7 +166,7 @@ internal fun PickerScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            "显示系统应用",
+                            stringResource(R.string.picker_show_system_apps),
                             modifier = Modifier.weight(1f),
                             style = MiuixTheme.textStyles.body2,
                         )
@@ -199,7 +197,7 @@ internal fun PickerScreen(
                         ) {
                             Icon(
                                 Icons.Rounded.Tune,
-                                contentDescription = "排序",
+                                contentDescription = stringResource(R.string.repo_sort_cd),
                                 modifier = Modifier.size(IconSize.small),
                                 tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                             )
@@ -224,7 +222,7 @@ internal fun PickerScreen(
                 ),
             ) {
                 if (loading && ordered.isEmpty()) {
-                    item { GroupHeader("请稍后") }
+                    item { GroupHeader(stringResource(R.string.home_please_wait)) }
                     item {
                         MiuixCard(
                             modifier = Modifier
@@ -235,7 +233,7 @@ internal fun PickerScreen(
                         }
                     }
                 } else if (ordered.isEmpty()) {
-                    item { EmptyState("无匹配应用", icon = Icons.Rounded.Apps) }
+                    item { EmptyState(stringResource(R.string.picker_no_match), icon = Icons.Rounded.Apps) }
                 } else if (sortId == "letter") {
                     groups.forEach { (letter, group) ->
                         stickyHeader(key = "letter-$letter") {
@@ -323,15 +321,19 @@ private fun PickerCardRow(index: Int, lastIndex: Int, app: AppInfo, sortId: Stri
 @Composable
 private fun PickerRow(app: AppInfo, sortId: String, onPick: () -> Unit) {
     val patched = app.runtimeVersion > 0 || app.hookCore != null
+    val patchedTag = stringResource(R.string.picker_patched_tag)
+    val installedAtText = if (sortId == "recent" && app.installTime > 0L) {
+        stringResource(R.string.picker_installed_at, formatTime(app.installTime))
+    } else {
+        null
+    }
     EntryRow(
         icon = app.icon,
         title = app.label,
         subtitle = app.packageName,
         caption = buildList {
-            if (patched) add("已打包")
-            if (sortId == "recent" && app.installTime > 0L) {
-                add("安装于 " + formatTime(app.installTime))
-            }
+            if (patched) add(patchedTag)
+            if (installedAtText != null) add(installedAtText)
         }.joinToString(" · ").takeIf { it.isNotEmpty() },
         onClick = onPick,
         trailing = if (sortId == "size") {

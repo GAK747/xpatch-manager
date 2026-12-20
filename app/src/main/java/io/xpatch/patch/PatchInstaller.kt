@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
+import io.xpatch.R
 import java.io.File
 
 class PatchInstaller(private val context: Context) {
@@ -37,9 +38,9 @@ class InstallReceiver : BroadcastReceiver() {
         val packageName = intent.getStringExtra(EXTRA_PACKAGE)
         val result = InstallResults.consume(intent)
         InstallResults.lastMessage = buildString {
-            append(if (result) "安装成功" else "安装失败")
-            if (!packageName.isNullOrBlank()) append("：").append(packageName)
-            if (!message.isNullOrBlank() && !result) append("（").append(message).append("）")
+            append(context.getString(if (result) R.string.install_result_success else R.string.install_result_failed))
+            if (!packageName.isNullOrBlank()) append(context.getString(R.string.install_result_package, packageName))
+            if (!message.isNullOrBlank() && !result) append(context.getString(R.string.install_result_detail, message))
         }
     }
 

@@ -1,6 +1,7 @@
 package io.xpatch.patch
 
 import android.content.Context
+import io.xpatch.R
 import io.xpatch.data.ManagerServices
 import io.xpatch.data.ShellQuote
 import io.xpatch.data.UserDirectory
@@ -30,11 +31,11 @@ class SilentInstaller(
         if (!services.registry.state.value.available) return@withContext Result.Unavailable
         if (!services.registry.canExec) {
             val granted = requestPermission()
-            if (!granted) return@withContext Result.Failure("Shizuku 未授权，将使用系统安装器")
+            if (!granted) return@withContext Result.Failure(context.getString(R.string.silent_error_not_granted_fallback))
         }
         val targets = resolveTargets(users)
         val source = readableByShell(apk)
-            ?: return@withContext Result.Failure("Shizuku 无法读取安装包，将使用系统安装器")
+            ?: return@withContext Result.Failure(context.getString(R.string.silent_error_unreadable_fallback))
         val failures = ArrayList<String>()
         val installed = ArrayList<Int>()
         targets.forEach { userId ->
@@ -44,7 +45,7 @@ class SilentInstaller(
             if (output != null && output.contains("Success")) {
                 installed += userId
             } else {
-                failures += describeUser(userId) + "：" + failureDetail(output)
+                failures += context.getString(R.string.text_pair_colon, describeUser(userId), failureDetail(output))
             }
         }
         cleanupStaged(source)
@@ -52,7 +53,7 @@ class SilentInstaller(
             failures.isEmpty() -> Result.Success(successMessage(packageName, installed))
             installed.isEmpty() -> Result.Failure(failures.joinToString("\n"))
             else -> Result.Success(
-                successMessage(packageName, installed) + "\n未安装：" + failures.joinToString("\n"),
+                successMessage(packageName, installed) + context.getString(R.string.silent_partial_failed, failures.joinToString("\n")),
             )
         }
     }
@@ -65,16 +66,16 @@ class SilentInstaller(
         if (!services.registry.state.value.available) return@withContext Result.Unavailable
         if (!services.registry.canExec) {
             val granted = requestPermission()
-            if (!granted) return@withContext Result.Failure("Shizuku 未授权，无法强行覆盖安装")
+            if (!granted) return@withContext Result.Failure(context.getString(R.string.silent_error_not_granted_overwrite))
         }
         val source = readableByShell(apk)
-            ?: return@withContext Result.Failure("Shizuku 无法读取安装包")
+            ?: return@withContext Result.Failure(context.getString(R.string.silent_error_unreadable))
 
         try {
             val wasInstalled = installedForCurrentUser(packageName)
             if (wasInstalled == null) {
                 return@withContext Result.Failure(
-                    "无法确认 $packageName 是否已安装，强行覆盖安装已中止",
+                    context.getString(R.string.silent_error_install_state_unknown, packageName),
                 )
             }
             if (wasInstalled) {
@@ -83,7 +84,7 @@ class SilentInstaller(
                 )
                 if (installedForCurrentUser(packageName) == true) {
                     return@withContext Result.Failure(
-                        "无法卸载 $packageName，强行覆盖安装已中止：" + failureDetail(uninstallOutput),
+                        context.getString(R.string.silent_error_uninstall_failed, packageName, failureDetail(uninstallOutput)),
                     )
                 }
             }
@@ -93,15 +94,15 @@ class SilentInstaller(
                     ShellQuote.quote(source.absolutePath),
             )
             when {
-                output == null -> Result.Failure("强行覆盖安装无响应")
+                output == null -> Result.Failure(context.getString(R.string.silent_error_overwrite_no_response))
                 output.contains("Success") ->
-                    Result.Success("已强行覆盖安装 $packageName，应用数据已保留")
+                    Result.Success(context.getString(R.string.silent_success_overwrite, packageName))
 
                 else -> Result.Failure(
                     if (wasInstalled) {
-                        "原应用已卸载（数据保留），但重装失败：" + failureDetail(output)
+                        context.getString(R.string.silent_error_reinstall_failed, failureDetail(output))
                     } else {
-                        "强行覆盖安装失败：" + failureDetail(output)
+                        context.getString(R.string.silent_error_overwrite_failed, failureDetail(output))
                     },
                 )
             }
@@ -120,8 +121,8 @@ class SilentInstaller(
     fun blockReason(): String {
         val state = services.registry.state.value
         return when {
-            !state.available -> "未检测到 Shizuku，请先安装并启动 Shizuku"
-            !state.granted -> "Shizuku 未授权，请先在权限管理中授权"
+            !state.available -> context.getString(R.string.silent_block_not_detected)
+            !state.granted -> context.getString(R.string.silent_block_not_granted)
             else -> ""
         }
     }
@@ -135,13 +136,13 @@ class SilentInstaller(
         return if (requested.isEmpty()) listOf(UserDirectory.currentUserId()) else requested.toList()
     }
 
-    private fun describeUser(userId: Int): String = UserDirectory.labelOf(userId)
+    private fun describeUser(userId: Int): String = UserDirectory.labelOf(context, userId)
 
     private fun successMessage(packageName: String, users: List<Int>): String =
         if (users.size == 1 && users.first() == UserDirectory.currentUserId()) {
-            "已通过 Shizuku 静默安装 $packageName"
+            context.getString(R.string.silent_success, packageName)
         } else {
-            "已通过 Shizuku 静默安装 $packageName 到 " + users.joinToString("、") { describeUser(it) }
+            context.getString(R.string.silent_success_users, packageName, users.joinToString(context.getString(R.string.list_sep)) { describeUser(it) })
         }
 
     private fun readableByShell(apk: File): File? {
@@ -182,7 +183,7 @@ class SilentInstaller(
         return lines.firstOrNull { it.startsWith("Failure") }
             ?: lines.firstOrNull { it.contains("Exception", true) || it.contains("Error", true) }
             ?: lines.firstOrNull()
-            ?: "未知错误"
+            ?: context.getString(R.string.error_unknown)
     }
 
     private companion object {

@@ -45,10 +45,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import io.xpatch.R
 import io.xpatch.data.DownloadCenter
 import io.xpatch.data.OnlinePackageStore
 import io.xpatch.data.SoftwareSource
@@ -138,13 +140,13 @@ internal fun OnlinePromptDialog(
     val hasList = !prompt.loading && prompt.error == null && prompt.versions.isNotEmpty()
     XPatchDialog(
         onDismiss = onDismiss,
-        title = "在线版本",
+        title = stringResource(R.string.online_versions_title),
         fixedContentHeight = if (hasList) adaptiveDialogListHeight() else null,
         scrollableContent = !hasList,
         actions = listOf(
-            DialogAction("取消", onClick = onDismiss),
-            DialogAction("仅下载", enabled = selected != null, onClick = { selected?.let { onUse(it, true) } }),
-            DialogAction("下载并打包", enabled = selected != null, onClick = { selected?.let { onUse(it, false) } }),
+            DialogAction(stringResource(R.string.action_cancel), onClick = onDismiss),
+            DialogAction(stringResource(R.string.online_action_download_only), enabled = selected != null, onClick = { selected?.let { onUse(it, true) } }),
+            DialogAction(stringResource(R.string.online_action_download_and_pack), enabled = selected != null, onClick = { selected?.let { onUse(it, false) } }),
         ),
     ) {
         Row(
@@ -152,12 +154,12 @@ internal fun OnlinePromptDialog(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                "当前 " + prompt.currentVersion.ifBlank { "—" }.let { if (it == "—") it else formatVersion(it) },
+                stringResource(R.string.online_current_version, prompt.currentVersion.ifBlank { "—" }.let { if (it == "—") it else formatVersion(it) }),
                 style = MiuixTheme.textStyles.footnote2.tabularNumbers(),
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
             Text(
-                " · 最新 ",
+                stringResource(R.string.online_latest_prefix),
                 style = MiuixTheme.textStyles.footnote2,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
@@ -192,14 +194,14 @@ internal fun OnlinePromptDialog(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        prompt.app.source.label,
+                        stringResource(prompt.app.source.labelRes),
                         style = MiuixTheme.textStyles.footnote2,
                         fontWeight = FontWeight.Medium,
                         color = MiuixTheme.colorScheme.onPrimaryContainer,
                     )
                     Icon(
                         Icons.Rounded.ArrowDropDown,
-                        contentDescription = "切换软件源",
+                        contentDescription = stringResource(R.string.online_switch_source_cd),
                         tint = MiuixTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.size(IconSize.small),
                     )
@@ -213,7 +215,7 @@ internal fun OnlinePromptDialog(
                         val activeIndex = sources.indexOf(source)
                         sources.forEachIndexed { index, entry ->
                             DropdownImpl(
-                                text = entry.label,
+                                text = stringResource(entry.labelRes),
                                 optionSize = sources.size,
                                 isSelected = index == activeIndex,
                                 index = index,
@@ -253,7 +255,7 @@ internal fun OnlinePromptDialog(
                         color = MiuixTheme.colorScheme.error,
                     )
                     Spacer(Modifier.height(Space.m))
-                    XpCompactButton(text = "重试", onClick = onRetry)
+                    XpCompactButton(text = stringResource(R.string.action_retry), onClick = onRetry)
                 }
             }
 
@@ -265,7 +267,7 @@ internal fun OnlinePromptDialog(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        "无可用历史版本",
+                        stringResource(R.string.repo_no_versions),
                         style = MiuixTheme.textStyles.body2,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
@@ -279,13 +281,13 @@ internal fun OnlinePromptDialog(
                     MiuixTextField(
                         state = queryState,
                         modifier = Modifier.fillMaxWidth(),
-                        label = "搜索版本号",
+                        label = stringResource(R.string.online_search_version_placeholder),
                         useLabelAsPlaceholder = true,
                         textStyle = MiuixTheme.textStyles.footnote1,
                         lineLimits = TextFieldLineLimits.SingleLine,
                     )
                     Text(
-                        filtered.size.toString() + " 个版本" + if (query.isNotBlank()) " · 已筛选" else "",
+                        stringResource(R.string.online_version_count, filtered.size) + if (query.isNotBlank()) stringResource(R.string.online_filtered_suffix) else "",
                         style = MiuixTheme.textStyles.footnote2.tabularNumbers(),
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         modifier = Modifier.padding(horizontal = Space.m, vertical = Space.s),
@@ -304,7 +306,7 @@ internal fun OnlinePromptDialog(
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Text(
-                                        "无匹配版本",
+                                        stringResource(R.string.online_no_matching_version),
                                         style = MiuixTheme.textStyles.body2,
                                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                     )
@@ -351,7 +353,7 @@ internal fun OnlinePromptDialog(
                                         if (isLatest) {
                                             Spacer(Modifier.width(Space.xs))
                                             XpTag(
-                                                text = "最新",
+                                                text = stringResource(R.string.online_latest_tag),
                                                 color = MiuixTheme.colorScheme.onPrimaryContainer,
                                                 container = MiuixTheme.colorScheme.primaryContainer,
                                             )
@@ -360,8 +362,8 @@ internal fun OnlinePromptDialog(
                                     val meta = mutableListOf<String>()
                                     if (version.releaseText.isNotBlank()) meta.add(version.releaseText)
                                     if (version.sizeText.isNotBlank()) meta.add(version.sizeText)
-                                    if (isCurrent) meta.add("当前")
-                                    if (cachedEntry != null) meta.add("已下载")
+                                    if (isCurrent) meta.add(stringResource(R.string.online_current_tag))
+                                    if (cachedEntry != null) meta.add(stringResource(R.string.repo_state_downloaded))
                                     if (meta.isNotEmpty()) {
                                         Text(
                                             meta.joinToString(" · "),
@@ -428,7 +430,7 @@ internal fun OriginalsPanel(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                entries.size.toString() + " 个原包 · " + readableSize(totalSize),
+                stringResource(R.string.online_originals_summary, entries.size, readableSize(totalSize)),
                 style = MiuixTheme.textStyles.footnote1.tabularNumbers(),
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 modifier = Modifier.weight(1f),
@@ -471,18 +473,19 @@ internal fun OnlineNoticeDialog(
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     val showMessage = rememberShowMessage()
+    val errorCopiedText = stringResource(R.string.online_error_copied)
     XPatchDialog(
         onDismiss = onDismiss,
         title = title,
         actions = listOf(
-            DialogAction("复制详情") {
+            DialogAction(stringResource(R.string.online_action_copy_detail)) {
                 scope.launch {
                     clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("XPatch", rawError)))
                 }
-                showMessage("已复制错误信息")
+                showMessage(errorCopiedText)
             },
-            DialogAction("关闭", onClick = onDismiss),
-            DialogAction("重试", onClick = onRetry),
+            DialogAction(stringResource(R.string.action_close), onClick = onDismiss),
+            DialogAction(stringResource(R.string.action_retry), onClick = onRetry),
         ),
     ) {
         Text(message, style = MiuixTheme.textStyles.body2)
@@ -512,13 +515,14 @@ internal fun OnlineProgressDialog(
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     val showMessage = rememberShowMessage()
+    val errorAndLinkCopiedText = stringResource(R.string.online_error_and_link_copied)
     XPatchDialog(
         onDismiss = onHide,
-        title = "下载原包",
+        title = stringResource(R.string.online_download_title),
         dismissible = true,
         actions = buildList {
             if (failed != null) {
-                add(DialogAction("复制报错") {
+                add(DialogAction(stringResource(R.string.logs_copy_error)) {
                     scope.launch {
                         clipboard.setClipEntry(
                             ClipEntry(
@@ -529,12 +533,12 @@ internal fun OnlineProgressDialog(
                             ),
                         )
                     }
-                    showMessage("已复制报错与链接")
+                    showMessage(errorAndLinkCopiedText)
                 })
-                add(DialogAction("链接", onClick = { onFailedLink(progress.version.downloadUrl) }))
-                add(DialogAction("重试", onClick = onRetry))
+                add(DialogAction(stringResource(R.string.online_action_link), onClick = { onFailedLink(progress.version.downloadUrl) }))
+                add(DialogAction(stringResource(R.string.action_retry), onClick = onRetry))
             } else {
-                add(DialogAction(if (done) "完成" else "隐藏", onClick = if (done) onDone else onHide))
+                add(DialogAction(stringResource(if (done) R.string.online_action_done else R.string.online_action_hide), onClick = if (done) onDone else onHide))
             }
         },
     ) {
@@ -566,7 +570,7 @@ internal fun OnlineProgressDialog(
                         modifier = Modifier.size(IconSize.medium),
                     )
                     Spacer(Modifier.width(Space.s))
-                    Text("下载完成", style = MiuixTheme.textStyles.body2)
+                    Text(stringResource(R.string.online_download_complete), style = MiuixTheme.textStyles.body2)
                 }
             }
 
@@ -588,7 +592,7 @@ internal fun OnlineProgressDialog(
                         if (progress.version.source == SoftwareSource.WANDOUJIA) {
                             Spacer(Modifier.height(Space.xxs))
                             Text(
-                                "可切换其他软件源",
+                                stringResource(R.string.online_switch_source_hint),
                                 style = MiuixTheme.textStyles.footnote2,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                             )
@@ -605,7 +609,7 @@ internal fun OnlineProgressDialog(
                 )
                 Spacer(Modifier.height(Space.xs))
                 Text(
-                    if (percent > 0) percent.toString() + "%" else "正在准备…",
+                    if (percent > 0) percent.toString() + "%" else stringResource(R.string.online_preparing),
                     style = MiuixTheme.textStyles.footnote1.tabularNumbers(),
                     fontWeight = if (percent > 0) FontWeight.Medium else FontWeight.Normal,
                     color = if (percent > 0) {
@@ -616,7 +620,7 @@ internal fun OnlineProgressDialog(
                 )
                 Spacer(Modifier.height(Space.s))
                 MiuixTextButton(
-                    text = "取消下载",
+                    text = stringResource(R.string.online_cancel_download),
                     onClick = onCancel,
                     textStyle = MiuixTheme.textStyles.footnote1,
                     insideMargin = PaddingValues(horizontal = Space.m, vertical = Space.xs),
@@ -639,21 +643,22 @@ internal fun OnlineFailedLinkDialog(
     var copied by remember { mutableStateOf(false) }
     val browserUrl = detailUrl
     val usableUrl = url.ifBlank { browserUrl }
+    val browserFailedText = stringResource(R.string.online_open_browser_failed)
     XPatchDialog(
         onDismiss = onDismiss,
-        title = "下载链接",
+        title = stringResource(R.string.online_download_link_title),
         actions = buildList {
-            add(DialogAction("关闭", onClick = onDismiss))
+            add(DialogAction(stringResource(R.string.action_close), onClick = onDismiss))
             if (browserUrl.isNotBlank()) {
                 add(
-                    DialogAction("浏览器打开") {
+                    DialogAction(stringResource(R.string.online_action_open_browser)) {
                         val opened = runCatching {
                             context.startActivity(
                                 Intent(Intent.ACTION_VIEW, android.net.Uri.parse(browserUrl))
                                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                             )
                         }.isSuccess
-                        if (!opened) showMessage("无法打开浏览器")
+                        if (!opened) showMessage(browserFailedText)
                     },
                 )
             }
@@ -668,7 +673,7 @@ internal fun OnlineFailedLinkDialog(
         )
         Spacer(Modifier.height(Space.s))
         XpCompactButton(
-            text = if (copied) "已复制" else "复制链接",
+            text = if (copied) stringResource(R.string.online_copied) else stringResource(R.string.online_copy_link),
             onClick = {
                 scope.launch {
                     clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("XPatch", usableUrl)))
@@ -727,11 +732,11 @@ internal fun OnlineStatusCapsule(
                 OnlineCapsuleState.CHECKING -> {
                     Spinner(size = IconSize.small, strokeWidth = IconSize.stroke, color = animatedContent)
                     Spacer(Modifier.width(Space.xs))
-                    Text("查找在线版本…", style = MiuixTheme.textStyles.footnote1, color = animatedContent)
+                    Text(stringResource(R.string.online_capsule_checking), style = MiuixTheme.textStyles.footnote1, color = animatedContent)
                 }
 
                 OnlineCapsuleState.FOUND -> Text(
-                    "发现在线版本 · 查看",
+                    stringResource(R.string.online_capsule_found),
                     style = MiuixTheme.textStyles.footnote1,
                     fontWeight = FontWeight.Medium,
                     color = animatedContent,
@@ -741,7 +746,7 @@ internal fun OnlineStatusCapsule(
                     Spinner(size = IconSize.small, strokeWidth = IconSize.stroke, color = animatedContent)
                     Spacer(Modifier.width(Space.xs))
                     Text(
-                        if (percent != null) "下载原包 $percent%" else "下载原包…",
+                        if (percent != null) stringResource(R.string.online_capsule_downloading_percent, percent) else stringResource(R.string.online_capsule_downloading),
                         style = MiuixTheme.textStyles.footnote1.tabularNumbers(),
                         fontWeight = FontWeight.Medium,
                         color = animatedContent,
@@ -757,7 +762,7 @@ internal fun OnlineStatusCapsule(
                     )
                     Spacer(Modifier.width(Space.xs))
                     Text(
-                        "原包就绪 · 点此切换",
+                        stringResource(R.string.online_capsule_done),
                         style = MiuixTheme.textStyles.footnote1,
                         fontWeight = FontWeight.Medium,
                         color = animatedContent,
@@ -765,7 +770,7 @@ internal fun OnlineStatusCapsule(
                 }
 
                 OnlineCapsuleState.HIDDEN -> Text(
-                    "在线版本",
+                    stringResource(R.string.online_versions_title),
                     style = MiuixTheme.textStyles.footnote1,
                     color = animatedContent,
                 )
@@ -789,7 +794,7 @@ internal fun OnlineDownloadEntries(
     onDelete: (OnlinePackageStore.OnlineEntry) -> Unit,
 ) {
     if (entries.isEmpty()) {
-        EmptyState("暂无已下载原包", icon = Icons.Rounded.Download)
+        EmptyState(stringResource(R.string.online_no_originals), icon = Icons.Rounded.Download)
         return
     }
     MiuixCard(
@@ -834,7 +839,7 @@ internal fun OnlineDownloadEntries(
                 }
                 Spacer(Modifier.width(Space.s))
                 MiuixTextButton(
-                    text = "删除",
+                    text = stringResource(R.string.repo_action_delete),
                     onClick = { onDelete(entry) },
                     colors = ButtonDefaults.textButtonColors(
                         color = Color.Transparent,

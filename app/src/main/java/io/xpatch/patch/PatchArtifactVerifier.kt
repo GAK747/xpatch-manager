@@ -1,6 +1,8 @@
 package io.xpatch.patch
 
+import android.content.Context
 import com.android.apksig.ApkVerifier
+import io.xpatch.R
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -9,9 +11,9 @@ import java.util.zip.CRC32
 import java.util.zip.ZipFile
 
 object PatchArtifactVerifier {
-    fun verify(apk: File, signed: Boolean) {
-        val layout = ApkZipStructure.read(apk)
-        if (signed) verifySignature(apk) else verifyUnsignedEntries(apk, layout)
+    fun verify(context: Context, apk: File, signed: Boolean) {
+        val layout = ApkZipStructure.read(context, apk)
+        if (signed) verifySignature(context, apk) else verifyUnsignedEntries(context, apk, layout)
     }
 
     fun moveAtomically(staging: File, target: File) {
@@ -23,7 +25,7 @@ object PatchArtifactVerifier {
         )
     }
 
-    private fun verifyUnsignedEntries(apk: File, layout: ApkZipLayout) {
+    private fun verifyUnsignedEntries(context: Context, apk: File, layout: ApkZipLayout) {
         try {
             ZipFile(apk).use { zip ->
                 val entries = zip.entries()
@@ -43,20 +45,20 @@ object PatchArtifactVerifier {
                         }
                     }
                     check(entry.crc < 0 || entry.crc == crc.value) {
-                        "ZIP 条目 CRC 不一致：${entry.name}"
+                        context.getString(R.string.verify_error_crc_mismatch, entry.name)
                     }
                     check(entry.size < 0 || entry.size == size) {
-                        "ZIP 条目长度不一致：${entry.name}"
+                        context.getString(R.string.verify_error_size_mismatch, entry.name)
                     }
                 }
-                check(count == layout.entryCount) { "ZIP 条目数不一致" }
+                check(count == layout.entryCount) { context.getString(R.string.verify_error_entry_count) }
             }
         } catch (error: IOException) {
-            throw IllegalStateException("APK 条目内容损坏：${error.message}", error)
+            throw IllegalStateException(context.getString(R.string.verify_error_corrupt, error.message.orEmpty()), error)
         }
     }
 
-    private fun verifySignature(apk: File) {
+    private fun verifySignature(context: Context, apk: File) {
         val result = ApkVerifier.Builder(apk)
             .setMinCheckedPlatformVersion(24)
             .build()
@@ -66,7 +68,7 @@ object PatchArtifactVerifier {
                 result.isVerifiedUsingV2Scheme &&
                 result.isVerifiedUsingV3Scheme,
         ) {
-            "APK V2+V3 签名验证失败：${result.errors.take(3).joinToString()}"
+            context.getString(R.string.verify_error_signature, result.errors.take(3).joinToString())
         }
     }
 }

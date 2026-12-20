@@ -4,6 +4,7 @@ import android.content.Context
 import com.android.apksig.DefaultApkSignerEngine
 import com.android.apksig.util.DataSources
 import com.android.apksig.util.RunnablesExecutor
+import io.xpatch.R
 import io.xpatch.data.SignatureStore
 import java.io.File
 import java.io.FileOutputStream
@@ -20,7 +21,7 @@ class ApkSigner(private val context: Context) {
     private val signatureStore = SignatureStore(context)
 
     fun sign(input: File, output: File, profile: SignatureStore.Profile) {
-        val layout = ApkZipStructure.read(input)
+        val layout = ApkZipStructure.read(context, input)
         val (key, certificate) = load(profile)
 
         @Suppress("DEPRECATION")
@@ -70,7 +71,7 @@ class ApkSigner(private val context: Context) {
 
         val growth = output.length() - input.length()
         require(growth in 0..MAX_SIGNATURE_OVERHEAD) {
-            "签名产物异常膨胀 $growth B：签名器重写了 ZIP 条目，内嵌原包会被复制一份"
+            context.getString(R.string.signer_error_growth, growth)
         }
     }
 
@@ -107,13 +108,13 @@ class ApkSigner(private val context: Context) {
 
             SignatureStore.Kind.CUSTOM -> {
                 val file = profile.customFile?.let { File(it) }
-                    ?: error("自定义签名配置缺少密钥文件")
+                    ?: error(context.getString(R.string.signer_error_missing_key_file))
 
                 val keyStore = SignatureStore.loadKeyStore(file, profile.password)
-                    ?: error("无法读取密钥库，请检查格式与口令")
+                    ?: error(context.getString(R.string.signer_error_keystore_unreadable))
 
                 val alias = keyStore.aliases().toList().firstOrNull()
-                    ?: error("密钥库中没有条目")
+                    ?: error(context.getString(R.string.signer_error_keystore_empty))
 
                 val key = keyStore.getKey(alias, profile.password.toCharArray()) as PrivateKey
                 val cert = keyStore.getCertificate(alias) as X509Certificate

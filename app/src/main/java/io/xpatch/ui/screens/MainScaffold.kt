@@ -60,6 +60,7 @@ import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -68,6 +69,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.xpatch.BuildConfig
+import io.xpatch.R
+import io.xpatch.data.AppLanguage
 import io.xpatch.data.BackupArchive
 import io.xpatch.data.CrashStore
 import io.xpatch.data.DiagLog
@@ -175,6 +178,7 @@ fun MainScaffold(
     onOnboardingDone: () -> Unit = {},
 ) {
     val context = LocalContext.current
+    val activity = context as? Activity
     val services = remember { ManagerServices.of(context) }
     val gateways = services
     val centerFactory = remember { CenterFactory(services) }
@@ -429,7 +433,7 @@ fun MainScaffold(
 
     val openApkFile: (File) -> Unit = { file ->
         scope.launch {
-            patchCenter.setBusy("正在读取 APK…")
+            patchCenter.setBusy(context.getString(R.string.busy_reading_apk))
             val info = withContext(Dispatchers.IO) {
                 runCatching {
                     context.packageManager.getPackageArchiveInfo(
@@ -440,7 +444,7 @@ fun MainScaffold(
             }
             patchCenter.setBusy(null)
             if (info == null) {
-                patchCenter.setPageFailure("无法读取该 APK 的信息，文件可能已损坏")
+                patchCenter.setPageFailure(context.getString(R.string.failure_apk_info_unreadable))
             } else {
                 val app = AppInfo(
                     packageName = info.packageName,
@@ -470,7 +474,7 @@ fun MainScaffold(
 
     val openApkStream: (() -> java.io.InputStream?) -> Unit = { openInput ->
         scope.launch {
-            patchCenter.setBusy("正在读取 APK…")
+            patchCenter.setBusy(context.getString(R.string.busy_reading_apk))
             val file = withContext(Dispatchers.IO) {
                 val dir = File(context.cacheDir, "input").apply { mkdirs() }
                 val target = File(dir, "picked.apk")
@@ -483,7 +487,7 @@ fun MainScaffold(
             }
             patchCenter.setBusy(null)
             if (!file.isFile || file.length() == 0L) {
-                patchCenter.setPageFailure("读取所选文件失败")
+                patchCenter.setPageFailure(context.getString(R.string.failure_read_picked_file))
                 return@launch
             }
             openApkFile(file)
@@ -510,7 +514,7 @@ fun MainScaffold(
         if (preview == null) {
             exportCenter.setPendingRestorePath(null)
             withContext(Dispatchers.IO) { runCatching { File(path).delete() } }
-            patchCenter.setPageFailure("无法识别该备份文件")
+            patchCenter.setPageFailure(context.getString(R.string.failure_backup_unrecognized))
         } else {
             exportCenter.setPendingRestorePreview(preview)
         }
@@ -527,12 +531,12 @@ fun MainScaffold(
             return@rememberLauncherForActivityResult
         }
         scope.launch {
-            patchCenter.setBusy("正在备份数据…")
+            patchCenter.setBusy(context.getString(R.string.busy_backing_up))
             val outcome = withContext(Dispatchers.IO) {
                 runCatching {
                     context.contentResolver.openOutputStream(uri)?.use { output ->
                         backupArchive.write(output, scopes)
-                    } ?: error("无法写入备份文件")
+                    } ?: error(context.getString(R.string.failure_backup_write_file))
                 }
             }
             patchCenter.setBusy(null)
@@ -541,7 +545,7 @@ fun MainScaffold(
             }.onFailure {
                 withContext(Dispatchers.IO) { exportStore.delete(uri.toString()) }
                 DiagLog.add(3, 4)
-                patchCenter.setPageFailure("备份失败：" + (it.message ?: "未知错误"))
+                patchCenter.setPageFailure(context.getString(R.string.failure_backup_failed, it.message ?: context.getString(R.string.error_unknown)))
             }
         }
     }
@@ -551,7 +555,7 @@ fun MainScaffold(
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
-            patchCenter.setBusy("正在读取备份…")
+            patchCenter.setBusy(context.getString(R.string.busy_reading_backup))
             val staged = withContext(Dispatchers.IO) {
                 runCatching {
                     val dir = File(context.cacheDir, "restore").apply {
@@ -561,13 +565,13 @@ fun MainScaffold(
                     val target = File(dir, "picked-backup")
                     context.contentResolver.openInputStream(uri)?.use { input ->
                         target.outputStream().use { output -> input.copyTo(output) }
-                    } ?: error("无法读取所选文件")
+                    } ?: error(context.getString(R.string.failure_read_picked_file))
                     target
                 }
             }
             patchCenter.setBusy(null)
             staged.onSuccess { file -> exportCenter.setPendingRestorePath(file.absolutePath) }
-                .onFailure { patchCenter.setPageFailure("读取备份失败：" + (it.message ?: "未知错误")) }
+                .onFailure { patchCenter.setPageFailure(context.getString(R.string.failure_backup_read_failed, it.message ?: context.getString(R.string.error_unknown))) }
         }
     }
 
@@ -579,17 +583,17 @@ fun MainScaffold(
         }
         XPatchDialog(
             onDismiss = dismissRestore,
-            title = "从备份恢复",
+            title = stringResource(R.string.backup_restore_title),
             actions = listOf(
-                DialogAction("取消", onClick = dismissRestore),
-                DialogAction("恢复", destructive = true) {
+                DialogAction(stringResource(R.string.action_cancel), onClick = dismissRestore),
+                DialogAction(stringResource(R.string.backup_restore_confirm), destructive = true) {
                     val path = pendingRestorePath
                     val scopeRestored = preview.scopes.contains(BackupArchive.Scope.SCOPE)
                     exportCenter.setPendingRestorePreview(null)
                     exportCenter.setPendingRestorePath(null)
                     if (path != null) {
                         scope.launch {
-                            patchCenter.setBusy("正在恢复备份…")
+                            patchCenter.setBusy(context.getString(R.string.busy_restoring_backup))
                             val previousTargets = withContext(Dispatchers.IO) {
                                 runCatching {
                                     services.scopeStoreOf(UserDirectory.currentUserId()).exportAll().values.flatten().toSet()
@@ -615,7 +619,7 @@ fun MainScaffold(
                                 historyCenter.refresh()
                                 token++
                                 if (scopeRestored) {
-                                    patchCenter.setBusy("正在同步作用域…")
+                                    patchCenter.setBusy(context.getString(R.string.busy_syncing_scope))
                                     val synced = withContext(Dispatchers.IO) {
                                         runCatching {
                                             val current = services.scopeStoreOf(UserDirectory.currentUserId()).exportAll()
@@ -635,15 +639,17 @@ fun MainScaffold(
                                     patchCenter.setBusy(null)
                                 }
                                 if (!restored.ok) {
-                                    patchCenter.setPageFailure("恢复未完全成功：" + (
-                                            restored.warnings.firstOrNull() ?: restored.summary
-                                            ),
+                                    patchCenter.setPageFailure(
+                                        context.getString(
+                                            R.string.failure_restore_incomplete,
+                                            restored.warnings.firstOrNull() ?: restored.summary,
+                                        ),
                                     )
                                 }
                             }.onFailure {
                                 patchCenter.setBusy(null)
                                 DiagLog.add(3, 5)
-                                patchCenter.setPageFailure("恢复失败：" + (it.message ?: "未知错误"))
+                                patchCenter.setPageFailure(context.getString(R.string.failure_restore_failed, it.message ?: context.getString(R.string.error_unknown)))
                             }
                             runCatching { File(path).delete() }
                         }
@@ -652,7 +658,7 @@ fun MainScaffold(
             ),
         ) {
             Text(
-                "ZIP 备份 · XPatch " + preview.versionName,
+                stringResource(R.string.backup_zip_header, preview.versionName),
                 style = MiuixTheme.textStyles.body2,
                 fontWeight = FontWeight.Medium,
             )
@@ -666,14 +672,15 @@ fun MainScaffold(
             Spacer(Modifier.height(Space.s))
             preview.scopes.forEach { item ->
                 val count = preview.counts[item.key] ?: 0
+                val title = stringResource(item.titleRes)
                 Text(
-                    "· " + item.title + (if (count > 0) " " + count + " 项" else ""),
+                    if (count > 0) stringResource(R.string.backup_scope_item_line, title, count) else "· " + title,
                     style = MiuixTheme.textStyles.footnote1,
                 )
             }
             Spacer(Modifier.height(Space.s))
             Text(
-                "覆盖当前对应数据，不可撤销",
+                stringResource(R.string.backup_restore_warning),
                 style = MiuixTheme.textStyles.footnote1,
                 color = MiuixTheme.colorScheme.error,
             )
@@ -688,7 +695,7 @@ fun MainScaffold(
             val target = withContext(Dispatchers.IO) { exportStore.saveTarget(uri.toString()) }
             if (target == null) {
                 DiagLog.add(3, 7)
-                patchCenter.setPageFailure("无法写入所选目录")
+                patchCenter.setPageFailure(context.getString(R.string.failure_export_dir_unwritable))
                 return@launch
             }
             settingsCenter.reload()
@@ -721,20 +728,29 @@ fun MainScaffold(
                         return@withContext
                     }
                     val baseName = (name ?: "xpatch-logs").removeSuffix(".zip").removeSuffix(".txt")
+                    val appContext = AppLanguage.localizedContext(context.applicationContext)
                     val extras = buildMap {
                         put(
-                            "Shizuku",
-                            when {
-                                shellState.granted -> "已连接并授权"
-                                shellState.available -> "可连接未授权"
-                                else -> "不可用"
-                            },
+                            appContext.getString(R.string.env_extra_shizuku_key),
+                            appContext.getString(
+                                when {
+                                    shellState.granted -> R.string.env_extra_shizuku_granted
+                                    shellState.available -> R.string.env_extra_shizuku_available
+                                    else -> R.string.env_extra_shizuku_unavailable
+                                },
+                            ),
                         )
-                        put("运行日志快照条数", (logsRuntime.snapshot?.totalLoaded ?: 0).toString())
                         put(
-                            "运行日志文件数",
-                            (logsRuntime.snapshot?.fileCount ?: 0).toString() +
-                                "（已加载 " + (logsRuntime.snapshot?.loadedFiles ?: 0) + "）",
+                            appContext.getString(R.string.env_extra_runtime_snapshot_count),
+                            (logsRuntime.snapshot?.totalLoaded ?: 0).toString(),
+                        )
+                        put(
+                            appContext.getString(R.string.env_extra_runtime_file_count),
+                            appContext.getString(
+                                R.string.env_extra_runtime_file_count_value,
+                                logsRuntime.snapshot?.fileCount ?: 0,
+                                logsRuntime.snapshot?.loadedFiles ?: 0,
+                            ),
                         )
                     }
                     context.contentResolver.openOutputStream(uri)?.use { output ->
@@ -761,7 +777,7 @@ fun MainScaffold(
                             } else {
                                 putEntry("logs/" + baseName + ".log", text.orEmpty())
                             }
-                            putEntry("environment-info.txt", EnvInfoCollector.collect(context, extras))
+                            putEntry("environment-info.txt", EnvInfoCollector.collect(appContext, extras))
                             CrashStore.lastCrashFile(context)?.let { crash ->
                                 runCatching {
                                     zip.putNextEntry(ZipEntry("last-crash.txt"))
@@ -775,7 +791,7 @@ fun MainScaffold(
             }.onSuccess {
                 DiagLog.add(1, 7)
             }.onFailure {
-                patchCenter.setPageFailure("日志导出失败：" + (it.message ?: "未知错误"))
+                patchCenter.setPageFailure(context.getString(R.string.failure_log_export_failed, it.message ?: context.getString(R.string.error_unknown)))
                 DiagLog.add(3, 7)
             }
         }
@@ -835,7 +851,7 @@ fun MainScaffold(
                 throw error
             } catch (error: Throwable) {
                 DiagLog.add(3, 20)
-                appendLog("目录刷新失败：" + (error.message ?: "未知错误"))
+                appendLog(context.getString(R.string.log_dir_refresh_failed, error.message ?: context.getString(R.string.error_unknown)))
             } finally {
                 if (!catalogNeedsScan && !catalogForceScan) {
                     catalogCenter.setCatalogLoading(false)
@@ -934,30 +950,34 @@ fun MainScaffold(
 
     val title: String = when (val current = nav.page) {
         is Page.Home -> when (nav.tab) {
-            Tab.Home -> "首页"
-            Tab.Modules -> "模块"
-            Tab.Logs -> "日志"
-            Tab.Settings -> "设置"
+            Tab.Home -> stringResource(R.string.tab_home)
+            Tab.Modules -> stringResource(R.string.tab_modules)
+            Tab.Logs -> stringResource(R.string.tab_logs)
+            Tab.Settings -> stringResource(R.string.tab_settings)
         }
-        is Page.Picker -> "选择应用"
-        is Page.FileBrowser -> "选择 APK 文件"
-        is Page.Signatures -> "签名管理"
-        is Page.AppearanceSettings -> "外观"
-        is Page.Users -> "用户"
-        is Page.Releases -> "更新日志"
-        is Page.Config -> "Patch 配置"
+        is Page.Picker -> stringResource(R.string.page_picker_title)
+        is Page.FileBrowser -> stringResource(R.string.page_file_browser_title)
+        is Page.Signatures -> stringResource(R.string.page_signatures_title)
+        is Page.AppearanceSettings -> stringResource(R.string.page_appearance_title)
+        is Page.Users -> stringResource(R.string.page_users_title)
+        is Page.Releases -> stringResource(R.string.page_releases_title)
+        is Page.Config -> stringResource(R.string.page_config_title)
         is Page.ModuleScope -> current.module.label
         is Page.AppScope -> current.app.label
         is Page.ModuleDetail -> current.module.label
-        is Page.Repo -> "模块仓库"
-        is Page.RepoDownloads -> "下载管理"
-        is Page.OnlineDownloads -> "下载管理"
+        is Page.Repo -> stringResource(R.string.page_repo_title)
+        is Page.RepoDownloads -> stringResource(R.string.page_downloads_title)
+        is Page.OnlineDownloads -> stringResource(R.string.page_downloads_title)
         is Page.RepoDetail -> current.module.name
-        is Page.PatchHistory -> if (historyTab == 1) "原包" else "打包历史"
-        is Page.About -> "关于"
-        is Page.Disclaimer -> "免责声明"
-        is Page.Acknowledgements -> AcknowledgementsData.TITLE
-        is Page.LogModule -> if (current.framework) LogLayer.Framework.label
+        is Page.PatchHistory -> if (historyTab == 1) {
+            stringResource(R.string.history_tab_original)
+        } else {
+            stringResource(R.string.history_tab_history)
+        }
+        is Page.About -> stringResource(R.string.page_about_title)
+        is Page.Disclaimer -> stringResource(R.string.page_disclaimer_title)
+        is Page.Acknowledgements -> stringResource(R.string.ack_title)
+        is Page.LogModule -> if (current.framework) stringResource(LogLayer.Framework.labelRes)
         else labelOf(current.module)
     }
 
@@ -989,11 +1009,11 @@ fun MainScaffold(
             },
         )
         nav.navigate(Page.Config(fromFile))
-        showMessage("已切换在线原包")
+        showMessage(context.getString(R.string.msg_online_target_switched))
     }
 
     val installerLabel = remember(settings.installerPackage) {
-        if (settings.installerPackage.isBlank()) "系统默认"
+        if (settings.installerPackage.isBlank()) context.getString(R.string.system_default)
         else InstallHelper.installerLabel(context, settings.installerPackage)
     }
 
@@ -1003,8 +1023,8 @@ fun MainScaffold(
         } else {
             when (InstallHelper.installWithPreferred(context, file, settings.installerPackage)) {
                 InstallLaunch.LAUNCHED -> Unit
-                InstallLaunch.LAUNCHED_FALLBACK -> showMessage("指定安装器不可用，已使用系统安装器")
-                InstallLaunch.NO_INSTALLER -> showMessage("无可用安装器")
+                InstallLaunch.LAUNCHED_FALLBACK -> showMessage(context.getString(R.string.msg_installer_fallback))
+                InstallLaunch.NO_INSTALLER -> showMessage(context.getString(R.string.msg_no_installer))
             }
         }
     }
@@ -1020,8 +1040,8 @@ fun MainScaffold(
         }
         when (InstallHelper.installWithPreferred(context, outcome.apk, settings.installerPackage)) {
             InstallLaunch.LAUNCHED -> Unit
-            InstallLaunch.LAUNCHED_FALLBACK -> showMessage("指定安装器不可用，已使用系统安装器")
-            InstallLaunch.NO_INSTALLER -> showMessage("无可用安装器")
+            InstallLaunch.LAUNCHED_FALLBACK -> showMessage(context.getString(R.string.msg_installer_fallback))
+            InstallLaunch.NO_INSTALLER -> showMessage(context.getString(R.string.msg_no_installer))
         }
     }
 
@@ -1127,13 +1147,13 @@ fun MainScaffold(
         DownloadCenter.events.collect { event ->
             when (event) {
                 is DownloadCenter.Event.ModuleReady -> {
-                    showMessage("已下载 " + event.module.name)
+                    showMessage(context.getString(R.string.msg_module_downloaded, event.module.name))
                     token++
                 }
 
                 is DownloadCenter.Event.Failed -> {
                     DiagLog.add(3, 10)
-                    showMessage(event.module?.let { event.message + "：" + it.name } ?: event.message)
+                    showMessage(event.module?.let { context.getString(R.string.text_pair_colon, event.message, it.name) } ?: event.message)
                 }
 
                 is DownloadCenter.Event.OnlineReady -> {
@@ -1148,7 +1168,7 @@ fun MainScaffold(
                         }
                     } else {
                         onlineCenter.setUseOnlyDownload(false)
-                        showMessage("原包已保存")
+                        showMessage(context.getString(R.string.msg_original_saved))
                     }
                 }
 
@@ -1200,7 +1220,7 @@ fun MainScaffold(
                     display,
                     emptyList(),
                     target = target,
-                    error = "当前软件源未收录该应用",
+                    error = context.getString(R.string.online_error_not_listed),
                 ))
                 return@launch
             }
@@ -1216,7 +1236,7 @@ fun MainScaffold(
                     resolved,
                     emptyList(),
                     target = target,
-                    error = listResult.exceptionOrNull()?.message ?: "无可用版本",
+                    error = listResult.exceptionOrNull()?.message ?: context.getString(R.string.online_no_version),
                 ))
             } else {
                 onlineCenter.setCapsule(OnlineCapsuleState.FOUND)
@@ -1237,9 +1257,9 @@ fun MainScaffold(
                 if (reportFailure) {
                     val error = resolveResult.exceptionOrNull()
                     if (error != null) {
-                        showOnlineNotice("查询在线版本失败", "网络异常，无法获取版本列表。", error.toString())
+                        showOnlineNotice(context.getString(R.string.online_check_failed_title), context.getString(R.string.online_check_failed_body), error.toString())
                     } else {
-                        showOnlineNotice("未找到在线版本", "未收录 $pkg。", "在线源未收录该应用")
+                        showOnlineNotice(context.getString(R.string.online_not_found_title), context.getString(R.string.online_not_found_body, pkg), context.getString(R.string.online_error_not_listed))
                     }
                 }
                 return@launch
@@ -1251,9 +1271,9 @@ fun MainScaffold(
                 if (reportFailure) {
                     val error = historyResult.exceptionOrNull()
                     if (error != null) {
-                        showOnlineNotice("读取历史版本失败", "无法解析 ${app.name} 的版本列表。", error.toString())
+                        showOnlineNotice(context.getString(R.string.online_history_read_failed_title), context.getString(R.string.online_history_read_failed_body, app.name), error.toString())
                     } else {
-                        showOnlineNotice("无可用版本", "${app.name} 暂无可下载版本。", "版本列表为空")
+                        showOnlineNotice(context.getString(R.string.online_no_version), context.getString(R.string.online_no_version_body, app.name), context.getString(R.string.online_version_list_empty))
                     }
                 }
                 return@launch
@@ -1293,11 +1313,11 @@ fun MainScaffold(
                 val list = runCatching { onlineCenter.onlineStore.history(app) }
                 onlineCenter.setPrompt(list.fold(
                     onSuccess = { buildOnlinePrompt(app, it, target = target) },
-                    onFailure = { buildOnlinePrompt(app, emptyList(), target = target, error = it.message ?: "获取失败") },
+                    onFailure = { buildOnlinePrompt(app, emptyList(), target = target, error = it.message ?: context.getString(R.string.online_fetch_failed)) },
                 ))
             } else {
                 onlineCenter.setPrompt(null)
-                showMessage("已打开本地原包")
+                showMessage(context.getString(R.string.msg_local_original_opened))
                 nav.navigate(Page.Config(target))
             }
         }
@@ -1312,7 +1332,7 @@ fun MainScaffold(
         if (cached != null) {
             onlineCenter.bumpDownloadDone()
             if (onlyDownload) {
-                showMessage("该版本已在下载管理中")
+                showMessage(context.getString(R.string.msg_version_already_downloading))
             } else {
                 val target = onlineTargetPending
                 onlineCenter.setTargetPending(null)
@@ -1353,12 +1373,12 @@ fun MainScaffold(
             } catch (error: Exception) {
                 repoCenter.setError(error.message)
                 DiagLog.add(3, 10)
-                showMessage("无法读取下载记录")
+                showMessage(context.getString(R.string.msg_download_record_unreadable))
                 return@launch
             }
             if (cached) {
                 if (version == null && nav.page == source) nav.navigate(Page.RepoDownloads)
-                else showMessage("该版本已在下载管理中")
+                else showMessage(context.getString(R.string.msg_version_already_downloading))
                 return@launch
             }
             val started = try {
@@ -1366,17 +1386,17 @@ fun MainScaffold(
             } catch (error: Exception) {
                 repoCenter.setError(error.message)
                 DiagLog.add(3, 10)
-                showMessage("下载失败：" + module.name)
+                showMessage(context.getString(R.string.msg_download_failed, module.name))
                 return@launch
             }
             if (!started) {
-                showMessage("该版本正在下载")
+                showMessage(context.getString(R.string.msg_version_downloading))
                 return@launch
             }
             DiagLog.add(2, 10)
             if (start == null || nav.page != source || flight?.launchFrom(start) != true) {
                 val label = if (version == null) module.name else module.name + " " + formatVersion(version.version)
-                showMessage("开始下载 $label")
+                showMessage(context.getString(R.string.msg_download_started, label))
             }
         }
     }
@@ -1418,10 +1438,10 @@ fun MainScaffold(
                         val state = services.registry.state.value
                         showMessage(
                             when {
-                                state.status == ShellStatus.NOT_INSTALLED -> "未安装 Shizuku"
-                                !services.registry.managerInstalled -> "Shizuku 未安装在当前用户"
-                                state.available -> "Shizuku 未授权"
-                                else -> "Shizuku 未启动"
+                                state.status == ShellStatus.NOT_INSTALLED -> context.getString(R.string.shell_not_installed)
+                                !services.registry.managerInstalled -> context.getString(R.string.shell_not_installed_current_user)
+                                state.available -> context.getString(R.string.shell_no_permission)
+                                else -> context.getString(R.string.shell_not_running)
                             },
                         )
                     }
@@ -1488,7 +1508,8 @@ fun MainScaffold(
             },
             onLanguageChange = {
                 settingsCenter.setLanguage(it)
-                (LocalContext.current as? Activity)?.recreate()
+                ManagerServices.reset()
+                activity?.recreate()
             },
 
             onPickExportDir = { exportDirLauncher.launch(null) },
@@ -1540,7 +1561,7 @@ fun MainScaffold(
                         MiuixIconButton(onClick = { nav.back() }) {
                             MiuixIcon(
                                 imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = "返回",
+                                contentDescription = context.getString(R.string.cd_back),
                                 modifier = Modifier.size(IconSize.large),
                                 tint = MiuixTheme.colorScheme.onSurface,
                             )
@@ -1552,7 +1573,7 @@ fun MainScaffold(
                         MiuixIconButton(onClick = { nav.navigate(Page.PatchHistory) }) {
                             MiuixIcon(
                                 imageVector = Icons.Rounded.History,
-                                contentDescription = "打包历史",
+                                contentDescription = context.getString(R.string.cd_patch_history),
                                 modifier = Modifier.size(IconSize.large),
                                 tint = MiuixTheme.colorScheme.onSurface,
                             )
@@ -1584,13 +1605,13 @@ fun MainScaffold(
                         ) {
                             MiuixIcon(
                                 Icons.Rounded.Add,
-                                contentDescription = "添加应用",
+                                contentDescription = context.getString(R.string.cd_add_app),
                                 modifier = Modifier.size(IconSize.large),
                                 tint = MiuixTheme.colorScheme.onPrimary,
                             )
                             Spacer(Modifier.width(Space.s))
                             Text(
-                                "添加应用",
+                                context.getString(R.string.cd_add_app),
                                 style = MiuixTheme.textStyles.body1,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MiuixTheme.colorScheme.onPrimary,
@@ -1604,8 +1625,8 @@ fun MainScaffold(
                     ) {
                         ListPopupColumn {
                             val options = listOf(
-                                DropdownItem(text = "选择已安装应用", summary = "从本机应用列表选取"),
-                                DropdownItem(text = "选择 APK 文件", summary = "从设备存储挑选安装包"),
+                                DropdownItem(text = context.getString(R.string.add_app_choose_installed), summary = context.getString(R.string.add_app_choose_installed_summary)),
+                                DropdownItem(text = context.getString(R.string.add_app_choose_apk), summary = context.getString(R.string.add_app_choose_apk_summary)),
                             )
                             options.forEachIndexed { index, item ->
                                 DropdownImpl(
@@ -1730,7 +1751,7 @@ fun MainScaffold(
                                 context,
                                 event.appPackage,
                                 event.appLabel,
-                                "已重新启用「" + event.moduleLabel + "」",
+                                context.getString(R.string.msg_module_reenabled, event.moduleLabel),
                                 UserDirectory.currentUserId(),
                             )
                         },
@@ -1776,7 +1797,7 @@ fun MainScaffold(
                                             DiagLog.add(1, 22)
                                         }
                                         .onFailure {
-                                            repoCenter.setError(it.message ?: "仓库获取失败")
+                                            repoCenter.setError(it.message ?: context.getString(R.string.msg_repo_fetch_failed))
                                             DiagLog.add(3, 22)
                                         }
                                     repoCenter.setBusy(false)
@@ -1789,8 +1810,8 @@ fun MainScaffold(
                         if (diagLogUnwritable) {
                             XpBanner(
                                 icon = Icons.Rounded.Warning,
-                                title = "诊断记录不可写",
-                                subtitle = "目录写入受限，部分异常码未持久化",
+                                title = context.getString(R.string.banner_diag_unwritable_title),
+                                subtitle = context.getString(R.string.banner_diag_unwritable_sub),
                                 onClick = openStorageSettings,
                                 modifier = Modifier
                                     .padding(horizontal = PagePad.gutter)
@@ -1919,7 +1940,7 @@ fun MainScaffold(
                             runCatching { repoStore.fetch() }
                                 .onSuccess { repoCenter.setModules(it) }
                                 .onFailure {
-                                    repoCenter.setError(it.message ?: "仓库获取失败")
+                                    repoCenter.setError(it.message ?: context.getString(R.string.msg_repo_fetch_failed))
                                 }
                             repoCenter.setBusy(false)
                         }
@@ -1946,13 +1967,13 @@ fun MainScaffold(
                     onDelete = { entry ->
                         val ok = runCatching { repoStore.removeDownload(entry.key) }.getOrDefault(false)
                         DiagLog.add(if (ok) 1 else 3, 24)
-                        showMessage(if (ok) "已删除" else "删除失败")
+                        showMessage(if (ok) context.getString(R.string.msg_deleted) else context.getString(R.string.msg_delete_failed))
                         token++
                     },
                     onClearAll = {
                         runCatching { repoStore.clearCache() }
                         DiagLog.add(1, 24)
-                        showMessage("已清空缓存")
+                        showMessage(context.getString(R.string.msg_cache_cleared))
                         token++
                     },
                     onOpenRepo = { nav.replace(Page.Repo) },
@@ -1968,7 +1989,7 @@ fun MainScaffold(
                     onDelete = { entry ->
                         val ok = runCatching { onlineCenter.onlineStore.removeDownload(entry.key) }.getOrDefault(false)
                         DiagLog.add(if (ok) 1 else 3, 24)
-                        showMessage(if (ok) "已删除" else "删除失败")
+                        showMessage(if (ok) context.getString(R.string.msg_deleted) else context.getString(R.string.msg_delete_failed))
                         onlineCenter.bumpDownloadDone()
                     },
                     error = onlineState.entriesError,
@@ -2004,7 +2025,7 @@ fun MainScaffold(
                                     runCatching { repoStore.versions(current.module.packageName) }
                                         .onSuccess { detailVersions = it }
                                         .onFailure {
-                                            showMessage("获取历史版本失败")
+                                            showMessage(context.getString(R.string.msg_history_versions_failed))
                                         }
                                     versionsLoading = false
                                 }
@@ -2014,7 +2035,7 @@ fun MainScaffold(
                         onAction = { downloadModule(current.module) },
                         onOpenGitHub = {
                             val url = "https://github.com/Xposed-Modules-Repo/" + Uri.encode(current.module.packageName)
-                            runCatching { uriHandler.openUri(url) }.onFailure { showMessage("无法打开 GitHub 链接") }
+                            runCatching { uriHandler.openUri(url) }.onFailure { showMessage(context.getString(R.string.msg_github_link_failed)) }
                         },
                     )
                 }
@@ -2041,7 +2062,7 @@ fun MainScaffold(
                                     ClipEntry(ClipData.newPlainText("XPatch", entry.fullText)),
                                 )
                             }
-                            showMessage("已复制 " + entry.timeText)
+                            showMessage(context.getString(R.string.msg_copied_entry, entry.timeText))
                         },
                     )
                 }
@@ -2096,7 +2117,7 @@ fun MainScaffold(
                     },
                     onReuse = { record ->
                         patchCenter.clearLog()
-                        appendLog("复用产物：" + record.apkPath)
+                        appendLog(context.getString(R.string.log_reuse_artifact, record.apkPath))
                         patchCenter.setProgress(100)
                         patchCenter.setPageFailure(null)
                         patchCenter.setRunning(false)
@@ -2163,7 +2184,7 @@ fun MainScaffold(
                         val shared = runCatching {
                             InstallHelper.shareApk(context, patchService.outcomeOf(record).apk)
                         }.getOrDefault(false)
-                        showMessage(if (shared) "已调起系统分享" else "无可用分享应用")
+                        showMessage(if (shared) context.getString(R.string.msg_system_share_started) else context.getString(R.string.msg_no_share_app))
                     },
                     onExport = { record ->
                         scope.launch {
@@ -2185,9 +2206,9 @@ fun MainScaffold(
                                     )
                                 }
                                 historyCenter.refresh()
-                                showMessage("已导出 " + exported.name)
+                                showMessage(context.getString(R.string.msg_exported, exported.name))
                             }.onFailure {
-                                showMessage("导出失败：" + (it.message ?: "未知错误"))
+                                showMessage(context.getString(R.string.msg_export_failed, it.message ?: context.getString(R.string.error_unknown)))
                             }
                         }
                     },
@@ -2199,9 +2220,9 @@ fun MainScaffold(
                             historyCenter.refresh()
                             showMessage(
                                 when (removed) {
-                                    null -> "记录不存在"
-                                    true -> "已删除导出文件"
-                                    false -> "记录已删，文件保留"
+                                    null -> context.getString(R.string.msg_export_record_missing)
+                                    true -> context.getString(R.string.msg_export_file_deleted)
+                                    false -> context.getString(R.string.msg_export_record_deleted_file_kept)
                                 },
                             )
                         }
@@ -2215,14 +2236,14 @@ fun MainScaffold(
                             }
                             historyCenter.clearCurrentRecordIfMatches(record.id)
                             historyCenter.refresh()
-                            showMessage(if (deleteArtifact) "已删除记录与产物" else "已删除记录")
+                            showMessage(if (deleteArtifact) context.getString(R.string.msg_record_and_artifact_deleted) else context.getString(R.string.msg_record_deleted))
                         }
                     },
                     onClearMissing = {
                         scope.launch {
                             val removed = withContext(Dispatchers.IO) { historyStore.clearMissing() }
                             historyCenter.refresh()
-                            showMessage(if (removed > 0) "已清理 $removed 条失效记录" else "无失效记录")
+                            showMessage(if (removed > 0) context.getString(R.string.msg_missing_records_cleared, removed) else context.getString(R.string.msg_no_missing_records))
                         }
                     },
                     onOpenSettings = { nav.select(Tab.Settings) },
@@ -2237,7 +2258,7 @@ fun MainScaffold(
                             onDelete = { entry ->
                                 val ok = runCatching { onlineCenter.onlineStore.removeDownload(entry.key) }.getOrDefault(false)
                                 DiagLog.add(if (ok) 1 else 3, 11)
-                                showMessage(if (ok) "已删除" else "删除失败")
+                                showMessage(if (ok) context.getString(R.string.msg_deleted) else context.getString(R.string.msg_delete_failed))
                                 onlineCenter.bumpDownloadDone()
                             },
                             error = onlineState.entriesError,
@@ -2264,10 +2285,10 @@ fun MainScaffold(
                 is Page.Users -> UsersScreen(
                     users = users,
                     installedIn = usersInstalledIn,
-                    channelLabel = UserDirectory.channelLabel(shellState),
+                    channelLabel = UserDirectory.channelLabel(context, shellState),
                     onInstallManager = { userId ->
                         scope.launch {
-                            patchCenter.setBusy("正在安装管理器…")
+                            patchCenter.setBusy(context.getString(R.string.busy_installing_manager))
                             val installed = withContext(Dispatchers.IO) {
                                 SilentInstaller(context, gateways).installExisting(context.packageName, userId)
                             }
@@ -2312,7 +2333,7 @@ fun MainScaffold(
                                 context,
                                 app.packageName,
                                 app.label,
-                                "模块作用域已更新",
+                                context.getString(R.string.msg_module_scope_updated),
                                 scopeUser,
                             )
                         },
@@ -2344,7 +2365,7 @@ fun MainScaffold(
                             context,
                             current.app.packageName,
                             current.app.label,
-                            "${module.label} API 改为 ${ModuleApiStore.label(api)}",
+                            context.getString(R.string.msg_module_api_changed, module.label, ModuleApiStore.label(context, api)),
                             scopeUser,
                         )
                     },
@@ -2354,7 +2375,7 @@ fun MainScaffold(
                                 services.commands.launch(current.app.packageName, scopeUser)
                             }
                             DiagLog.add(if (ok) 1 else 3, 14)
-                            if (!ok) showMessage("无法启动应用")
+                            if (!ok) showMessage(context.getString(R.string.msg_app_launch_failed))
                             token++
                         }
                     },
@@ -2362,7 +2383,7 @@ fun MainScaffold(
                         services.registry.ensureReady { ready ->
                             if (!ready) {
                                 services.commands.openAppDetails(current.app.packageName)
-                                showMessage("Shizuku 不可用")
+                                showMessage(context.getString(R.string.msg_shizuku_unavailable))
                                 return@ensureReady
                             }
                             scope.launch {
@@ -2370,7 +2391,7 @@ fun MainScaffold(
                                     services.commands.forceStop(current.app.packageName, scopeUser)
                                 }
                                 DiagLog.add(if (ok) 1 else 3, 15)
-                                if (!ok) showMessage("强制停止失败")
+                                if (!ok) showMessage(context.getString(R.string.msg_force_stop_failed))
                                 token++
                             }
                         }
@@ -2379,7 +2400,7 @@ fun MainScaffold(
                         services.registry.ensureReady { ready ->
                             if (!ready) {
                                 services.commands.openAppDetails(current.app.packageName)
-                                showMessage("Shizuku 不可用")
+                                showMessage(context.getString(R.string.msg_shizuku_unavailable))
                                 return@ensureReady
                             }
                             scope.launch {
@@ -2395,7 +2416,7 @@ fun MainScaffold(
                     onDexopt = {
                         services.registry.ensureReady { ready ->
                             if (!ready) {
-                                patchCenter.setPageFailure("优化启动速度需要 Shizuku 授权")
+                                patchCenter.setPageFailure(context.getString(R.string.failure_dexopt_needs_shizuku))
                                 return@ensureReady
                             }
                             scope.launch {
@@ -2403,7 +2424,7 @@ fun MainScaffold(
                                     services.commands.dexopt(current.app.packageName)
                                 }
                                 DiagLog.add(if (ok) 1 else 3, 17)
-                                showMessage(if (ok) "已调度 Dexopt 优化" else "Dexopt 调度失败")
+                                showMessage(if (ok) context.getString(R.string.msg_dexopt_scheduled) else context.getString(R.string.msg_dexopt_failed))
                                 token++
                             }
                         }
@@ -2422,7 +2443,7 @@ fun MainScaffold(
                         val app = current.app
                         restoreInFlight = true
                         scope.launch {
-                            patchCenter.setBusy("正在提取内嵌原包…")
+                            patchCenter.setBusy(context.getString(R.string.busy_extracting_embedded))
                             try {
                                 val outcome = withContext(Dispatchers.IO) {
                                     patchService.extractEmbedded(app)
@@ -2440,7 +2461,7 @@ fun MainScaffold(
                                 throw error
                             } catch (error: Throwable) {
                                 patchCenter.setBusy(null)
-                                patchCenter.setPageFailure("还原失败：" + (error.message ?: "未知错误"))
+                                patchCenter.setPageFailure(context.getString(R.string.failure_restore_embedded_failed, error.message ?: context.getString(R.string.error_unknown)))
                             } finally {
                                 restoreInFlight = false
                             }
@@ -2479,7 +2500,7 @@ fun MainScaffold(
                             context,
                             current.app.packageName,
                             current.app.label,
-                            "模块作用域已更新",
+                            context.getString(R.string.msg_module_scope_updated),
                             scopeUser,
                         )
                     },
@@ -2498,7 +2519,7 @@ fun MainScaffold(
                             context,
                             current.app.packageName,
                             current.app.label,
-                            "模块作用域已更新",
+                            context.getString(R.string.msg_module_scope_updated),
                             homeUser,
                         )
                     },
@@ -2588,17 +2609,17 @@ fun MainScaffold(
     startupUpdate?.let { release ->
         XPatchDialog(
             onDismiss = { startupUpdate = null },
-            title = "发现新版本 v" + release.version,
+            title = context.getString(R.string.startup_update_title, release.version),
             actions = listOf(
-                DialogAction("稍后") { startupUpdate = null },
-                DialogAction("查看") {
+                DialogAction(context.getString(R.string.action_later)) { startupUpdate = null },
+                DialogAction(context.getString(R.string.action_view)) {
                     startupUpdate = null
                     nav.navigate(Page.About)
                 },
             ),
         ) {
             Text(
-                "当前 v" + BuildConfig.VERSION_NAME + " → 最新 v" + release.version,
+                context.getString(R.string.about_current_to_latest, BuildConfig.VERSION_NAME, release.version),
                 style = MiuixTheme.textStyles.body2,
             )
         }
@@ -2607,7 +2628,7 @@ fun MainScaffold(
     busyText?.let { text ->
         XPatchDialog(
             onDismiss = { },
-            title = "处理中",
+            title = context.getString(R.string.dialog_processing_title),
             actions = emptyList(),
             dismissible = false,
         ) {
@@ -2625,7 +2646,7 @@ fun MainScaffold(
                 running = patchRunning,
                 progress = patchProgress,
                 logs = patchLog.toList(),
-                title = "正在打包",
+                title = context.getString(R.string.patch_running_title),
             ),
             failed = patchFailure,
             resultPath = result?.apk?.absolutePath,
@@ -2652,10 +2673,10 @@ fun MainScaffold(
                             }
                             historyCenter.refresh()
                         }
-                        appendLog("已导出：" + exported.path)
-                        showMessage("已导出 " + exported.name)
+                        appendLog(context.getString(R.string.log_exported_path, exported.path))
+                        showMessage(context.getString(R.string.msg_exported, exported.name))
                     }.onFailure {
-                        val msg = "导出失败：" + (it.message ?: "未知错误")
+                        val msg = context.getString(R.string.msg_export_failed, it.message ?: context.getString(R.string.error_unknown))
                         appendLog(msg)
                         showMessage(msg)
                     }
@@ -2667,9 +2688,9 @@ fun MainScaffold(
                 val shared = runCatching { InstallHelper.shareApk(context, outcome.apk) }
                     .getOrDefault(false)
                 if (shared) {
-                    showMessage("已调起系统分享")
+                    showMessage(context.getString(R.string.msg_system_share_started))
                 } else {
-                    showMessage("无可用分享应用")
+                    showMessage(context.getString(R.string.msg_no_share_app))
                 }
                 patchCenter.setResult(null)
             },
@@ -2694,7 +2715,7 @@ fun MainScaffold(
                 val text = if (patchFailure.isNullOrBlank()) lines else patchFailure + "\n\n" + lines
                 scope.launch {
                     clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("XPatch", text)))
-                    showMessage("已复制打包日志")
+                    showMessage(context.getString(R.string.msg_patch_log_copied))
                 }
             },
         )
@@ -2704,13 +2725,13 @@ fun MainScaffold(
         val target = homeUser
         XPatchDialog(
             onDismiss = { pendingUserInstall = null },
-            title = "安装到 " + UserDirectory.labelOf(target),
+            title = context.getString(R.string.install_to_user_title, UserDirectory.labelOf(context, target)),
             actions = listOf(
-                DialogAction("取消") { pendingUserInstall = null },
-                DialogAction("安装") {
+                DialogAction(context.getString(R.string.action_cancel)) { pendingUserInstall = null },
+                DialogAction(context.getString(R.string.action_install)) {
                     pendingUserInstall = null
                     scope.launch {
-                        patchCenter.setBusy("正在安装…")
+                        patchCenter.setBusy(context.getString(R.string.busy_installing))
                         val ok = withContext(Dispatchers.IO) {
                             SilentInstaller(context, gateways).installExisting(app.packageName, target)
                         }
@@ -2734,7 +2755,7 @@ fun MainScaffold(
                 )
                 Spacer(Modifier.height(Space.s))
                 Text(
-                    "静默覆盖安装至目标用户，应用数据保留。",
+                    context.getString(R.string.install_user_silent_note),
                     style = MiuixTheme.textStyles.footnote1,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
@@ -2745,10 +2766,10 @@ fun MainScaffold(
     confirmInstall?.let { outcome ->
         XPatchDialog(
             onDismiss = { patchCenter.setConfirmInstall(null) },
-            title = "安装到",
+            title = context.getString(R.string.action_install_to),
             actions = listOf(
-                DialogAction("取消") { patchCenter.setConfirmInstall(null) },
-                DialogAction("安装") {
+                DialogAction(context.getString(R.string.action_cancel)) { patchCenter.setConfirmInstall(null) },
+                DialogAction(context.getString(R.string.action_install)) {
                     val picked = pendingInstallUsers
                     patchCenter.setConfirmInstall(null)
                     beginInstall(outcome, picked)
@@ -2789,9 +2810,9 @@ fun MainScaffold(
             )
         }
         val installActions = buildList {
-            add(DialogAction("返回") { patchCenter.setPendingInstall(null) })
+            add(DialogAction(context.getString(R.string.action_back)) { patchCenter.setPendingInstall(null) })
             add(
-                DialogAction("卸载原应用", destructive = true) {
+                DialogAction(context.getString(R.string.action_uninstall_original), destructive = true) {
                     val target = pendingInstall
                     patchCenter.setPendingInstall(null)
                     patchCenter.setPendingUninstall(target)
@@ -2799,7 +2820,7 @@ fun MainScaffold(
             )
             if (!outcome.restore) {
                 add(
-                    DialogAction("继续安装") {
+                    DialogAction(context.getString(R.string.action_continue_install)) {
                         patchCenter.setPendingInstall(null)
                         installOutcome(outcome.copy(installUsers = pendingInstallUsers))
                     },
@@ -2808,27 +2829,27 @@ fun MainScaffold(
         }
         XPatchDialog(
             onDismiss = { patchCenter.setPendingInstall(null) },
-            title = "签名不一致",
+            title = context.getString(R.string.title_signature_mismatch),
             actions = installActions,
         ) {
             Column {
-                InstallFact(label = "数据", value = if (outcome.forceOverwrite) "保留" else "清空且不可恢复")
+                InstallFact(label = context.getString(R.string.fact_label_data), value = if (outcome.forceOverwrite) context.getString(R.string.fact_value_keep) else context.getString(R.string.fact_value_wipe))
                 InstallFact(
-                    label = "方式",
+                    label = context.getString(R.string.fact_label_method),
                     value = when {
-                        outcome.restore -> "卸载当前应用后安装内嵌原包"
-                        outcome.forceOverwrite -> "保留数据卸载后重装"
-                        else -> "卸载原包后安装新包"
+                        outcome.restore -> context.getString(R.string.fact_method_restore)
+                        outcome.forceOverwrite -> context.getString(R.string.fact_method_force_overwrite)
+                        else -> context.getString(R.string.fact_method_default)
                     },
                 )
                 if (outcome.forceOverwrite) {
-                    InstallFact(label = "条件", value = "需要 Shizuku")
+                    InstallFact(label = context.getString(R.string.fact_label_condition), value = context.getString(R.string.fact_value_needs_shizuku))
                 }
                 if (users.size > 1) {
-                    InstallFact(label = "安装到", value = userTargetText(pendingInstallUsers))
+                    InstallFact(label = context.getString(R.string.action_install_to), value = userTargetText(pendingInstallUsers))
                     Spacer(Modifier.height(Space.xs))
                     MiuixTextButton(
-                        text = "更改安装用户",
+                        text = context.getString(R.string.action_change_install_user),
                         onClick = { patchCenter.setShowPendingUserDialog(true) },
                         colors = ButtonDefaults.textButtonColors(
                             color = Color.Transparent,
@@ -2844,10 +2865,10 @@ fun MainScaffold(
     pendingUninstall?.let { outcome ->
         XPatchDialog(
             onDismiss = { patchCenter.setPendingUninstall(null) },
-            title = "卸载原应用",
+            title = context.getString(R.string.action_uninstall_original),
             actions = listOf(
-                DialogAction("取消") { patchCenter.setPendingUninstall(null) },
-                DialogAction("继续卸载", destructive = true) {
+                DialogAction(context.getString(R.string.action_cancel)) { patchCenter.setPendingUninstall(null) },
+                DialogAction(context.getString(R.string.action_continue_uninstall), destructive = true) {
                     patchCenter.setUninstallingTarget(outcome)
                     patchCenter.setPendingUninstall(null)
                     val launched = runCatching {
@@ -2857,14 +2878,14 @@ fun MainScaffold(
                     }.isSuccess
                     if (!launched) {
                         patchCenter.setUninstallingTarget(null)
-                        patchCenter.setPageFailure("无可用卸载界面，请在系统设置手动卸载 " + outcome.packageName)
+                        patchCenter.setPageFailure(context.getString(R.string.failure_no_uninstall_ui, outcome.packageName))
                     }
                 },
             ),
         ) {
             Column {
-                InstallFact(label = "数据", value = "清空且不可恢复")
-                InstallFact(label = "方式", value = "系统卸载")
+                InstallFact(label = context.getString(R.string.fact_label_data), value = context.getString(R.string.fact_value_wipe))
+                InstallFact(label = context.getString(R.string.fact_label_method), value = context.getString(R.string.fact_method_system_uninstall))
             }
         }
     }
@@ -2872,17 +2893,17 @@ fun MainScaffold(
     installBlocked?.let { pending ->
         XPatchDialog(
             onDismiss = { patchCenter.setInstallBlocked(null) },
-            title = "需要安装权限",
+            title = context.getString(R.string.title_need_install_permission),
             actions = listOf(
-                DialogAction("返回") { patchCenter.setInstallBlocked(null) },
-                DialogAction("去授权") {
+                DialogAction(context.getString(R.string.action_back)) { patchCenter.setInstallBlocked(null) },
+                DialogAction(context.getString(R.string.action_go_authorize)) {
                     InstallHelper.openInstallPermission(context)
                     patchCenter.setInstallBlocked(null)
                 },
             ),
         ) {
             Text(
-                "需开启「安装未知应用」权限后才能安装 " +
+                context.getString(R.string.need_install_permission_body) + " " +
                     pending.packageName,
                 style = MiuixTheme.textStyles.body2,
             )
@@ -2895,11 +2916,11 @@ fun MainScaffold(
         var restarting by remember { mutableStateOf(false) }
         XPatchDialog(
             onDismiss = { RestartCenter.dismissDialog() },
-            title = if (single != null) "需要重启 " + single.label else "需要重启 " + restartDialog.size + " 个应用",
+            title = if (single != null) context.getString(R.string.restart_needed_single, single.label) else context.getString(R.string.restart_needed_many, restartDialog.size),
             actions = listOf(
-                DialogAction("稍后") { RestartCenter.dismissDialog() },
+                DialogAction(context.getString(R.string.action_later)) { RestartCenter.dismissDialog() },
                 DialogAction(
-                    label = if (single != null) "立即重启" else "全部重启",
+                    label = if (single != null) context.getString(R.string.action_restart_now) else context.getString(R.string.action_restart_all),
                     enabled = !restarting,
                 ) {
                     if (single != null) {
@@ -2934,13 +2955,14 @@ fun MainScaffold(
     }
 
     failure?.let { message ->
+        val failureKeywords = rememberFailureKeywords()
         XpDiagnosticDialog(
             title = failureTitleOf(message),
             summary = message.lineSequence().firstOrNull { it.isNotBlank() } ?: message,
             onDismiss = { patchCenter.setPageFailure(null) },
-            code = failureCodeOf(message),
+            code = failureCodeOf(message, failureKeywords),
             technicalDetail = message,
-            onCopied = { showMessage("已复制诊断信息") },
+            onCopied = { showMessage(context.getString(R.string.msg_diag_copied)) },
         )
     }
 }
@@ -2949,7 +2971,7 @@ fun MainScaffold(
 private fun InstallFact(label: String, value: String) {
     Row(Modifier.fillMaxWidth()) {
         Text(
-            label + "：",
+            stringResource(R.string.text_label_colon, label),
             style = MiuixTheme.textStyles.footnote1,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             modifier = Modifier.width(ListMetrics.labelWidth),
@@ -2957,38 +2979,73 @@ private fun InstallFact(label: String, value: String) {
         Text(
             value,
             style = MiuixTheme.textStyles.footnote1,
-            color = if (label == "数据") MiuixTheme.colorScheme.error
+            color = if (label == stringResource(R.string.fact_label_data)) MiuixTheme.colorScheme.error
             else MiuixTheme.colorScheme.onSurface,
         )
     }
     Spacer(Modifier.height(Space.s))
 }
 
-private fun failureTitleOf(message: String): String = when {
-    message.startsWith("还原失败") -> "还原失败"
-    "签名" in message && ("安装" in message || "卸载" in message) -> "安装失败"
-    "优化" in message || "Dexopt" in message -> "优化失败"
-    "安装" in message -> "安装失败"
-    "卸载" in message -> "卸载失败"
-    "日志导出" in message -> "日志导出失败"
-    "日志" in message -> "日志读取失败"
-    "备份" in message || "恢复" in message -> "备份恢复失败"
-    "导入" in message || "配置" in message -> "配置导入失败"
-    else -> "操作失败"
+private fun failureKind(message: String, kw: FailureKeywords): FailureKind = when {
+    message.startsWith(kw.restore, ignoreCase = true) -> FailureKind.RESTORE
+    message.contains(kw.sign, ignoreCase = true) &&
+        (message.contains(kw.install, ignoreCase = true) || message.contains(kw.uninstall, ignoreCase = true)) -> FailureKind.SIGN
+    message.contains(kw.optimize, ignoreCase = true) || "Dexopt" in message -> FailureKind.OPTIMIZE
+    message.contains(kw.uninstall, ignoreCase = true) -> FailureKind.UNINSTALL
+    message.contains(kw.install, ignoreCase = true) -> FailureKind.INSTALL
+    message.contains(kw.logExport, ignoreCase = true) -> FailureKind.LOG_EXPORT
+    message.contains(kw.log, ignoreCase = true) -> FailureKind.LOG
+    message.contains(kw.backup, ignoreCase = true) || message.contains(kw.recover, ignoreCase = true) -> FailureKind.BACKUP
+    message.contains(kw.import_, ignoreCase = true) || message.contains(kw.config, ignoreCase = true) -> FailureKind.IMPORT
+    else -> FailureKind.GENERIC
 }
 
-private fun failureCodeOf(message: String): String = when {
-    message.startsWith("还原失败") -> "ERR-RESTORE"
-    "签名" in message && ("安装" in message || "卸载" in message) -> "ERR-SIGN"
-    "优化" in message || "Dexopt" in message -> "ERR-DEXOPT"
-    "安装" in message -> "ERR-INSTALL"
-    "卸载" in message -> "ERR-UNINSTALL"
-    "日志导出" in message -> "ERR-EXPORT"
-    "日志" in message -> "ERR-LOG"
-    "备份" in message || "恢复" in message -> "ERR-BACKUP"
-    "导入" in message || "配置" in message -> "ERR-IMPORT"
-    else -> "ERR-OP"
+private enum class FailureKind(val code: String, val titleRes: Int) {
+    RESTORE("ERR-RESTORE", R.string.failure_title_restore),
+    SIGN("ERR-SIGN", R.string.failure_title_install),
+    OPTIMIZE("ERR-DEXOPT", R.string.failure_title_optimize),
+    INSTALL("ERR-INSTALL", R.string.failure_title_install),
+    UNINSTALL("ERR-UNINSTALL", R.string.failure_title_uninstall),
+    LOG_EXPORT("ERR-EXPORT", R.string.failure_title_log_export),
+    LOG("ERR-LOG", R.string.failure_title_log_read),
+    BACKUP("ERR-BACKUP", R.string.failure_title_backup),
+    IMPORT("ERR-IMPORT", R.string.failure_title_config_import),
+    GENERIC("ERR-OP", R.string.failure_title_generic),
 }
+
+private class FailureKeywords(
+    val restore: String,
+    val sign: String,
+    val install: String,
+    val uninstall: String,
+    val optimize: String,
+    val logExport: String,
+    val log: String,
+    val backup: String,
+    val recover: String,
+    val import_: String,
+    val config: String,
+)
+
+@Composable
+private fun rememberFailureKeywords(): FailureKeywords = FailureKeywords(
+    restore = stringResource(R.string.failure_kw_restore),
+    sign = stringResource(R.string.failure_kw_sign),
+    install = stringResource(R.string.failure_kw_install),
+    uninstall = stringResource(R.string.failure_kw_uninstall),
+    optimize = stringResource(R.string.failure_kw_optimize),
+    logExport = stringResource(R.string.failure_kw_log_export),
+    log = stringResource(R.string.failure_kw_log),
+    backup = stringResource(R.string.failure_kw_backup),
+    recover = stringResource(R.string.failure_kw_recover),
+    import_ = stringResource(R.string.failure_kw_import),
+    config = stringResource(R.string.failure_kw_config),
+)
+
+private fun failureCodeOf(message: String, kw: FailureKeywords): String = failureKind(message, kw).code
+
+@Composable
+private fun failureTitleOf(message: String): String = stringResource(failureKind(message, rememberFailureKeywords()).titleRes)
 
 @Suppress("DEPRECATION")
 private fun buildRepoSnapshot(
@@ -3040,7 +3097,7 @@ private fun DownloadAction(
         MiuixIconButton(onClick = onClick) {
             MiuixIcon(
                 imageVector = Icons.Rounded.Download,
-                contentDescription = "下载管理",
+                contentDescription = stringResource(R.string.page_downloads_title),
                 modifier = Modifier.size(if (progress != null) IconSize.medium else IconSize.large),
                 tint = MiuixTheme.colorScheme.onSurface,
             )

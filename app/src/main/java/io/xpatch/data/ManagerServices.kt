@@ -6,7 +6,11 @@ import io.xpatch.patch.SilentInstaller
 
 class ManagerServices(appContext: Context) {
 
-    val context: Context = appContext.applicationContext
+    private val baseContext: Context = appContext.applicationContext
+
+    @Volatile
+    var context: Context = AppLanguage.localizedContext(baseContext)
+        private set
 
     init {
         io.xpatch.patch.ShizukuBridge.init(context)
@@ -14,35 +18,73 @@ class ManagerServices(appContext: Context) {
 
     val registry: ShellRegistry = ShellRegistry(context)
 
-    val files: ShellFiles = ShellFiles(context, registry)
+    @Volatile
+    var files: ShellFiles = ShellFiles(context, registry)
+        private set
 
-    val commands: ShellCommands = ShellCommands(context, registry)
+    @Volatile
+    var commands: ShellCommands = ShellCommands(context, registry)
+        private set
 
     val repository: ManagerRepository = ManagerRepository(context)
 
     val settingsStore: SettingsStore = SettingsStore(context)
 
-    val repoStore: RepoStore = RepoStore(context)
+    @Volatile
+    var repoStore: RepoStore = RepoStore(context)
+        private set
 
-    val backupArchive: BackupArchive = BackupArchive(context)
+    @Volatile
+    var backupArchive: BackupArchive = BackupArchive(context)
+        private set
 
-    val exportStore: ExportStore = ExportStore(context)
+    @Volatile
+    var exportStore: ExportStore = ExportStore(context)
+        private set
 
-    val patchService: PatchService = PatchService(context)
+    @Volatile
+    var patchService: PatchService = PatchService(context)
+        private set
 
-    val signatureStore: SignatureStore = SignatureStore(context)
+    @Volatile
+    var signatureStore: SignatureStore = SignatureStore(context)
+        private set
 
-    val historyStore: PatchHistoryStore = PatchHistoryStore(context)
+    @Volatile
+    var historyStore: PatchHistoryStore = PatchHistoryStore(context)
+        private set
 
     val selectionStore: UserSelectionStore = UserSelectionStore(context)
 
-    val userPackages: UserPackages = UserPackages(commands, context.packageManager)
+    @Volatile
+    var userPackages: UserPackages = UserPackages(commands, context.packageManager)
+        private set
 
-    val scopeWriter: ScopeFileWriter = ScopeFileWriter(context, this)
+    @Volatile
+    var scopeWriter: ScopeFileWriter = ScopeFileWriter(context, this)
+        private set
 
-    val installer: SilentInstaller = SilentInstaller(context, this)
+    @Volatile
+    var installer: SilentInstaller = SilentInstaller(context, this)
+        private set
 
     fun scopeStoreOf(userId: Int): ScopeStore = ScopeStore(context, userId)
+
+    private fun refreshLocale() {
+        val localized = AppLanguage.localizedContext(baseContext)
+        context = localized
+        files = ShellFiles(localized, registry)
+        commands = ShellCommands(localized, registry)
+        repoStore = RepoStore(localized)
+        backupArchive = BackupArchive(localized)
+        exportStore = ExportStore(localized)
+        patchService = PatchService(localized)
+        signatureStore = SignatureStore(localized)
+        historyStore = PatchHistoryStore(localized)
+        userPackages = UserPackages(commands, localized.packageManager)
+        scopeWriter = ScopeFileWriter(localized, this)
+        installer = SilentInstaller(localized, this)
+    }
 
     companion object {
         @Volatile
@@ -54,6 +96,10 @@ class ManagerServices(appContext: Context) {
             return synchronized(this) {
                 shared ?: ManagerServices(app).also { shared = it }
             }
+        }
+
+        fun reset() {
+            synchronized(this) { shared?.refreshLocale() }
         }
     }
 }

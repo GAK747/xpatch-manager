@@ -31,6 +31,8 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
+import io.xpatch.R
 import io.xpatch.model.ModuleInfo
 import io.xpatch.ui.components.AppIcon
 import io.xpatch.ui.components.DialogAction
@@ -47,28 +49,30 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
+@Composable
 internal fun moduleTypeText(module: ModuleInfo): String = when {
-    module.modernModule && module.legacyModule -> "新版 + 旧版"
-    module.modernModule -> "新版 API"
-    module.legacyModule -> "旧版 API"
-    else -> "未知"
+    module.modernModule && module.legacyModule -> stringResource(R.string.module_type_both)
+    module.modernModule -> stringResource(R.string.module_type_modern)
+    module.legacyModule -> stringResource(R.string.module_type_legacy)
+    else -> stringResource(R.string.scope_unknown)
 }
 
+@Composable
 internal fun moduleInfoRows(module: ModuleInfo): List<Pair<String, String>> {
     val rows = mutableListOf<Pair<String, String>>()
-    rows.add("包名" to module.packageName)
-    rows.add("版本" to module.versionName.ifBlank { "未设置" })
-    rows.add("类型" to moduleTypeText(module))
-    rows.add("API 级别" to if (module.apiLevel > 0) module.apiLevel.toString() else "未声明")
-    rows.add("自动选择" to "API " + module.autoApiLevel)
+    rows.add(stringResource(R.string.module_row_package) to module.packageName)
+    rows.add(stringResource(R.string.module_row_version) to module.versionName.ifBlank { stringResource(R.string.settings_not_set) })
+    rows.add(stringResource(R.string.module_row_type) to moduleTypeText(module))
+    rows.add(stringResource(R.string.module_row_api_level) to if (module.apiLevel > 0) module.apiLevel.toString() else stringResource(R.string.scope_version_undeclared))
+    rows.add(stringResource(R.string.module_row_auto_select) to "API " + module.autoApiLevel)
     if (module.availableApiLevels.isNotEmpty()) {
-        rows.add("可用 API" to module.availableApiLevels.joinToString(" / ") { "API " + it })
+        rows.add(stringResource(R.string.module_row_available_api) to module.availableApiLevels.joinToString(" / ") { "API " + it })
     }
     rows.add(
-        "推荐应用" to when {
-            module.recommendedLabels.isNotEmpty() -> module.recommendedLabels.joinToString("、")
-            module.missingRecommended.isNotEmpty() -> "均未安装"
-            else -> "无"
+        stringResource(R.string.module_row_recommended_apps) to when {
+            module.recommendedLabels.isNotEmpty() -> module.recommendedLabels.joinToString(stringResource(R.string.list_sep))
+            module.missingRecommended.isNotEmpty() -> stringResource(R.string.module_recommended_none_installed)
+            else -> stringResource(R.string.module_recommended_none)
         },
     )
     return rows
@@ -123,7 +127,7 @@ internal fun ModuleHeader(module: ModuleInfo, metaLine: String? = null) {
 }
 
 @Composable
-internal fun ModuleInfoCard(module: ModuleInfo, title: String = "模块信息") {
+internal fun ModuleInfoCard(module: ModuleInfo, title: String = stringResource(R.string.module_info_title)) {
     var missingOpen by remember(module.packageName) { mutableStateOf(false) }
     GroupHeader(title)
     MiuixCard(
@@ -168,7 +172,7 @@ private fun MissingEntryRow(count: Int, onClick: () -> Unit, modifier: Modifier 
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            "查看 " + count + " 个未安装的推荐应用",
+            stringResource(R.string.module_missing_entry, count),
             style = MiuixTheme.textStyles.footnote1,
             color = primary,
             modifier = Modifier.weight(1f),
@@ -186,8 +190,8 @@ private fun MissingEntryRow(count: Int, onClick: () -> Unit, modifier: Modifier 
 private fun MissingRecommendedDialog(packages: List<String>, onDismiss: () -> Unit) {
     XPatchDialog(
         onDismiss = onDismiss,
-        title = "未安装的推荐应用",
-        actions = listOf(DialogAction("知道了", onClick = onDismiss)),
+        title = stringResource(R.string.module_missing_title),
+        actions = listOf(DialogAction(stringResource(R.string.dialog_know_it), onClick = onDismiss)),
     ) {
         Column(
             Modifier
@@ -210,7 +214,7 @@ private fun MissingRecommendedDialog(packages: List<String>, onDismiss: () -> Un
 @Composable
 internal fun ModuleIntro(module: ModuleInfo) {
     if (module.description.isBlank()) return
-    GroupHeader("模块简介")
+    GroupHeader(stringResource(R.string.module_intro_title))
     Text(
         module.description,
         style = MiuixTheme.textStyles.body2,

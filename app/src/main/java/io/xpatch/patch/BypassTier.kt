@@ -1,21 +1,22 @@
 package io.xpatch.patch
 
+import io.xpatch.R
 import io.xpatch.data.SettingsStore
 
 enum class BypassTier(
     val key: String,
     val level: Int,
-    val label: String,
+    val labelRes: Int,
     val needsSource: Boolean,
 ) {
-    NONE("none", 3, "无过签", false),
-    NO_SOURCE("nosource", 0, "无 source 过签", false),
-    BASIC("basic", 3, "基础过签", false),
-    STRICT("strict", 2, "严格过签", false),
-    FILE("file", 2, "文件层过签", true),
-    SECCOMP("seccomp", 1, "原生重定向", true),
-    PLT("plt", 4, "GOT 重定向", true),
-    EXTREME("extreme", 3, "最高档三层叠加", true),
+    NONE("none", 3, R.string.bypass_tier_none, false),
+    NO_SOURCE("nosource", 0, R.string.bypass_tier_no_source, false),
+    BASIC("basic", 3, R.string.bypass_tier_basic, false),
+    STRICT("strict", 2, R.string.bypass_tier_strict, false),
+    FILE("file", 2, R.string.bypass_tier_file, true),
+    SECCOMP("seccomp", 1, R.string.bypass_tier_seccomp, true),
+    PLT("plt", 4, R.string.bypass_tier_plt, true),
+    EXTREME("extreme", 3, R.string.bypass_tier_extreme, true),
     ;
 
     companion object {
@@ -31,6 +32,5 @@ enum class BypassTier(
             return BASIC
         }
 
-        fun labelOf(key: String): String = entries.firstOrNull { it.key == key }?.label ?: key
     }
 }

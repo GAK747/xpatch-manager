@@ -1,6 +1,7 @@
 package io.xpatch.data
 
 data class CrashField(
+    val key: String,
     val label: String,
     val value: String,
 )

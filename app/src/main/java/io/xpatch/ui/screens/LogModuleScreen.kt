@@ -29,9 +29,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import io.xpatch.R
 import io.xpatch.data.RuntimeLogStore
 import io.xpatch.ui.components.BottomSheet
 import io.xpatch.ui.components.EmptyState
@@ -103,16 +105,16 @@ internal fun LogModuleScreen(
         SearchField(
             value = state.query,
             onValueChange = { state.query = it },
-            placeholder = "搜索日志",
+            placeholder = stringResource(R.string.logs_search_placeholder),
         )
         if (filtered.isEmpty()) {
             EmptyState(
-                text = if (state.filterActive) "当前筛选下无日志" else "暂无日志",
+                text = stringResource(if (state.filterActive) R.string.logmod_no_log_filtered else R.string.logmod_no_log),
                 icon = Icons.Rounded.BugReport,
             ) {
                 if (state.filterActive) {
                     MiuixTextButton(
-                        text = "重置筛选",
+                        text = stringResource(R.string.logs_reset_filters),
                         onClick = { state.reset() },
                         colors = ButtonDefaults.textButtonColors(
                             color = Color.Transparent,
@@ -175,7 +177,7 @@ private fun ModuleSummaryCard(
                 )
                 Spacer(Modifier.width(Space.s))
                 XpTag(
-                    text = if (framework) "框架层" else "模块层",
+                    text = stringResource(if (framework) R.string.logs_layer_framework else R.string.logs_layer_module),
                     color = if (framework) {
                         MiuixTheme.colorScheme.onSurfaceVariantSummary
                     } else {
@@ -198,7 +200,7 @@ private fun ModuleSummaryCard(
                 ) {
                     Icon(
                         Icons.Rounded.Tune,
-                        contentDescription = "筛选日志",
+                        contentDescription = stringResource(R.string.logmod_filter_cd),
                         modifier = Modifier.size(IconSize.medium),
                         tint = if (filterActive || sortChanged) {
                             MiuixTheme.colorScheme.primary
@@ -210,21 +212,21 @@ private fun ModuleSummaryCard(
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    targets.joinToString("、"),
+                    targets.joinToString(stringResource(R.string.list_sep)),
                     style = MiuixTheme.textStyles.footnote2.copy(fontFamily = FontFamily.Monospace),
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     modifier = Modifier.weight(1f),
                 )
                 Spacer(Modifier.width(Space.s))
                 Text(
-                    if (filteredCount == total) countText(total) + " 条"
-                    else countText(filteredCount) + " / " + countText(total) + " 条",
+                    if (filteredCount == total) stringResource(R.string.logs_count_suffix_n, countText(total))
+                    else countText(filteredCount) + " / " + stringResource(R.string.logs_count_suffix_n, countText(total)),
                     style = MiuixTheme.textStyles.footnote2.tabularNumbers(),
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
                 if (filterActive) {
                     MiuixTextButton(
-                        text = "重置",
+                        text = stringResource(R.string.logmod_reset),
                         onClick = onReset,
                         colors = ButtonDefaults.textButtonColors(
                             color = Color.Transparent,
@@ -283,14 +285,14 @@ internal fun LogDetailFilterPanel(
 ) {
     BottomSheet(
         onDismiss = onDismiss,
-        header = { SheetHeader(title = "筛选日志", onReset = onReset, onDismiss = onDismiss) },
+        header = { SheetHeader(title = stringResource(R.string.logmod_filter_title), onReset = onReset, onDismiss = onDismiss) },
     ) {
         Spacer(Modifier.height(Space.s))
-        FilterLabel("时间顺序")
+        FilterLabel(stringResource(R.string.logmod_filter_time_order))
         Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
             TimeOrder.entries.forEach { order ->
                 FilterChip(
-                    label = order.label,
+                    label = stringResource(order.labelRes),
                     count = null,
                     selected = state.timeOrder == order,
                     onClick = { state.timeOrder = order },
@@ -298,10 +300,10 @@ internal fun LogDetailFilterPanel(
             }
         }
         Spacer(Modifier.height(Space.l))
-        FilterLabel("按日期")
+        FilterLabel(stringResource(R.string.logmod_filter_by_date))
         FlowRowCompat {
             FilterChip(
-                label = "全部",
+                label = stringResource(R.string.logs_level_all_short),
                 count = null,
                 selected = state.day == null,
                 onClick = { state.day = null },

@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
+import io.xpatch.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -61,7 +62,7 @@ class ExportStore(private val context: Context) {
                 parent,
                 mime,
                 fileName,
-            ) ?: error("无法在目标目录创建文件")
+            ) ?: error(context.getString(R.string.export_error_create_file))
 
             var written = 0L
             runCatching {
@@ -75,7 +76,7 @@ class ExportStore(private val context: Context) {
                             read = input.read(buffer)
                         }
                     }
-                } ?: error("无法写入目标文件")
+                } ?: error(context.getString(R.string.export_error_write_file))
             }.onFailure {
                 runCatching { DocumentsContract.deleteDocument(context.contentResolver, target) }
                 throw it

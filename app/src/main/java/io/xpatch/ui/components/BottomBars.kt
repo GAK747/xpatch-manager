@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -52,7 +53,7 @@ internal fun TabContent(tab: Tab, tint: Color, selected: Boolean) {
         tint = tint,
     )
     Text(
-        text = tab.label,
+        text = stringResource(tab.labelRes),
         color = tint,
         textAlign = TextAlign.Center,
         fontSize = NavigationBarDefaults.LabelFontSize,

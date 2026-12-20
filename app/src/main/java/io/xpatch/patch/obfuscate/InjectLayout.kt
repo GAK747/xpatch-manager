@@ -1,5 +1,7 @@
 package io.xpatch.patch.obfuscate
 
+import android.content.Context
+import io.xpatch.R
 import org.json.JSONObject
 import java.security.SecureRandom
 
@@ -66,6 +68,7 @@ data class InjectLayout(
         private val HEX = "0123456789abcdef"
 
         fun generate(
+            context: Context,
             entries: List<Pair<String, Long>>,
             bootDex: String,
             includeSource: Boolean,
@@ -109,7 +112,7 @@ data class InjectLayout(
                     seed = seed,
                 )
             }
-            error("无法生成与输入包不冲突的条目名")
+            error(context.getString(R.string.layout_error_no_free_name))
         }
 
         fun fromConfig(jsonText: String): InjectLayout? {
@@ -190,7 +193,6 @@ class InjectedEntrySet(
 
     fun isEmbeddedSource(name: String): Boolean = name == sourceEntry || legacyEmbeddedSource(name)
 }
-
 
 
 

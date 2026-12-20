@@ -150,7 +150,7 @@ internal fun HomeScreen(
                     item(key = "guard:" + event.key) {
                         SwipeableNotificationBanner(
                             icon = Icons.Rounded.Warning,
-                            title = stringResource(R.string.home_guard_title, event.appLabel, event.moduleLabel)
+                            title = stringResource(R.string.home_guard_title, event.appLabel, event.moduleLabel),
                             subtitle = if (event.scopeWritten) stringResource(R.string.home_guard_scope_written) else stringResource(R.string.home_guard_scope_write_failed),
                             onClick = { guardTargetKey = event.key },
                             onDismiss = { ModuleGuardStore.dismiss(context, event.appPackage, event.modulePackage) },
@@ -195,7 +195,7 @@ internal fun HomeScreen(
                         }
                     }
                     item {
-                        GroupHeader(stringResource(R.string.home_packed_apps, apps.size, UserDirectory.labelOf(viewUser)))
+                        GroupHeader(stringResource(R.string.home_packed_apps, apps.size, UserDirectory.labelOf(context, viewUser)))
                     }
                     if (apps.isNotEmpty()) {
                         item {
@@ -286,10 +286,11 @@ private fun RestartDetailDialog(
     onIgnore: () -> Unit,
     onRestart: () -> Unit,
 ) {
+    val context = LocalContext.current
     val name = if (request.userId == UserDirectory.currentUserId()) {
         request.label
     } else {
-        request.label + " · " + UserDirectory.labelOf(request.userId)
+        request.label + " · " + UserDirectory.labelOf(context, request.userId)
     }
     XPatchDialog(
         onDismiss = onDismiss,
@@ -456,6 +457,7 @@ private fun AppEntry(
     val scope = rememberCoroutineScope()
     val showMessage = rememberShowMessage()
     var menuOpen by remember { mutableStateOf(false) }
+    val copiedPackageText = stringResource(R.string.home_copied_package, app.packageName)
 
     val versionLine = if (app.versionCode > 0) {
         "${app.versionName} (${app.versionCode}) · ${stringResource(R.string.home_modules_count, moduleCount)}"
@@ -504,7 +506,7 @@ private fun AppEntry(
                                             ClipEntry(ClipData.newPlainText("XPatch", app.packageName)),
                                         )
                                     }
-                                    showMessage(stringResource(R.string.home_copied_package, app.packageName))
+                                    showMessage(copiedPackageText)
                                 }
                             }
                         },

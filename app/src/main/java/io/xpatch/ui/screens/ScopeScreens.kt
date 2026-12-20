@@ -42,9 +42,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import io.xpatch.R
 import io.xpatch.data.ModuleApiStore
 import io.xpatch.data.UserDirectory
 import io.xpatch.data.XpUser
@@ -108,11 +111,11 @@ internal fun ModuleScopeScreen(
                 metaLine = moduleMetaLine(
                     "v" + module.versionName,
                     "API " + module.apiLevel,
-                    "已选择 $selectedCount 个应用",
+                    stringResource(R.string.scope_selected_apps, selectedCount),
                 ),
             )
         }
-        item { GroupHeader("应用") }
+        item { GroupHeader(stringResource(R.string.scope_group_apps)) }
         if (users.size > 1) {
             item {
                 UserTabs(
@@ -126,7 +129,7 @@ internal fun ModuleScopeScreen(
             }
         }
         if (apps.isEmpty()) {
-            item { EmptyState("暂无已打包应用") }
+            item { EmptyState(stringResource(R.string.scope_no_patched_apps)) }
         } else {
             item {
                 MiuixCard(
@@ -201,15 +204,15 @@ internal fun AppScopeScreen(
 ) {
     val background = MiuixTheme.colorScheme.background
     val clipboard = LocalClipboard.current
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val showMessage = rememberShowMessage()
-    val sortOptions = remember {
-        listOf(
-            SortOption("0", "默认"),
-            SortOption("1", "名称"),
-            SortOption("2", "首字母"),
-        )
-    }
+    val copiedPackageText = stringResource(R.string.logs_copied_entry, app.packageName)
+    val sortOptions = listOf(
+        SortOption("0", stringResource(R.string.scope_sort_default)),
+        SortOption("1", stringResource(R.string.scope_sort_name)),
+        SortOption("2", stringResource(R.string.scope_sort_letter)),
+    )
     val collator = remember { Collator.getInstance(Locale.CHINA) }
     val enabledFlags = modules.associate { it.packageName to inScope(it) }
     val recommendedFlags = modules.associate { it.packageName to (app.packageName in it.recommendedApps) }
@@ -305,7 +308,7 @@ internal fun AppScopeScreen(
                         }
                         Spacer(Modifier.height(Space.xxs))
                         Text(
-                            app.versionName.ifBlank { "未声明" } + " (${app.versionCode})" +
+                            app.versionName.ifBlank { stringResource(R.string.scope_version_undeclared) } + " (${app.versionCode})" +
                                 if (meta?.apkSize != null) " · ${meta.apkSize}" else "",
                             style = MiuixTheme.textStyles.footnote1,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -321,7 +324,7 @@ internal fun AppScopeScreen(
                                         ClipEntry(ClipData.newPlainText("XPatch", app.packageName)),
                                     )
                                 }
-                                showMessage("已复制 " + app.packageName)
+                                showMessage(copiedPackageText)
                             },
                         )
                     }
@@ -336,25 +339,25 @@ internal fun AppScopeScreen(
                 ) {
                     QuickActionTile(
                         icon = Icons.Rounded.PlayArrow,
-                        label = "启动",
+                        label = stringResource(R.string.scope_action_launch),
                         onClick = onLaunch,
                         modifier = Modifier.weight(1f),
                     )
                     QuickActionTile(
                         icon = Icons.Rounded.Stop,
-                        label = "停止",
+                        label = stringResource(R.string.scope_action_stop),
                         onClick = onForceStop,
                         modifier = Modifier.weight(1f),
                     )
                     QuickActionTile(
                         icon = Icons.Rounded.Refresh,
-                        label = "重启",
+                        label = stringResource(R.string.scope_action_restart),
                         onClick = onRestart,
                         modifier = Modifier.weight(1f),
                     )
                     QuickActionTile(
                         icon = Icons.Rounded.BugReport,
-                        label = "日志",
+                        label = stringResource(R.string.tab_logs),
                         onClick = onViewLogs,
                         modifier = Modifier.weight(1f),
                     )
@@ -369,7 +372,7 @@ internal fun AppScopeScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        "应用详情与维护 · ${app.enabledModules} 个模块生效",
+                        stringResource(R.string.scope_app_details_line, app.enabledModules),
                         style = MiuixTheme.textStyles.footnote1,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         modifier = Modifier.weight(1f),
@@ -378,7 +381,7 @@ internal fun AppScopeScreen(
                     )
                     Icon(
                         imageVector = if (detailsExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                        contentDescription = if (detailsExpanded) "收起" else "展开",
+                        contentDescription = stringResource(if (detailsExpanded) R.string.config_collapse else R.string.config_expand),
                         tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         modifier = Modifier.size(IconSize.medium),
                     )
@@ -386,22 +389,22 @@ internal fun AppScopeScreen(
 
                 AnimatedVisibility(visible = detailsExpanded) {
                     Column(Modifier.fillMaxWidth()) {
-                        DetailRow("版本号", app.versionName.ifBlank { "未声明" } + "(${app.versionCode})")
-                        DetailRow("安装时间", meta?.installTime ?: "未知")
-                        DetailRow("大小", meta?.apkSize ?: "未知")
-                        DetailRow("内核", runtimeLabel(app))
-                        DetailRow("模块", "${app.enabledModules} 个生效")
+                        DetailRow(stringResource(R.string.config_version_name), app.versionName.ifBlank { stringResource(R.string.scope_version_undeclared) } + "(${app.versionCode})")
+                        DetailRow(stringResource(R.string.scope_install_time), meta?.installTime ?: stringResource(R.string.scope_unknown))
+                        DetailRow(stringResource(R.string.scope_size), meta?.apkSize ?: stringResource(R.string.scope_unknown))
+                        DetailRow(stringResource(R.string.scope_kernel), runtimeLabel(app))
+                        DetailRow(stringResource(R.string.scope_modules), stringResource(R.string.scope_module_effective_count, app.enabledModules))
                         if (users.size > 1) {
-                            DetailRow("用户", UserDirectory.labelOf(viewUser))
+                            DetailRow(stringResource(R.string.scope_user), UserDirectory.labelOf(context, viewUser))
                         }
                         if (app.apkPath.isNotBlank()) {
-                            DetailRow("安装路径", app.apkPath)
+                            DetailRow(stringResource(R.string.scope_install_path), app.apkPath)
                         }
                         Spacer(Modifier.height(Space.s))
-                        ActionRow("优化启动速度", onDexopt, dexoptBlockReason, enabled = dexoptBlockReason == null)
-                        ActionRow("应用信息", onAppInfo)
-                        ActionRow("更新内核", onUpdateCore)
-                        ActionRow("还原应用", onRestore)
+                        ActionRow(stringResource(R.string.scope_action_dexopt), onDexopt, dexoptBlockReason, enabled = dexoptBlockReason == null)
+                        ActionRow(stringResource(R.string.scope_action_app_info), onAppInfo)
+                        ActionRow(stringResource(R.string.scope_action_update_core), onUpdateCore)
+                        ActionRow(stringResource(R.string.scope_action_restore), onRestore)
                     }
                 }
             }
@@ -422,7 +425,7 @@ internal fun AppScopeScreen(
                 ) {
                     Box(Modifier.weight(1f)) {
                         SearchField(
-                            query, onQueryChange, "搜索模块 / 包名",
+                            query, onQueryChange, stringResource(R.string.scope_search_placeholder),
                             outsidePadding = PaddingValues(horizontal = PagePad.gutter),
                         )
                     }
@@ -440,7 +443,7 @@ internal fun AppScopeScreen(
                             ) {
                                 Icon(
                                     Icons.AutoMirrored.Rounded.Sort,
-                                    contentDescription = "排序",
+                                    contentDescription = stringResource(R.string.repo_sort_cd),
                                     modifier = Modifier.size(IconSize.medium),
                                     tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
                                 )
@@ -457,9 +460,9 @@ internal fun AppScopeScreen(
                     Box(Modifier.weight(1f)) {
                         GroupHeader(
                             if (query.isNotBlank() || scopeFilter != 0) {
-                                "${listed.size} 个匹配模块"
+                                stringResource(R.string.scope_matched_modules, listed.size)
                             } else {
-                                "全部模块 ${listed.size} 个"
+                                stringResource(R.string.scope_all_modules, listed.size)
                             },
                         )
                     }
@@ -482,9 +485,9 @@ internal fun AppScopeScreen(
         }
 
         if (modules.isEmpty()) {
-            item { EmptyState("暂无已安装模块", icon = Icons.Rounded.Extension) }
+            item { EmptyState(stringResource(R.string.scope_no_installed_module), icon = Icons.Rounded.Extension) }
         } else if (listed.isEmpty()) {
-            item { EmptyState("无匹配模块", icon = Icons.Rounded.Extension) }
+            item { EmptyState(stringResource(R.string.scope_no_matched_module), icon = Icons.Rounded.Extension) }
         } else if (sort == 2) {
             val groups = listed.groupBy { letterOf(it.label) }
                 .toList()
@@ -617,7 +620,7 @@ private fun ScopeModuleRow(
                 if (recommended) {
                     Spacer(Modifier.width(Space.s))
                     XpTag(
-                        text = "推荐",
+                        text = stringResource(R.string.scope_recommended_tag),
                         color = MiuixTheme.colorScheme.onTertiaryContainer,
                         container = MiuixTheme.colorScheme.tertiaryContainer,
                     )
@@ -638,7 +641,7 @@ private fun ScopeModuleRow(
             if (levels.isEmpty()) {
                 Spacer(Modifier.height(Space.xs))
                 Text(
-                    "API 未识别",
+                    stringResource(R.string.scope_api_unrecognized),
                     style = MiuixTheme.textStyles.footnote1,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     modifier = Modifier.padding(horizontal = Space.s, vertical = Space.s),
@@ -665,7 +668,7 @@ private fun ScopeModuleRow(
                         Spacer(Modifier.width(Space.xxs))
                         Icon(
                             Icons.Rounded.ExpandMore,
-                            contentDescription = "选择 API",
+                            contentDescription = stringResource(R.string.scope_select_api_cd),
                             tint = MiuixTheme.colorScheme.primary,
                             modifier = Modifier.size(IconSize.small),
                         )
@@ -678,7 +681,7 @@ private fun ScopeModuleRow(
                             levels.forEachIndexed { index, level ->
                                 DropdownImpl(
                                     text = if (level == levels.firstOrNull()) {
-                                        "API $level · 最高"
+                                        stringResource(R.string.scope_api_highest, level)
                                     } else {
                                         "API $level"
                                     },
@@ -707,11 +710,12 @@ private fun ScopeModuleRow(
 
 private const val LATEST_RUNTIME_VERSION = 43
 
+@Composable
 internal fun runtimeLabel(app: AppInfo): String {
-    if (app.runtimeVersion <= 0) return "未打包"
-    val core = app.hookCore ?: "未知"
+    if (app.runtimeVersion <= 0) return stringResource(R.string.scope_runtime_unpatched)
+    val core = app.hookCore ?: stringResource(R.string.scope_unknown)
     val version = "v" + app.runtimeVersion
-    return if (app.runtimeVersion < LATEST_RUNTIME_VERSION) "$core $version（旧）" else "$core $version"
+    return if (app.runtimeVersion < LATEST_RUNTIME_VERSION) stringResource(R.string.scope_runtime_outdated, core, version) else "$core $version"
 }
 
 @Composable
@@ -760,7 +764,7 @@ private fun ScopeFilterRow(
     recommended: Int,
     onSelect: (Int) -> Unit,
 ) {
-    val labels = listOf("全部 $total", "已启用 $enabled", "推荐 $recommended")
+    val labels = listOf(stringResource(R.string.scope_filter_all, total), stringResource(R.string.scope_filter_enabled, enabled), stringResource(R.string.scope_filter_recommended, recommended))
     Row(
         Modifier
             .fillMaxWidth()

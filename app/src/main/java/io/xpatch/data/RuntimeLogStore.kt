@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Build
 import android.os.Environment
 import android.os.ParcelFileDescriptor
+import io.xpatch.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -21,13 +22,14 @@ import java.util.Locale
 class RuntimeLogStore(
     val userId: Int = UserDirectory.currentUserId(),
     pfdReader: ((String) -> ParcelFileDescriptor?)? = null,
-    context: Context? = null,
+    context: Context,
 ) {
 
     private val privilegedReader: ((String) -> ParcelFileDescriptor?)? = pfdReader
 
-    private val accessChecker: (() -> Boolean)? =
-        context?.let { ctx -> { PermissionCenter.storageAccessGranted(ctx) } }
+    private val appContext: Context = AppLanguage.localizedContext(context.applicationContext)
+
+    private val accessChecker: () -> Boolean = { PermissionCenter.storageAccessGranted(appContext) }
 
     val isCurrentUser: Boolean get() = userId == UserDirectory.currentUserId()
 
@@ -141,8 +143,7 @@ class RuntimeLogStore(
         fun read(command: String): String?
     }
 
-    fun hasAccess(): Boolean = accessChecker?.invoke()
-        ?: (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager())
+    fun hasAccess(): Boolean = accessChecker()
 
     fun openCursor(targets: Collection<String>): LogCursor {
         val failures = ArrayList<Failure>()
@@ -600,7 +601,7 @@ class RuntimeLogStore(
                     if (pkg != null && pkg.contains('.')) apps += pkg
                 }
             } else {
-                chunk.forEach { addFailure(failures, it, "shell 删除失败") }
+                chunk.forEach { addFailure(failures, it, appContext.getString(R.string.runtime_log_shell_delete_failed)) }
             }
         }
         ClearResult(deletedFiles = deleted, affectedApps = apps.size, failed = failures.toList())
@@ -910,7 +911,7 @@ class RuntimeLogStore(
     private fun logRootFor(target: String): File = File(dataRoot(), target)
 
     private fun childrenOf(dir: File, failures: MutableCollection<Failure>): Array<File>? =
-        runCatching { dir.listFiles() ?: error("无法列出目录") }.getOrElse {
+        runCatching { dir.listFiles() ?: error(appContext.getString(R.string.runtime_log_list_dir_failed)) }.getOrElse {
             addFailure(failures, dir.absolutePath, reasonOf(it))
             null
         }
@@ -918,7 +919,7 @@ class RuntimeLogStore(
     private fun logFilesOf(dir: File, failures: MutableCollection<Failure>): List<File>? =
         runCatching {
             dir.listFiles { file -> file.isFile && file.name.endsWith(LOG_SUFFIX) }
-                ?: error("无法列出目录")
+                ?: error(appContext.getString(R.string.runtime_log_list_dir_failed))
         }.getOrElse {
             addFailure(failures, dir.absolutePath, reasonOf(it))
             null

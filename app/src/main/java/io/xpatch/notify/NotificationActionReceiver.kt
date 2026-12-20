@@ -3,6 +3,7 @@ package io.xpatch.notify
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import io.xpatch.data.AppLanguage
 import io.xpatch.data.DownloadCenter
 import io.xpatch.data.RestartCenter
 import io.xpatch.data.UserDirectory
@@ -10,7 +11,7 @@ import io.xpatch.data.UserDirectory
 class NotificationActionReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
-        val app = context.applicationContext
+        val app = AppLanguage.localizedContext(context.applicationContext)
         when (intent.action) {
             AppNotifications.ACTION_RESTART_APP -> {
                 val packageName = intent.getStringExtra(AppNotifications.EXTRA_PACKAGE).orEmpty()

@@ -80,8 +80,6 @@ import top.yukonga.miuix.kmp.window.WindowListPopup
 
 internal const val NO_SIGN_ID = "__no_sign__"
 
-private val NO_SIGN_PROFILE = SignatureStore.Profile(id = NO_SIGN_ID, name = "不签名", kind = SignatureStore.Kind.BUILTIN)
-
 private data class BypassMode(
 	    val key: String,
 	    val nameKey: Int,
@@ -186,6 +184,8 @@ internal fun ConfigScreen(
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     val showMessage = rememberShowMessage()
+    val copiedPackageText = stringResource(R.string.config_copied_package, packageName)
+    val copiedArtifactPathText = stringResource(R.string.config_copied_artifact_path)
     val estimatedSize = remember(context, sourceSize) { estimateApkSize(context, sourceSize) }
     val selectedProfile = when {
         injectSignature || forceOverwrite -> signatures.firstOrNull { it.id == defaultSignatureId }
@@ -228,7 +228,7 @@ internal fun ConfigScreen(
             scope.launch {
                 clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("XPatch", packageName)))
             }
-            showMessage(stringResource(R.string.config_copied_package, packageName))
+            showMessage(copiedPackageText)
         }
         LazyColumn(
             Modifier.weight(1f),
@@ -249,7 +249,7 @@ internal fun ConfigScreen(
                                         ClipEntry(ClipData.newPlainText("XPatch", reusable.apkPath)),
                                     )
                                 }
-                                showMessage(stringResource(R.string.config_copied_artifact_path))
+                                showMessage(copiedArtifactPathText)
                             }
                             .padding(horizontal = PagePad.content, vertical = Space.m),
                         verticalAlignment = Alignment.CenterVertically,
@@ -300,7 +300,7 @@ internal fun ConfigScreen(
                                     users.forEachIndexed { index, user ->
                                         val selected = user.id in targetUsers
                                         DropdownImpl(
-                                            item = DropdownItem(text = user.label, summary = user.subtitle),
+                                            item = DropdownItem(text = user.label(context), summary = user.subtitle(context)),
                                             optionSize = users.size,
                                             isSelected = selected,
                                             index = index,
@@ -378,7 +378,7 @@ internal fun ConfigScreen(
                         selectedId = if (selectedProfile != null) defaultSignatureId else NO_SIGN_ID,
                         allowNoSign = !forceOverwrite,
                         onSelect = { profile ->
-                            if (profile.id == NO_SIGN_ID) {
+                            if (profile == null) {
                                 injectSignature = false
                             } else {
                                 injectSignature = true
@@ -561,7 +561,7 @@ private fun SignatureRow(
     signatures: List<SignatureStore.Profile>,
     selectedId: String,
     allowNoSign: Boolean = true,
-    onSelect: (SignatureStore.Profile) -> Unit,
+    onSelect: (SignatureStore.Profile?) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
     val selectedIsNone = selectedId == NO_SIGN_ID
@@ -584,9 +584,8 @@ private fun SignatureRow(
             arrow = true,
             onClick = { expanded = true },
         )
-        val options = remember(signatures, allowNoSign) {
-            (if (allowNoSign) listOf(stringResource(R.string.config_nosign_profile_name)) else emptyList<String>()) + signatures.map { it.name }
-        }
+        val noSignLabel = stringResource(R.string.config_nosign_profile_name)
+        val options = if (allowNoSign) listOf(noSignLabel) + signatures.map { it.name } else signatures.map { it.name }
         WindowListPopup(
             show = expanded,
             onDismissRequest = { expanded = false },
@@ -610,7 +609,7 @@ private fun SignatureRow(
                         onSelectedIndexChange = {
                             expanded = false
                             if (index < offset) {
-                                onSelect(NO_SIGN_PROFILE)
+                                onSelect(null)
                             } else {
                                 signatures.getOrNull(index - offset)?.let(onSelect)
                             }

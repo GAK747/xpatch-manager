@@ -1,5 +1,7 @@
 package io.xpatch.patch
 
+import android.content.Context
+import io.xpatch.R
 import java.io.File
 import java.util.UUID
 
@@ -8,21 +10,22 @@ internal object ApkStaging {
     const val STALE_AFTER_MS = 24L * 60L * 60L * 1000L
     private const val STAGING_SUFFIX = ".staging"
 
-    fun prepare(outputDir: File, target: File, now: Long = System.currentTimeMillis()): File {
+    fun prepare(context: Context, outputDir: File, target: File, now: Long = System.currentTimeMillis()): File {
         val directory = directory(outputDir)
         check(directory.isDirectory || directory.mkdirs() || directory.isDirectory) {
-            "无法创建暂存目录：${directory.absolutePath}"
+            context.getString(R.string.staging_error_create_dir, directory.absolutePath)
         }
         cleanupDirectory(directory, now, STALE_AFTER_MS)
         return File(directory, ".${target.name}.${UUID.randomUUID()}$STAGING_SUFFIX")
     }
 
     fun cleanup(
+        context: Context,
         outputDir: File,
         now: Long = System.currentTimeMillis(),
         staleAfterMs: Long = STALE_AFTER_MS,
     ): Int {
-        require(staleAfterMs >= 0) { "暂存保留时间不能为负数" }
+        require(staleAfterMs >= 0) { context.getString(R.string.staging_error_negative_retention) }
         return cleanupDirectory(directory(outputDir), now, staleAfterMs)
     }
 

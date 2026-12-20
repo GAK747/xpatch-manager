@@ -1,6 +1,7 @@
 package io.xpatch.data
 
 import android.content.Context
+import io.xpatch.R
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -40,39 +41,41 @@ object CrashCatalog {
     fun load(context: Context): List<CrashReport> {
         val autoRemoved = CrashStore.autoRemovedNames(context)
         return CrashStore.crashFiles(context)
-            .map { file -> marked(read(file), file.name, autoRemoved) }
+            .map { file -> marked(read(context, file), file.name, autoRemoved) }
             .sortedByDescending { timeOf(it) }
     }
 
     private fun marked(report: CrashReport, name: String, autoRemoved: Set<String>): CrashReport =
         if (autoRemoved.contains(name)) report.copy(autoRemoved = true) else report
 
-    fun read(file: File): CrashReport {
+    fun read(context: Context, file: File): CrashReport = read(file) { context.getString(it) }
+
+    fun read(file: File, strings: (Int) -> String): CrashReport {
         val path = file.path
         if (file.length() > MAX_RECORD_BYTES) {
-            return CrashReport(path, timeOfPath(path), "unreadable", "无法解析", emptyList(), "",
+            return CrashReport(path, timeOfPath(path), "unreadable", strings(R.string.crash_kind_unreadable), emptyList(), "",
                 false, "record too large")
         }
         val text = runCatching { file.readText(Charsets.UTF_8) }.getOrElse { error ->
-            return CrashReport(path, timeOfPath(path), "unreadable", "无法读取", emptyList(), "",
-                false, "读取失败：" + (error.message ?: "未知错误"))
+            return CrashReport(path, timeOfPath(path), "unreadable", strings(R.string.crash_title_unreadable_file), emptyList(), "",
+                false, format(strings, R.string.crash_read_failed, error.message ?: strings(R.string.error_unknown)))
         }
         if (!file.name.endsWith(XCR_SUFFIX)) {
-            return CrashReport(path, timeOfPath(path), "text", "文本记录", emptyList(), text, true)
+            return CrashReport(path, timeOfPath(path), "text", strings(R.string.crash_kind_text), emptyList(), text, true)
         }
-        return parseXcr(text, path)
+        return parseXcr(strings, text, path)
     }
 
-    private fun parseXcr(text: String, path: String): CrashReport {
+    private fun parseXcr(strings: (Int) -> String, text: String, path: String): CrashReport {
         val all = text.trimEnd('\n').split("\n")
         if (all.size < 3 || all[all.size - 1] != "XCR1-END") {
-            return CrashReport(path, timeOfPath(path), "unreadable", "无法解析", emptyList(), "",
+            return CrashReport(path, timeOfPath(path), "unreadable", strings(R.string.crash_kind_unreadable), emptyList(), "",
                 false, "missing end marker")
         }
         val lengthLine = all[all.size - 2]
         val crcLine = all[all.size - 3]
         if (!lengthLine.startsWith("bytes=") || !crcLine.startsWith("crc32=")) {
-            return CrashReport(path, timeOfPath(path), "unreadable", "无法解析", emptyList(), "",
+            return CrashReport(path, timeOfPath(path), "unreadable", strings(R.string.crash_kind_unreadable), emptyList(), "",
                 false, "bad footer")
         }
         val lines = all.subList(0, all.size - 3)
@@ -80,23 +83,23 @@ object CrashCatalog {
         val prefixBytes = prefix.toByteArray(Charsets.UTF_8)
         val expectedLength = lengthLine.substringAfter("=").toLongOrNull()
         if (expectedLength == null || expectedLength != prefixBytes.size.toLong()) {
-            return CrashReport(path, timeOfPath(path), "unreadable", "无法解析", emptyList(), "",
+            return CrashReport(path, timeOfPath(path), "unreadable", strings(R.string.crash_kind_unreadable), emptyList(), "",
                 false, "length mismatch")
         }
         val checksum = CRC32()
         checksum.update(prefixBytes)
         val expectedCrc = crcLine.substringAfter("=").toLongOrNull(16)
         if (expectedCrc == null || expectedCrc != checksum.value) {
-            return CrashReport(path, timeOfPath(path), "unreadable", "无法解析", emptyList(), "",
+            return CrashReport(path, timeOfPath(path), "unreadable", strings(R.string.crash_kind_unreadable), emptyList(), "",
                 false, "crc mismatch")
         }
         if (lines.isEmpty() || !lines[0].startsWith("XCR1 ")) {
-            return CrashReport(path, timeOfPath(path), "unreadable", "无法解析", emptyList(), "",
+            return CrashReport(path, timeOfPath(path), "unreadable", strings(R.string.crash_kind_unreadable), emptyList(), "",
                 false, "bad magic")
         }
         val kind = lines[0].substring(5).trim()
         if (kind !in VALID_KINDS) {
-            return CrashReport(path, timeOfPath(path), "unreadable", "无法解析", emptyList(), "",
+            return CrashReport(path, timeOfPath(path), "unreadable", strings(R.string.crash_kind_unreadable), emptyList(), "",
                 false, "unknown kind")
         }
         val values = LinkedHashMap<String, String>()
@@ -108,7 +111,7 @@ object CrashCatalog {
             index++
         }
         if (index >= lines.size) {
-            return CrashReport(path, timeOfPath(path), "unreadable", "无法解析", emptyList(), "",
+            return CrashReport(path, timeOfPath(path), "unreadable", strings(R.string.crash_kind_unreadable), emptyList(), "",
                 false, "missing separator")
         }
         val body = lines.subList(index + 1, lines.size).joinToString("\n")
@@ -117,58 +120,85 @@ object CrashCatalog {
             path = path,
             timeMillis = time,
             kind = kind,
-            title = titleOf(kind, values),
-            fields = values.map { CrashField(fieldLabel(it.key), it.value) },
+            title = titleOf(strings, kind, values),
+            fields = values.map { CrashField(it.key, fieldLabel(strings, it.key), it.value) },
             body = body,
             readable = true,
         )
     }
 
-    private fun titleOf(kind: String, values: Map<String, String>): String = when (kind) {
-        "java" -> "Java 未捕获异常 · " +
-            (values["exception"]?.substringAfterLast('.') ?: "Throwable")
-        "native" -> "native 信号崩溃 · " + signalName(values["signal"]?.toLongOrNull() ?: 0L)
-        "anr" -> "ANR · 主线程无响应"
-        "exit" -> "进程退出 · " + reasonName(values["reason"]?.toIntOrNull() ?: 0)
-        "startup" -> "启动期崩溃 · " + (values["lastStage"] ?: "未知阶段")
-        else -> kindName(kind)
+    private fun format(strings: (Int) -> String, id: Int, vararg args: Any): String =
+        String.format(strings(id), *args)
+
+    private fun titleOf(strings: (Int) -> String, kind: String, values: Map<String, String>): String = when (kind) {
+        "java" -> format(
+            strings,
+            R.string.crash_title_java,
+            values["exception"]?.substringAfterLast('.') ?: "Throwable",
+        )
+        "native" -> format(
+            strings,
+            R.string.crash_title_native,
+            signalName(strings, values["signal"]?.toLongOrNull() ?: 0L),
+        )
+        "anr" -> strings(R.string.crash_title_anr)
+        "exit" -> format(
+            strings,
+            R.string.crash_title_exit,
+            reasonName(strings, values["reason"]?.toIntOrNull() ?: 0),
+        )
+        "startup" -> format(
+            strings,
+            R.string.crash_title_startup,
+            values["lastStage"] ?: strings(R.string.crash_stage_unknown),
+        )
+        else -> kindName(strings, kind)
     }
 
-    fun kindName(kind: String): String = when (kind) {
-        "java" -> "Java 未捕获异常"
-        "native" -> "native 信号崩溃"
-        "anr" -> "ANR"
-        "exit" -> "进程退出"
-        "startup" -> "启动期崩溃"
-        "text" -> "文本记录"
-        else -> "无法解析"
-    }
+    fun kindName(context: Context, kind: String): String = kindName({ context.getString(it) }, kind)
 
-    private fun fieldLabel(key: String): String = when (key) {
-        "time" -> "时间"
-        "pid" -> "PID"
-        "tid" -> "TID"
-        "process" -> "进程"
-        "thread" -> "线程"
-        "sdk" -> "SDK"
-        "abi" -> "ABI"
-        "exception" -> "异常"
-        "message" -> "消息"
-        "signal" -> "信号"
-        "sigcode" -> "信号码"
-        "fault" -> "故障地址"
-        "pc" -> "PC"
-        "sp" -> "SP"
-        "fp" -> "FP"
-        "lr" -> "LR"
-        "elapsedMs" -> "阻塞时长(ms)"
-        "reason" -> "退出原因"
-        "description" -> "描述"
-        "importance" -> "重要性"
-        "timestamp" -> "时间戳"
-        "lastStage" -> "最后阶段"
-        "sinceMs" -> "启动已持续(ms)"
-        else -> key
+    private fun kindName(strings: (Int) -> String, kind: String): String = strings(
+        when (kind) {
+            "java" -> R.string.crash_kind_java
+            "native" -> R.string.crash_kind_native
+            "anr" -> R.string.crash_kind_anr
+            "exit" -> R.string.crash_kind_exit
+            "startup" -> R.string.crash_kind_startup
+            "text" -> R.string.crash_kind_text
+            else -> R.string.crash_kind_unreadable
+        },
+    )
+
+    fun fieldLabel(context: Context, key: String): String = fieldLabel({ context.getString(it) }, key)
+
+    private fun fieldLabel(strings: (Int) -> String, key: String): String {
+        val res = when (key) {
+            "time" -> R.string.crash_field_time
+            "pid" -> R.string.crash_field_pid
+            "tid" -> R.string.crash_field_tid
+            "process" -> R.string.crash_field_process
+            "thread" -> R.string.crash_field_thread
+            "sdk" -> R.string.crash_field_sdk
+            "abi" -> R.string.crash_field_abi
+            "exception" -> R.string.crash_field_exception
+            "message" -> R.string.crash_field_message
+            "signal" -> R.string.crash_field_signal
+            "sigcode" -> R.string.crash_field_sigcode
+            "fault" -> R.string.crash_field_fault
+            "pc" -> R.string.crash_field_pc
+            "sp" -> R.string.crash_field_sp
+            "fp" -> R.string.crash_field_fp
+            "lr" -> R.string.crash_field_lr
+            "elapsedMs" -> R.string.crash_field_elapsed_ms
+            "reason" -> R.string.crash_field_reason
+            "description" -> R.string.crash_field_description
+            "importance" -> R.string.crash_field_importance
+            "timestamp" -> R.string.crash_field_timestamp
+            "lastStage" -> R.string.crash_field_last_stage
+            "sinceMs" -> R.string.crash_field_since_ms
+            else -> return key
+        }
+        return strings(res)
     }
 
     fun timeOf(report: CrashReport): Long =
@@ -184,8 +214,8 @@ object CrashCatalog {
         return runCatching { File(path).lastModified() }.getOrDefault(0L)
     }
 
-    fun timeText(millis: Long): String = if (millis <= 0L) {
-        "时间未知"
+    fun timeText(context: Context, millis: Long): String = if (millis <= 0L) {
+        context.getString(R.string.crash_time_unknown)
     } else {
         SimpleDateFormat(TIME_PATTERN, Locale.US).format(Date(millis))
     }
@@ -218,36 +248,46 @@ object CrashCatalog {
         return Usage(ownCount, ownBytes, hostCount, hostBytes)
     }
 
-    fun signalName(signal: Long): String = when (signal) {
-        4L -> "SIGILL"
-        5L -> "SIGTRAP"
-        6L -> "SIGABRT"
-        7L -> "SIGBUS"
-        8L -> "SIGFPE"
-        11L -> "SIGSEGV"
-        16L -> "SIGSTKFLT"
-        31L -> "SIGSYS"
-        else -> "SIG" + signal
+    fun signalName(context: Context, signal: Long): String = signalName({ context.getString(it) }, signal)
+
+    private fun signalName(strings: (Int) -> String, signal: Long): String {
+        val res = when (signal) {
+            4L -> R.string.crash_signal_sigill
+            5L -> R.string.crash_signal_sigtrap
+            6L -> R.string.crash_signal_sigabrt
+            7L -> R.string.crash_signal_sigbus
+            8L -> R.string.crash_signal_sigfpe
+            11L -> R.string.crash_signal_sigsegv
+            16L -> R.string.crash_signal_sigstkflt
+            31L -> R.string.crash_signal_sigsys
+            else -> return format(strings, R.string.crash_signal_fallback, signal)
+        }
+        return strings(res)
     }
 
-    fun reasonName(reason: Int): String = when (reason) {
-        1 -> "EXIT_SELF"
-        2 -> "SIGNALED"
-        3 -> "LOW_MEMORY"
-        4 -> "CRASH"
-        5 -> "CRASH_NATIVE"
-        6 -> "ANR"
-        7 -> "INITIALIZATION_FAILURE"
-        8 -> "PERMISSION_CHANGE"
-        9 -> "EXCESSIVE_RESOURCE_USAGE"
-        10 -> "USER_REQUESTED"
-        11 -> "USER_STOPPED"
-        12 -> "DEPENDENT_DIED"
-        13 -> "OTHER"
-        14 -> "FREEZER"
-        15 -> "PACKAGE_STATE_CHANGE"
-        16 -> "PACKAGE_UPDATED"
-        else -> "REASON_" + reason
+    fun reasonName(context: Context, reason: Int): String = reasonName({ context.getString(it) }, reason)
+
+    private fun reasonName(strings: (Int) -> String, reason: Int): String {
+        val res = when (reason) {
+            1 -> R.string.crash_reason_exit_self
+            2 -> R.string.crash_reason_signaled
+            3 -> R.string.crash_reason_low_memory
+            4 -> R.string.crash_reason_crash
+            5 -> R.string.crash_reason_crash_native
+            6 -> R.string.crash_reason_anr
+            7 -> R.string.crash_reason_initialization_failure
+            8 -> R.string.crash_reason_permission_change
+            9 -> R.string.crash_reason_excessive_resource_usage
+            10 -> R.string.crash_reason_user_requested
+            11 -> R.string.crash_reason_user_stopped
+            12 -> R.string.crash_reason_dependent_died
+            13 -> R.string.crash_reason_other
+            14 -> R.string.crash_reason_freezer
+            15 -> R.string.crash_reason_package_state_change
+            16 -> R.string.crash_reason_package_updated
+            else -> return format(strings, R.string.crash_reason_fallback, reason)
+        }
+        return strings(res)
     }
 
     fun hex(value: Long): String = "0x" + java.lang.Long.toHexString(value)

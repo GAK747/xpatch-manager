@@ -23,8 +23,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import io.xpatch.BuildConfig
+import io.xpatch.R
 import io.xpatch.data.UpdateChecker
 import io.xpatch.ui.components.EmptyState
 import io.xpatch.ui.components.GroupHeader
@@ -61,7 +63,7 @@ internal fun ReleasesScreen(modifier: Modifier = Modifier) {
             .onSuccess { releases = it }
             .onFailure {
                 releases = emptyList()
-                error = it.message ?: "获取更新日志失败"
+                error = it.message ?: context.getString(R.string.releases_fetch_failed)
             }
         loading = false
     }
@@ -80,7 +82,7 @@ internal fun ReleasesScreen(modifier: Modifier = Modifier) {
             ),
         ) {
             item {
-                GroupHeader("发行版本 · 当前 " + formatVersion(BuildConfig.VERSION_NAME))
+                GroupHeader(stringResource(R.string.releases_header, formatVersion(BuildConfig.VERSION_NAME)))
             }
             when {
                 loading && releases.isEmpty() -> item {
@@ -93,7 +95,7 @@ internal fun ReleasesScreen(modifier: Modifier = Modifier) {
                         Spinner()
                         Spacer(Modifier.width(Space.m))
                         MiuixText(
-                            "正在获取更新日志…",
+                            stringResource(R.string.releases_loading),
                             style = MiuixTheme.textStyles.body2,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         )
@@ -113,13 +115,13 @@ internal fun ReleasesScreen(modifier: Modifier = Modifier) {
                                 color = MiuixTheme.colorScheme.error,
                             )
                             Spacer(Modifier.height(Space.s))
-                            XpCompactButton(text = "重新获取", onClick = { reloadKey++ })
+                            XpCompactButton(text = stringResource(R.string.releases_reload), onClick = { reloadKey++ })
                         }
                     }
                 }
 
                 releases.isEmpty() -> item {
-                    EmptyState("暂无版本记录", icon = Icons.Rounded.History)
+                    EmptyState(stringResource(R.string.releases_empty), icon = Icons.Rounded.History)
                 }
 
                 else -> itemsIndexed(releases, key = { _, release -> release.tagName }) { _, release ->
@@ -163,7 +165,7 @@ private fun ReleaseEntry(
             if (release.prerelease) {
                 Spacer(Modifier.width(Space.s))
                 XpTag(
-                    text = "测试版",
+                    text = stringResource(R.string.releases_prerelease_tag),
                     color = MiuixTheme.colorScheme.onTertiaryContainer,
                     container = MiuixTheme.colorScheme.tertiaryContainer,
                 )
@@ -180,7 +182,7 @@ private fun ReleaseEntry(
         Spacer(Modifier.height(Space.s))
         when {
             release.notes.isBlank() -> MiuixText(
-                "无发布说明",
+                stringResource(R.string.releases_no_notes),
                 style = MiuixTheme.textStyles.body2,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
@@ -188,7 +190,7 @@ private fun ReleaseEntry(
             expanded -> {
                 MarkdownView(blocks)
                 MiuixTextButton(
-                    text = "收起",
+                    text = stringResource(R.string.logs_collapse_short),
                     onClick = { expanded = false },
                     textStyle = MiuixTheme.textStyles.footnote1,
                     insideMargin = PaddingValues(horizontal = Space.s, vertical = Space.xs),
@@ -204,7 +206,7 @@ private fun ReleaseEntry(
                     overflow = TextOverflow.Ellipsis,
                 )
                 MiuixTextButton(
-                    text = "展开全文",
+                    text = stringResource(R.string.logs_expand_full),
                     onClick = { expanded = true },
                     textStyle = MiuixTheme.textStyles.footnote1,
                     insideMargin = PaddingValues(horizontal = Space.s, vertical = Space.xs),

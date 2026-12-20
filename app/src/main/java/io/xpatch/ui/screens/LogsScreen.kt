@@ -75,6 +75,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -85,6 +86,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import io.xpatch.R
+import io.xpatch.data.AppLanguage
 import io.xpatch.data.CrashCatalog
 import io.xpatch.data.CrashExporter
 import io.xpatch.data.CrashReport
@@ -167,7 +170,8 @@ internal fun LogsScreen(
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     val showMessage = rememberShowMessage()
-    val store = remember(fullSearchStore) { fullSearchStore ?: RuntimeLogStore() }
+    val appContext = AppLanguage.localizedContext(LocalContext.current.applicationContext)
+    val store = remember(fullSearchStore, appContext) { fullSearchStore ?: RuntimeLogStore(context = appContext) }
 
     var queryText by remember { mutableStateOf(state.query) }
     var crashQueryText by remember { mutableStateOf(state.crashQuery) }
@@ -179,7 +183,6 @@ internal fun LogsScreen(
     var clearGroups by remember { mutableStateOf<List<ClearRuntimeGroup>>(emptyList()) }
     var crashUsage by remember { mutableStateOf(CrashCatalog.Usage(0, 0L, 0, 0L)) }
     var diagDetail by remember { mutableStateOf<String?>(null) }
-    val appContext = LocalContext.current.applicationContext
     val expandedEntries = remember { mutableStateMapOf<String, Boolean>() }
 
     LaunchedEffect(state.tab) {
@@ -344,6 +347,7 @@ internal fun LogsScreen(
 
     val exportOptions = remember(state.tab, base, shownCrashes, crashes, runtime.snapshot) {
         buildExportOptions(
+            context = appContext,
             tab = state.tab,
             matched = base?.matched ?: 0,
             ordered = base?.ordered.orEmpty(),
@@ -392,17 +396,35 @@ internal fun LogsScreen(
                     scope.launch {
                         diagDetail = withContext(Dispatchers.IO) {
                             val extras = buildMap {
-                                put("已加载日志条数", totalLoaded.toString())
-                                put("日志访问权限", runtime.hasAccess.toString())
-                                put("失败文件数", (runtime.snapshot?.failures?.size ?: 0).toString())
-                                put("崩溃记录数", crashes.size.toString())
-                                runtime.error?.let { put("读取异常", it) }
+                                put(
+                                    appContext.getString(R.string.env_extra_loaded_log_count),
+                                    totalLoaded.toString(),
+                                )
+                                put(
+                                    appContext.getString(R.string.env_extra_log_access),
+                                    appContext.getString(
+                                        if (runtime.hasAccess) R.string.env_info_yes else R.string.env_info_no,
+                                    ),
+                                )
+                                put(
+                                    appContext.getString(R.string.env_extra_failed_file_count),
+                                    (runtime.snapshot?.failures?.size ?: 0).toString(),
+                                )
+                                put(
+                                    appContext.getString(R.string.env_extra_crash_count),
+                                    crashes.size.toString(),
+                                )
+                                runtime.error?.let {
+                                    put(appContext.getString(R.string.env_extra_read_error), it)
+                                }
                             }
                             buildString {
                                 append(EnvInfoCollector.collect(appContext, extras))
                                 val failures = runtime.snapshot?.failures.orEmpty()
                                 if (failures.isNotEmpty()) {
-                                    append("\n\n[读取失败文件]\n")
+                                    append("\n\n")
+                                        .append(appContext.getString(R.string.env_info_failed_files_header))
+                                        .append("\n")
                                     failures.forEach { failure ->
                                         append(failure.path).append("\n-> ").append(failure.reason).append("\n")
                                     }
@@ -459,7 +481,7 @@ internal fun LogsScreen(
                             SearchField(
                                 value = queryText,
                                 onValueChange = { queryText = it },
-                                placeholder = "搜索日志",
+                                placeholder = stringResource(R.string.logs_search_placeholder),
                                 modifier = Modifier.weight(1f),
                                 outsidePadding = PaddingValues(0.dp),
                             )
@@ -521,7 +543,7 @@ internal fun LogsScreen(
                                 scope.launch {
                                     clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("XPatch", entry.fullText)))
                                 }
-                                showMessage("已复制 " + entry.timeText)
+                                showMessage(appContext.getString(R.string.logs_copied_entry, entry.timeText))
                             },
                             onRefresh = onRefreshRuntime,
                             onRequestStorage = onRequestStorage,
@@ -539,7 +561,7 @@ internal fun LogsScreen(
                 SearchField(
                     value = crashQueryText,
                     onValueChange = { crashQueryText = it },
-                    placeholder = "搜索崩溃",
+                    placeholder = stringResource(R.string.logs_search_crash_placeholder),
                     outsidePadding = PaddingValues(horizontal = PagePad.gutter),
                 )
                 if (crashes.isNotEmpty()) {
@@ -573,12 +595,12 @@ internal fun LogsScreen(
 
         diagDetail?.let { detail ->
             XpDiagnosticDialog(
-                title = "环境与诊断信息",
-                summary = "运行环境与日志文件状态快照",
+                title = stringResource(R.string.logs_env_diag_title),
+                summary = stringResource(R.string.logs_env_diag_summary),
                 code = if (runtime.snapshot?.failures?.isNotEmpty() == true) "LOG-PARTIAL" else "DIAG-OK",
                 technicalDetail = detail,
                 onDismiss = { diagDetail = null },
-                onCopied = { showMessage("已复制诊断信息") },
+                onCopied = { showMessage(appContext.getString(R.string.msg_diag_copied)) },
             )
         }
 
@@ -613,25 +635,24 @@ internal fun LogsScreen(
                             val cleared = deleteLogFiles(paths)
                             ok = ok && cleared.ok
                             messages.append(
-                                "运行日志：删除 " + cleared.deletedFiles + " 个文件（" +
-                                    targets.size + " 个应用）",
+                                appContext.getString(R.string.logs_cleared_runtime, cleared.deletedFiles, targets.size),
                             )
                         }
                         if (clearOwn) {
                             val cleared = onClearCrashes(true, false)
                             ok = ok && cleared
-                            messages.append(if (messages.isEmpty()) "" else "；").append("管理器崩溃已清理")
+                            messages.append(if (messages.isEmpty()) "" else appContext.getString(R.string.logs_clear_joiner)).append(appContext.getString(R.string.logs_cleared_manager_crash))
                         }
                         if (clearHost) {
                             val cleared = onClearCrashes(false, true)
                             ok = ok && cleared
-                            messages.append(if (messages.isEmpty()) "" else "；").append("宿主崩溃已清理")
+                            messages.append(if (messages.isEmpty()) "" else appContext.getString(R.string.logs_clear_joiner)).append(appContext.getString(R.string.logs_cleared_host_crash))
                         }
-                        if (messages.isEmpty()) messages.append("未选择清理项")
+                        if (messages.isEmpty()) messages.append(appContext.getString(R.string.logs_clear_none_selected))
                         crashUsage = withContext(Dispatchers.IO) { CrashCatalog.usage(appContext) }
                         outcome = ClearOutcome(
                             ok = ok,
-                            title = if (ok) "清理完成" else "部分清理失败",
+                            title = appContext.getString(if (ok) R.string.logs_clear_done else R.string.logs_clear_partial_failed),
                             message = messages.toString(),
                         )
                         onRefreshRuntime()
@@ -642,7 +663,7 @@ internal fun LogsScreen(
 
         if (confirmCrashClear) {
             ClearConfirmDialog(
-                scope = clearScope(crashUsage),
+                scope = clearScope(appContext, crashUsage),
                 onConfirm = {
                     confirmCrashClear = false
                     scope.launch {
@@ -650,8 +671,8 @@ internal fun LogsScreen(
                         crashUsage = withContext(Dispatchers.IO) { CrashCatalog.usage(appContext) }
                         outcome = ClearOutcome(
                             ok = ok,
-                            title = if (ok) "清理完成" else "部分清理失败",
-                            message = if (ok) "崩溃记录已清理" else "部分崩溃记录未能删除",
+                            title = appContext.getString(if (ok) R.string.logs_clear_done else R.string.logs_clear_partial_failed),
+                            message = appContext.getString(if (ok) R.string.logs_crash_cleared else R.string.logs_crash_clear_partial),
                         )
                         onRefreshRuntime()
                     }
@@ -681,7 +702,7 @@ private fun LogsTopBar(
     onClear: () -> Unit,
     onDoubleTap: () -> Unit = {},
 ) {
-    val tabLabels = remember { LogsTab.entries.map { it.label } }
+    val tabLabels = LogsTab.entries.map { stringResource(it.labelRes) }
     Row(
         Modifier
             .fillMaxWidth()
@@ -697,14 +718,14 @@ private fun LogsTopBar(
         ) { index -> onTabChange(LogsTab.entries[index]) }
         TopBarIcon(
             icon = Icons.Rounded.Tune,
-            description = "筛选与排序",
+            description = stringResource(R.string.logs_filter_sort_cd),
             highlighted = filterActive,
             onClick = onOpenFilter,
         )
         Box {
             TopBarIcon(
                 icon = Icons.Rounded.MoreVert,
-                description = "更多操作",
+                description = stringResource(R.string.logs_more_actions_cd),
                 highlighted = menuOpen,
                 onClick = { onMenuOpenChange(true) },
             )
@@ -712,9 +733,9 @@ private fun LogsTopBar(
                 exportOptions.forEach { option ->
                     LogMenuAction(option.label, enabled = option.hasContent) { onExport(option) }
                 }
-                LogMenuAction("环境与诊断", onClick = onOpenEnvDiag)
+                LogMenuAction(stringResource(R.string.logs_env_diag_title), onClick = onOpenEnvDiag)
                 LogMenuAction(
-                    text = if (tab == LogsTab.Runtime) "清理运行日志" else "清理崩溃记录",
+                    text = stringResource(if (tab == LogsTab.Runtime) R.string.logs_clear_runtime else R.string.logs_clear_crash),
                     enabled = canClear,
                     destructive = true,
                     onClick = onClear,
@@ -726,7 +747,11 @@ private fun LogsTopBar(
 
 @Composable
 private fun LogUserMenu(users: List<XpUser>, viewUser: Int, onSelect: (Int) -> Unit) {
-    val current = users.firstOrNull { it.id == viewUser }?.label ?: "用户 $viewUser"
+    val context = LocalContext.current
+    val current = users.firstOrNull { it.id == viewUser }?.label(context) ?: stringResource(R.string.logs_user_fallback, viewUser)
+    val switchUserCd = stringResource(R.string.logs_switch_user_cd, current, viewUser)
+    val expandedText = stringResource(R.string.logs_expanded)
+    val collapsedText = stringResource(R.string.logs_collapsed)
     val keyboard = LocalSoftwareKeyboardController.current
     var open by remember { mutableStateOf(false) }
     val reduced = LocalAnimationQuality.current == AnimationQuality.REDUCED
@@ -745,8 +770,8 @@ private fun LogUserMenu(users: List<XpUser>, viewUser: Int, onSelect: (Int) -> U
                 .widthIn(max = 112.dp)
                 .height(ControlHeight.search)
                 .semantics {
-                    contentDescription = "切换日志用户，$current，ID $viewUser"
-                    stateDescription = if (open) "已展开" else "已收起"
+                    contentDescription = switchUserCd
+                    stateDescription = if (open) expandedText else collapsedText
                 },
             minWidth = RowMetrics.control,
             cornerRadius = Radius.card,
@@ -773,7 +798,7 @@ private fun LogUserMenu(users: List<XpUser>, viewUser: Int, onSelect: (Int) -> U
         }
         LogMenu(open, onDismiss = { open = false }) {
             users.forEach { user ->
-                LogMenuAction("${user.label}（${user.id}）", checked = user.id == viewUser) {
+                LogMenuAction(stringResource(R.string.user_with_id, user.label(context), user.id), checked = user.id == viewUser) {
                     open = false
                     if (user.id != viewUser) onSelect(user.id)
                 }
@@ -881,40 +906,43 @@ private fun SlimStatusLine(
     var revealActions by remember(failures) { mutableStateOf(false) }
     var triggerWidth by remember { mutableIntStateOf(0) }
     var statusWidth by remember { mutableIntStateOf(0) }
+    val expandedText = stringResource(R.string.logs_expanded)
+    val collapsedText = stringResource(R.string.logs_collapsed)
+    val countSuffix = stringResource(R.string.logs_count_suffix)
     val countLine = buildString {
         val hits = fullSearchHits
         if (hits != null) {
-            append("全部日志中匹配 ")
+            append(stringResource(R.string.logs_match_all_prefix))
             append(countText(hits))
-            append(" 条")
+            append(countSuffix)
         } else if (filtered) {
-            append("匹配 ")
+            append(stringResource(R.string.logs_match_prefix))
             append(countText(matched))
             append(" / ")
             append(countText(loaded))
-            append(" 条")
+            append(countSuffix)
         } else {
             append(countText(loaded))
-            append(" 条")
+            append(countSuffix)
         }
     }
     val detailLine = buildString {
         if (fullSearching) {
-            append("正在搜索全部日志…")
+            append(stringResource(R.string.logs_searching_all))
         }
         if (privateDirHint) {
             if (isNotEmpty()) append(" · ")
-            append("私有目录日志需 Shizuku")
+            append(stringResource(R.string.logs_private_dir_needs_shizuku))
         }
         if (snapshot != null && headTruncatedOf(snapshot)) {
             if (isNotEmpty()) append(" · ")
-            append("单文件较早内容已略过")
+            append(stringResource(R.string.logs_earlier_content_skipped))
         }
         if (truncated) {
             if (isNotEmpty()) append(" · ")
-            append("显示上限 ")
+            append(stringResource(R.string.logs_display_limit_prefix))
             append(countText(loaded))
-            append(" 条")
+            append(countSuffix)
         }
     }
     Column(
@@ -947,7 +975,7 @@ private fun SlimStatusLine(
                     },
                     modifier = Modifier
                         .onSizeChanged { triggerWidth = it.width }
-                        .semantics { stateDescription = if (expanded) "已展开" else "已收起" },
+                        .semantics { stateDescription = if (expanded) expandedText else collapsedText },
                     cornerRadius = Radius.control,
                     colors = ButtonDefaults.buttonColors(
                         color = Color.Transparent,
@@ -956,7 +984,7 @@ private fun SlimStatusLine(
                     insideMargin = PaddingValues(horizontal = Space.xs),
                 ) {
                     Text(
-                        countText(failures.size) + " 个文件读取失败",
+                        stringResource(R.string.logs_files_read_failed, countText(failures.size)),
                         style = MiuixTheme.textStyles.footnote2.tabularNumbers(),
                         color = MiuixTheme.colorScheme.error,
                     )
@@ -982,8 +1010,8 @@ private fun SlimStatusLine(
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
             }
-            if (truncated) TinyTextButton("重新加载", onReload)
-            if (filtered) TinyTextButton("重置筛选", onReset)
+            if (truncated) TinyTextButton(stringResource(R.string.logs_reload), onReload)
+            if (filtered) TinyTextButton(stringResource(R.string.logs_reset_filters), onReset)
         }
         if (failures.isNotEmpty()) {
             val center = if (statusWidth > 0) triggerWidth * 0.5f / statusWidth else 0f
@@ -1039,6 +1067,7 @@ private fun LogFailureCard(
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     val showMessage = rememberShowMessage()
+    val errorCopiedText = stringResource(R.string.logs_error_copied)
     Column(
         Modifier
             .fillMaxWidth()
@@ -1077,7 +1106,7 @@ private fun LogFailureCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             MiuixTextButton(
-                text = "复制报错",
+                text = stringResource(R.string.logs_copy_error),
                 onClick = {
                     scope.launch {
                         val fullErrorText = buildString {
@@ -1087,7 +1116,7 @@ private fun LogFailureCard(
                             }
                         }.trim()
                         clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("XPatch", fullErrorText)))
-                        showMessage("已复制报错详情")
+                        showMessage(errorCopiedText)
                     }
                 },
                 colors = ButtonDefaults.textButtonColors(
@@ -1098,7 +1127,7 @@ private fun LogFailureCard(
                 insideMargin = PaddingValues(horizontal = Space.m, vertical = Space.xs),
             )
             XpCompactButton(
-                text = "重试",
+                text = stringResource(R.string.action_retry),
                 onClick = onRetry,
                 container = MiuixTheme.colorScheme.surface,
                 contentColor = MiuixTheme.colorScheme.error,
@@ -1126,14 +1155,14 @@ internal fun LoadMoreFooter(
                 CircularProgressIndicator(Modifier.size(Space.m), strokeWidth = IconSize.stroke)
                 Spacer(Modifier.width(Space.s))
                 Text(
-                    "正在加载更早日志…",
+                    stringResource(R.string.logs_loading_earlier),
                     style = MiuixTheme.textStyles.footnote2,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
             }
 
             hasMore -> MiuixTextButton(
-                text = "加载剩余 " + countText(pendingFiles) + " 个文件",
+                text = stringResource(R.string.logs_load_remaining, countText(pendingFiles)),
                 onClick = onLoadMore,
                 colors = ButtonDefaults.textButtonColors(
                     color = Color.Transparent,
@@ -1143,7 +1172,7 @@ internal fun LoadMoreFooter(
             )
 
             else -> Text(
-                "已加载全部日志",
+                stringResource(R.string.logs_all_loaded),
                 style = MiuixTheme.textStyles.footnote2.tabularNumbers(),
                 color = MiuixTheme.colorScheme.outline,
             )
@@ -1191,6 +1220,7 @@ private fun RuntimeLogList(
     onJumpLatest: () -> Unit,
     onReset: () -> Unit,
 ) {
+    val context = LocalContext.current
     PullRefreshBox(
         refreshing = runtime.refreshing,
         onRefresh = { if (!runtime.loading) onRefresh() },
@@ -1212,35 +1242,35 @@ private fun RuntimeLogList(
                 when {
                     !runtime.hasAccess -> item(key = "state:no-access") {
                         LogStateCard(
-                            title = "无日志访问权限",
-                            body = "需要「" + PermissionCenter.storageAccessName() + "」权限",
-                            action = "去授权",
+                            title = stringResource(R.string.logs_no_access_title),
+                            body = stringResource(R.string.logs_need_permission, PermissionCenter.storageAccessName(context)),
+                            action = stringResource(R.string.action_go_authorize),
                             onAction = onRequestStorage,
                         )
                     }
 
                     runtime.snapshot == null && runtime.loading -> item(key = "state:loading") {
-                        LogLoadingCard("正在读取日志…")
+                        LogLoadingCard(stringResource(R.string.logs_loading_logs))
                     }
 
                     runtime.snapshot == null && runtime.error != null -> item(key = "state:error") {
                         LogStateCard(
-                            title = "读取失败",
+                            title = stringResource(R.string.logs_read_failed),
                             body = runtime.error,
-                            action = "重试",
+                            action = stringResource(R.string.action_retry),
                             onAction = onRefresh,
                         )
                     }
 
                     runtime.entries.isEmpty() && rows.isEmpty() && runtime.error == null -> item(key = "state:empty") {
                         EmptyState(
-                            if (runtime.snapshot?.failures.isNullOrEmpty()) "暂无运行日志" else "未读取到运行日志",
+                            stringResource(if (runtime.snapshot?.failures.isNullOrEmpty()) R.string.logs_no_runtime_logs else R.string.logs_no_runtime_logs_read),
                             icon = Icons.Rounded.BugReport,
                         )
                     }
 
                     rows.isEmpty() && computing -> item(key = "state:computing") {
-                        LogLoadingCard("正在筛选…")
+                        LogLoadingCard(stringResource(R.string.logs_filtering))
                     }
 
                     rows.isEmpty() && runtime.error == null -> item(key = "state:no-match") {
@@ -1297,7 +1327,7 @@ private fun RuntimeLogList(
 
             if (hasNew) {
                 XpCompactButton(
-                    text = if (state.timeOrder == TimeOrder.NewestFirst) "有新日志 ↑" else "有新日志 ↓",
+                    text = stringResource(if (state.timeOrder == TimeOrder.NewestFirst) R.string.logs_new_logs_up else R.string.logs_new_logs_down),
                     onClick = onJumpLatest,
                     container = MiuixTheme.colorScheme.secondaryContainer,
                     contentColor = MiuixTheme.colorScheme.onSecondaryContainer,
@@ -1343,13 +1373,13 @@ private fun CrashList(
                 total == 0 || crashImportError != null -> item(key = "state:empty-crash") {
                     if (crashImportError != null) {
                         LogStateCard(
-                            title = "崩溃导入失败",
+                            title = stringResource(R.string.logs_crash_import_failed),
                             body = crashImportError,
-                            action = "重试",
+                            action = stringResource(R.string.action_retry),
                             onAction = onRefresh,
                         )
                     } else {
-                        EmptyState("暂无崩溃记录", icon = Icons.Rounded.BugReport)
+                        EmptyState(stringResource(R.string.logs_no_crash_records), icon = Icons.Rounded.BugReport)
                     }
                 }
 
@@ -1393,11 +1423,14 @@ internal fun LogListSurface(content: @Composable () -> Unit) {
 @Composable
 private fun CrashCard(report: CrashReport, query: String) {
     var expanded by remember(report.path) { mutableStateOf(false) }
+    val context = LocalContext.current
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     val showMessage = rememberShowMessage()
-    val source = remember(report.path) { CrashCatalog.hostPackageOf(report.path) ?: "管理器" }
-    val time = remember(report.path) { CrashCatalog.timeText(CrashCatalog.timeOf(report)) }
+    val managerSource = stringResource(R.string.logs_manager_source)
+    val crashCopiedText = stringResource(R.string.logs_crash_report_copied)
+    val source = remember(report.path) { CrashCatalog.hostPackageOf(report.path) ?: managerSource }
+    val time = remember(report.path, context) { CrashCatalog.timeText(context, CrashCatalog.timeOf(report)) }
     val highlight = MiuixTheme.colorScheme.primary
     val copyReport = remember(report) { formatCrashForCopy(report, source, time) }
 
@@ -1410,14 +1443,14 @@ private fun CrashCard(report: CrashReport, query: String) {
                     scope.launch {
                         clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("XPatch", copyReport)))
                     }
-                    showMessage("已复制崩溃报告")
+                    showMessage(crashCopiedText)
                 },
             )
             .padding(start = PagePad.content, end = PagePad.content, top = Space.xs, bottom = Space.s),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             XpTag(
-                text = CrashCatalog.kindName(report.kind),
+                text = CrashCatalog.kindName(context, report.kind),
                 color = MiuixTheme.colorScheme.onPrimaryContainer,
                 container = MiuixTheme.colorScheme.primaryContainer,
             )
@@ -1428,11 +1461,11 @@ private fun CrashCard(report: CrashReport, query: String) {
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 modifier = Modifier.weight(1f),
             )
-            TinyTextButton("复制") {
+            TinyTextButton(stringResource(R.string.logs_copy)) {
                 scope.launch {
                     clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("XPatch", copyReport)))
                 }
-                showMessage("已复制崩溃报告")
+                showMessage(crashCopiedText)
             }
         }
         Text(
@@ -1443,14 +1476,14 @@ private fun CrashCard(report: CrashReport, query: String) {
         )
         if (report.autoRemoved) {
             XpTag(
-                text = "已自动移出作用域",
+                text = stringResource(R.string.logs_auto_removed_scope),
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 container = MiuixTheme.colorScheme.surfaceContainerHigh,
             )
         }
         if (!report.readable) {
             Text(
-                text = highlightMatches("无法解析 · " + report.error, query, highlight),
+                text = highlightMatches(stringResource(R.string.logs_parse_error_prefix) + report.error, query, highlight),
                 style = MiuixTheme.textStyles.footnote1,
                 color = MiuixTheme.colorScheme.error,
             )
@@ -1458,7 +1491,7 @@ private fun CrashCard(report: CrashReport, query: String) {
         if (expanded) {
             Spacer(Modifier.height(Space.s))
             report.fields.forEach { field -> DetailLine(field.label, field.value) }
-            DetailLine("文件", report.path)
+            DetailLine(stringResource(R.string.logs_file), report.path)
             if (report.body.isNotBlank()) {
                 Spacer(Modifier.height(Space.s))
                 Text(
@@ -1559,14 +1592,15 @@ private fun EmptyResultCard(
     onReset: () -> Unit,
     searchedAll: Boolean = false,
 ) {
+    val emptyText = buildString {
+        append(if (query.isBlank()) stringResource(R.string.logs_no_log_filtered) else stringResource(R.string.logs_no_match_query, query))
+        if (searchedAll) append(stringResource(R.string.logs_scanned_all_files))
+    }
     EmptyState(
-        text = buildString {
-            append(if (query.isBlank()) "当前筛选无日志" else "无匹配「$query」的日志")
-            if (searchedAll) append("\n已扫描全部日志文件")
-        },
+        text = emptyText,
         icon = Icons.Rounded.BugReport,
     ) {
-        XpCompactButton(text = "重置筛选", onClick = onReset)
+        XpCompactButton(text = stringResource(R.string.logs_reset_filters), onClick = onReset)
     }
 }
 
@@ -1579,12 +1613,12 @@ private fun ModuleHeaderRow(
     onOpen: () -> Unit,
 ) {
     val title = if (group.framework) {
-        LogLayer.Framework.label
+        stringResource(LogLayer.Framework.labelRes)
     } else {
         remember(group.key) { labelOf(group.module) }
     }
     val subtitle = when {
-        showTarget -> group.targets.joinToString("、") { target -> targetLabels[target] ?: target }
+        showTarget -> group.targets.joinToString(stringResource(R.string.list_sep)) { target -> targetLabels[target] ?: target }
         !group.framework && title != group.module -> group.module
         else -> ""
     }
@@ -1617,7 +1651,7 @@ private fun ModuleHeaderRow(
             }
         }
         Text(
-            countText(group.entries.size) + " 条",
+            stringResource(R.string.logs_count_suffix_n, countText(group.entries.size)),
             style = MiuixTheme.textStyles.footnote2.tabularNumbers(),
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
@@ -1658,11 +1692,13 @@ internal fun LogEntryItem(
     val levelTint = levelColor(level)
     val dotSize = if (isError) ListMetrics.busyDotSize else Space.xs
     val reduced = LocalAnimationQuality.current == AnimationQuality.REDUCED
-    val description = remember(entry.id, timeline) {
+    val frameworkPrefix = stringResource(R.string.logs_framework_prefix)
+    val levelLabel = stringResource(level.labelRes)
+    val description = remember(entry.id, timeline, levelLabel) {
         buildString {
             append(entry.timeText)
             append(' ')
-            append(level.label)
+            append(levelLabel)
             append(' ')
             if (timeline) {
                 append(entry.module)
@@ -1670,7 +1706,7 @@ internal fun LogEntryItem(
                 append(entry.target)
                 append(' ')
             }
-            if (entry.framework) append("框架层 ")
+            if (entry.framework) append(frameworkPrefix)
             append(entry.message.take(120))
         }
     }
@@ -1725,8 +1761,8 @@ internal fun LogEntryItem(
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 modifier = Modifier.weight(1f),
             )
-            if (truncated && !isError) TinyTextButton(if (expanded) "收起" else "展开全文", onToggle)
-            TinyTextButton("复制", onCopy)
+            if (truncated && !isError) TinyTextButton(stringResource(if (expanded) R.string.logs_collapse_short else R.string.logs_expand_full), onToggle)
+            TinyTextButton(stringResource(R.string.logs_copy), onCopy)
         }
         if (timeline) {
             Text(

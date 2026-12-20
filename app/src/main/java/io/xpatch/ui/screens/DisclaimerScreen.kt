@@ -20,8 +20,11 @@ import androidx.compose.material.icons.rounded.Gavel
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import io.xpatch.R
 import io.xpatch.ui.theme.IconSize
 import io.xpatch.ui.theme.PagePad
 import io.xpatch.ui.theme.ShapeTokens
@@ -48,14 +51,14 @@ internal fun DisclaimerScreen(modifier: Modifier = Modifier) {
         item { DisclaimerIntroCard() }
         item { Spacer(Modifier.height(Space.m)) }
         DisclaimerData.sections.forEachIndexed { index, section ->
-            item(key = section.title) {
+            item(key = section.titleRes) {
                 MiuixCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(bottom = Space.m),
                 ) {
                     Column(Modifier.padding(PagePad.content)) {
-                        DisclaimerSectionHeader(index + 1, section.title)
+                        DisclaimerSectionHeader(index + 1, stringResource(section.titleRes))
                         Spacer(Modifier.height(Space.m))
                         DisclaimerParagraphs(section)
                     }
@@ -86,7 +89,7 @@ internal fun DisclaimerIntroCard(modifier: Modifier = Modifier) {
         )
         Spacer(Modifier.width(Space.m))
         Text(
-            DisclaimerData.INTRO,
+            stringResource(R.string.disclaimer_intro),
             style = MiuixTheme.textStyles.footnote1,
             color = content,
         )
@@ -127,10 +130,10 @@ internal fun DisclaimerSectionHeader(number: Int, title: String) {
 internal fun DisclaimerParagraphs(section: DisclaimerSection) {
     val bodyColor = MiuixTheme.colorScheme.onSurface
     Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
-        section.paragraphs.forEachIndexed { index, text ->
+        section.paragraphs.forEachIndexed { index, textRes ->
             val emphasized = section.highlight && index == section.paragraphs.lastIndex
             Text(
-                text,
+                stringResource(textRes),
                 style = MiuixTheme.textStyles.body2,
                 color = bodyColor,
                 fontWeight = if (emphasized) FontWeight.SemiBold else FontWeight.Normal,
@@ -142,6 +145,7 @@ internal fun DisclaimerParagraphs(section: DisclaimerSection) {
 @Composable
 internal fun DisclaimerFooter() {
     val hint = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val context = LocalContext.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -149,13 +153,13 @@ internal fun DisclaimerFooter() {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
-            "XPatch " + DisclaimerData.versionLine(),
+            "XPatch " + DisclaimerData.versionLine(context),
             style = MiuixTheme.textStyles.footnote2,
             color = hint,
         )
         Spacer(Modifier.height(Space.xxs))
         Text(
-            "开发者邮箱 " + DisclaimerData.CONTACT,
+            stringResource(R.string.disclaimer_developer_email, DisclaimerData.CONTACT),
             style = MiuixTheme.textStyles.footnote2,
             color = hint,
         )

@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Environment
 import androidx.core.content.ContextCompat
+import io.xpatch.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -49,11 +50,11 @@ object ApkFileCatalog {
 
     fun isApk(file: File): Boolean = file.isFile && file.name.endsWith(".apk", ignoreCase = true)
 
-    fun displayPath(file: File): String {
+    fun displayPath(context: Context, file: File): String {
         val path = file.absolutePath
         @Suppress("DEPRECATION")
         val root = Environment.getExternalStorageDirectory().absolutePath
-        return if (path.startsWith(root)) "内部存储" + path.removePrefix(root) else path
+        return if (path.startsWith(root)) context.getString(R.string.apk_browser_internal_storage) + path.removePrefix(root) else path
     }
 
     suspend fun list(dir: File): Listing = withContext(Dispatchers.IO) {

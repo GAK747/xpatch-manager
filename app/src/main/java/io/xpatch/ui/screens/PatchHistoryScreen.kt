@@ -36,10 +36,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import io.xpatch.R
 import io.xpatch.data.PatchExportRef
 import io.xpatch.data.PatchRecord
 import io.xpatch.ui.components.DialogAction
@@ -98,8 +100,8 @@ internal fun PatchHistoryScreen(
     originalsContent: (@Composable () -> Unit)? = null,
 ) {
     val tabs = buildList {
-        add("打包历史")
-        if (originalsContent != null) add("原包" + if (originalsBadge > 0) " " + originalsBadge else "")
+        add(stringResource(R.string.history_tab_history))
+        if (originalsContent != null) add(stringResource(R.string.history_tab_original) + if (originalsBadge > 0) " " + originalsBadge else "")
     }
     Column(Modifier.fillMaxSize()) {
         if (originalsContent != null) {
@@ -191,7 +193,7 @@ private fun PatchHistoryPanel(
                 if (records.isEmpty()) {
                     item(key = "history-empty") {
                         EmptyState(
-                            text = "暂无打包记录",
+                            text = stringResource(R.string.history_empty),
                             icon = Icons.Rounded.History,
                         )
                     }
@@ -235,7 +237,7 @@ private fun HistoryHeader(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            "共 $count 条 · 上限 $limit 条 · ${readableSize(totalSize)}",
+            stringResource(R.string.history_header_summary, count, limit, readableSize(totalSize)),
             style = MiuixTheme.textStyles.footnote1.tabularNumbers(),
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             maxLines = 1,
@@ -243,7 +245,7 @@ private fun HistoryHeader(
             modifier = Modifier.weight(1f),
         )
         MiuixTextButton(
-            text = "清理失效",
+            text = stringResource(R.string.history_clear_missing),
             onClick = onClearMissing,
             enabled = canClear,
             colors = ButtonDefaults.textButtonColors(
@@ -290,6 +292,7 @@ private fun HistoryEntryBody(
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     val showMessage = rememberShowMessage()
+    val artifactPathCopiedText = stringResource(R.string.history_artifact_path_copied)
     var exportsOpen by remember(record.id) { mutableStateOf(false) }
     var menuOpen by remember(record.id) { mutableStateOf(false) }
 
@@ -312,7 +315,7 @@ private fun HistoryEntryBody(
                     )
                     Spacer(Modifier.width(Space.s))
                     XpTag(
-                        text = if (artifact) "可复用" else "仅记录",
+                        text = stringResource(if (artifact) R.string.history_reusable_tag else R.string.history_record_only_tag),
                         color = if (artifact) primary else secondary,
                         container = if (artifact) {
                             MiuixTheme.colorScheme.primaryContainer.copy(alpha = Alpha.containerSoft)
@@ -337,7 +340,7 @@ private fun HistoryEntryBody(
             Spacer(Modifier.width(Space.s))
             if (artifact) {
                 XpCompactButton(
-                    text = "安装",
+                    text = stringResource(R.string.repo_action_install),
                     onClick = { onInstall(record) },
                 )
             }
@@ -345,7 +348,7 @@ private fun HistoryEntryBody(
                 IconButton(onClick = { menuOpen = true }) {
                     Icon(
                         imageVector = Icons.Rounded.MoreVert,
-                        contentDescription = "更多操作",
+                        contentDescription = stringResource(R.string.logs_more_actions_cd),
                         tint = secondary,
                         modifier = Modifier.size(IconSize.medium),
                     )
@@ -357,11 +360,11 @@ private fun HistoryEntryBody(
                     ListPopupColumn {
                         val items = buildList {
                             if (artifact) {
-                                add(DropdownItem("分享安装包"))
-                                add(DropdownItem("导出"))
-                                add(DropdownItem("复制产物路径"))
+                                add(DropdownItem(stringResource(R.string.history_action_share)))
+                                add(DropdownItem(stringResource(R.string.dialog_export)))
+                                add(DropdownItem(stringResource(R.string.history_action_copy_path)))
                             }
-                            add(DropdownItem("删除记录"))
+                            add(DropdownItem(stringResource(R.string.history_action_delete_record)))
                         }
                         items.forEachIndexed { index, item ->
                             DropdownImpl(
@@ -381,7 +384,7 @@ private fun HistoryEntryBody(
                                                         ClipEntry(ClipData.newPlainText("XPatch", record.apkPath)),
                                                     )
                                                 }
-                                                showMessage("已复制产物路径")
+                                                showMessage(artifactPathCopiedText)
                                             }
                                             else -> onDelete(record)
                                         }
@@ -437,14 +440,14 @@ private fun HistoryEntryBody(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    "已导出 " + record.exports.size + " 份",
+                    stringResource(R.string.history_exports_count, record.exports.size),
                     style = MiuixTheme.textStyles.footnote2,
                     fontWeight = FontWeight.Medium,
                     color = primary,
                 )
                 Icon(
                     imageVector = if (exportsOpen) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                    contentDescription = if (exportsOpen) "收起" else "展开",
+                    contentDescription = stringResource(if (exportsOpen) R.string.config_collapse else R.string.config_expand),
                     tint = primary,
                     modifier = Modifier
                         .padding(start = Space.xxs)
@@ -490,14 +493,14 @@ private fun ExportLine(
                 if (exists) {
                     formatDateTime(ref.time)
                 } else {
-                    formatDateTime(ref.time) + " · 文件已丢失"
+                    formatDateTime(ref.time) + stringResource(R.string.history_file_missing_suffix)
                 },
                 style = MiuixTheme.textStyles.footnote2,
                 color = if (exists) secondary else MiuixTheme.colorScheme.error,
             )
         }
         MiuixTextButton(
-            text = "删除",
+            text = stringResource(R.string.repo_action_delete),
             onClick = onRemove,
             colors = ButtonDefaults.textButtonColors(
                 color = Color.Transparent,
@@ -526,7 +529,7 @@ private fun HistorySettingsHint(
                 .padding(horizontal = PagePad.content, vertical = Space.m),
         ) {
             Text(
-                "已达记录上限 $limit 条 · 点按调整上限",
+                stringResource(R.string.history_limit_hint, limit),
                 style = MiuixTheme.textStyles.footnote1,
                 fontWeight = FontWeight.Medium,
                 color = MiuixTheme.colorScheme.error,
@@ -546,10 +549,10 @@ private fun DeleteRecordDialog(
     var rememberChoice by remember(record.id) { mutableStateOf(false) }
     XPatchDialog(
         onDismiss = onDismiss,
-        title = "删除打包记录",
+        title = stringResource(R.string.history_delete_title),
         actions = listOf(
-            DialogAction("取消", onClick = onDismiss),
-            DialogAction("删除", destructive = true) { onConfirm(deleteArtifact, rememberChoice) },
+            DialogAction(stringResource(R.string.action_cancel), onClick = onDismiss),
+            DialogAction(stringResource(R.string.repo_action_delete), destructive = true) { onConfirm(deleteArtifact, rememberChoice) },
         ),
     ) {
         Text(
@@ -564,8 +567,8 @@ private fun DeleteRecordDialog(
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
         Spacer(Modifier.height(Space.s))
-        CheckLine("同时删除产物文件", deleteArtifact) { deleteArtifact = it }
-        CheckLine("不再询问", rememberChoice) { rememberChoice = it }
+        CheckLine(stringResource(R.string.history_delete_artifact), deleteArtifact) { deleteArtifact = it }
+        CheckLine(stringResource(R.string.history_dont_ask), rememberChoice) { rememberChoice = it }
     }
 }
 
@@ -597,8 +600,13 @@ private fun CheckLine(
     }
 }
 
+@Composable
 private fun historySummary(record: PatchRecord): String {
-    val version = record.versionName.ifBlank { "未知版本" } + "（" + record.versionCode + "）"
+    val version = stringResource(
+        R.string.history_version_code,
+        record.versionName.ifBlank { stringResource(R.string.history_unknown_version) },
+        record.versionCode,
+    )
     return listOf(
         version,
         formatDateTime(record.time),

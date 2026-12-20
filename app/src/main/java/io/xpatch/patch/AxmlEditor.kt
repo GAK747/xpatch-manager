@@ -1,10 +1,12 @@
 package io.xpatch.patch
 
+import android.content.Context
+import io.xpatch.R
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
-class AxmlEditor(private val source: ByteArray) {
+class AxmlEditor(private val source: ByteArray, private val context: Context) {
 
     private val buf = ByteBuffer.wrap(source).order(ByteOrder.LITTLE_ENDIAN)
 
@@ -32,7 +34,7 @@ class AxmlEditor(private val source: ByteArray) {
         readAttribute("application", attrName)
 
     fun childAttributeValues(parentName: String, childName: String, attrName: String): List<String> {
-        val pool = StringPool.parse(source)
+        val pool = StringPool.parse(context, source)
         val parent = findElement(pool, parentName) ?: return emptyList()
         val values = ArrayList<String>()
         eachChildElement(parent) { start ->
@@ -45,13 +47,13 @@ class AxmlEditor(private val source: ByteArray) {
     }
 
     fun removeChildElement(parentName: String, childName: String, attrName: String, attrValuePrefix: String): ByteArray {
-        val pool = StringPool.parse(source)
+        val pool = StringPool.parse(context, source)
         val parent = findElement(pool, parentName) ?: return source
         var result: ByteArray = source
         var guard = 0
         while (guard < 64) {
             guard++
-            val runtimePool = StringPool.parse(result)
+            val runtimePool = StringPool.parse(context, result)
             val runtimeParent = findElementIn(result, runtimePool, parentName) ?: return result
             val target = firstChildMatching(result, runtimePool, runtimeParent, childName, attrName, attrValuePrefix)
                 ?: return result
@@ -181,7 +183,7 @@ class AxmlEditor(private val source: ByteArray) {
     }
 
     private fun removeAttributeOnce(data: ByteArray, elementName: String, attrName: String): ByteArray {
-        val pool = StringPool.parse(data)
+        val pool = StringPool.parse(context, data)
         val element = findElementIn(data, pool, elementName) ?: return data
         val attrOffset = findAttributeOffsetIn(data, pool, element, attrName) ?: return data
         val bodyStart = 8 + pool.chunkSize
@@ -231,7 +233,7 @@ class AxmlEditor(private val source: ByteArray) {
         ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN).getInt(offset)
 
     fun readAttribute(elementName: String, attrName: String): String? {
-        val pool = StringPool.parse(source)
+        val pool = StringPool.parse(context, source)
         val node = findElement(pool, elementName) ?: return null
         val attr = findAttribute(pool, node, attrName) ?: return null
         val index = u32(attr.offset + 16)
@@ -239,7 +241,7 @@ class AxmlEditor(private val source: ByteArray) {
     }
 
     fun hasResolvedAttribute(elementName: String, attrName: String): Boolean {
-        val pool = StringPool.parse(source)
+        val pool = StringPool.parse(context, source)
         val node = findElement(pool, elementName) ?: return false
         val attr = findAttribute(pool, node, attrName) ?: return false
         val nameIndex = u32(attr.offset + 4)
@@ -258,8 +260,8 @@ class AxmlEditor(private val source: ByteArray) {
         setStringAttribute("application", attrName, value)
 
     fun setStringAttribute(elementName: String, attrName: String, value: String): ByteArray {
-        val pool = StringPool.parse(source)
-        val element = findElement(pool, elementName) ?: error("manifest 中没有 <$elementName>")
+        val pool = StringPool.parse(context, source)
+        val element = findElement(pool, elementName) ?: error(context.getString(R.string.axml_error_missing_element, elementName))
         val attr = findAttribute(pool, element, attrName)
 
         val valueIndex = pool.strings.indexOf(value).takeIf { it >= 0 } ?: pool.append(value)
@@ -302,8 +304,8 @@ class AxmlEditor(private val source: ByteArray) {
     }
 
     fun setIntAttribute(elementName: String, attrName: String, value: Int): ByteArray {
-        val pool = StringPool.parse(source)
-        val element = findElement(pool, elementName) ?: error("manifest 中没有 <$elementName>")
+        val pool = StringPool.parse(context, source)
+        val element = findElement(pool, elementName) ?: error(context.getString(R.string.axml_error_missing_element, elementName))
         val attr = findAttribute(pool, element, attrName)
 
         if (attr == null) {
@@ -346,8 +348,8 @@ class AxmlEditor(private val source: ByteArray) {
     ): ByteArray {
         val scan = scanProviders(providerClass, authority)
         if (scan.sameName != null || scan.sameAuthority != null) return source
-        val pool = StringPool.parse(source)
-        val application = findElement(pool, "application") ?: error("manifest 中没有 <application>")
+        val pool = StringPool.parse(context, source)
+        val application = findElement(pool, "application") ?: error(context.getString(R.string.axml_error_missing_application))
         val androidNs = stringIndex(pool, ANDROID_NS)
         val providerName = stringIndex(pool, "provider")
         val intentFilterName = stringIndex(pool, "intent-filter")
@@ -444,7 +446,7 @@ class AxmlEditor(private val source: ByteArray) {
         System.arraycopy(rest, 0, body, map.capacity(), rest.size)
 
         val appOffset = application.start - restStart + map.capacity()
-        require(application.attrSize == ATTRIBUTE_SIZE) { "不支持的属性布局（attributeSize=${application.attrSize}）" }
+        require(application.attrSize == ATTRIBUTE_SIZE) { context.getString(R.string.axml_error_unsupported_attr_layout, application.attrSize) }
         val insertAt = appOffset + application.headerSize + application.attrStart +
             application.attrCount * application.attrSize
         val result = ByteArray(8 + newPool.size + body.size + elements.size)
@@ -513,7 +515,7 @@ class AxmlEditor(private val source: ByteArray) {
     }
 
     fun hasUsesPermission(permission: String): Boolean {
-        val pool = StringPool.parse(source)
+        val pool = StringPool.parse(context, source)
         val manifest = findElement(pool, "manifest") ?: return false
         var found = false
         eachChildElement(manifest) { start ->
@@ -527,8 +529,8 @@ class AxmlEditor(private val source: ByteArray) {
     }
 
     private fun insertUsesPermission(permission: String): ByteArray {
-        val pool = StringPool.parse(source)
-        val application = findElement(pool, "application") ?: error("manifest 中没有 <application>")
+        val pool = StringPool.parse(context, source)
+        val application = findElement(pool, "application") ?: error(context.getString(R.string.axml_error_missing_application))
         val androidNs = stringIndex(pool, ANDROID_NS)
         val usesPermission = stringIndex(pool, "uses-permission")
         val nameAttr = stringIndex(pool, ATTR_NAME)
@@ -604,7 +606,7 @@ class AxmlEditor(private val source: ByteArray) {
     }
 
     private fun scanProviders(className: String, authority: String): ProviderScan {
-        val pool = StringPool.parse(source)
+        val pool = StringPool.parse(context, source)
         val application = findElement(pool, "application") ?: return ProviderScan(null, null)
         var sameName: ProviderNode? = null
         var sameAuthority: ProviderNode? = null
@@ -753,7 +755,7 @@ class AxmlEditor(private val source: ByteArray) {
         data: Int,
         androidNsIndex: Int,
     ): ByteArray {
-        require(element.attrSize == ATTRIBUTE_SIZE) { "不支持的属性布局（attributeSize=${element.attrSize}）" }
+        require(element.attrSize == ATTRIBUTE_SIZE) { context.getString(R.string.axml_error_unsupported_attr_layout, element.attrSize) }
         val poolBytes = pool.build()
         val headerEnd = element.start + element.headerSize
         val attrStart = headerEnd + element.attrStart
@@ -979,10 +981,10 @@ class AxmlEditor(private val source: ByteArray) {
         }
 
         companion object {
-            fun parse(source: ByteArray): StringPool {
+            fun parse(context: Context, source: ByteArray): StringPool {
                 val bb = ByteBuffer.wrap(source).order(ByteOrder.LITTLE_ENDIAN)
                 val pos = 8
-                require(bb.getShort(pos).toInt() and 0xFFFF == CHUNK_STRING_POOL) { "缺少字符串池" }
+                require(bb.getShort(pos).toInt() and 0xFFFF == CHUNK_STRING_POOL) { context.getString(R.string.axml_error_missing_string_pool) }
                 val headerSize = bb.getShort(pos + 2).toInt() and 0xFFFF
                 val chunkSize = bb.getInt(pos + 4)
                 val count = bb.getInt(pos + 8)

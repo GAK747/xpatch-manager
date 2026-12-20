@@ -2,6 +2,7 @@ package io.xpatch.ui.screens
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import io.xpatch.R
 import io.xpatch.data.CrashCatalog
 import io.xpatch.data.CrashReport
 import io.xpatch.data.HostCrashImporter
@@ -97,7 +98,7 @@ internal class LogsCenter(
                         refreshing = false,
                         runtime = previous.runtime.copy(
                             loading = false,
-                            error = "日志读取失败：" + (error.message ?: "未知错误"),
+                            error = services.context.getString(R.string.logs_center_read_failed, error.message ?: services.context.getString(R.string.error_unknown)),
                             userId = requestUser,
                         ),
                     )
@@ -141,7 +142,7 @@ internal class LogsCenter(
                         loadingMore = false,
                         runtime = previous.runtime.copy(
                             loadingMore = false,
-                            error = "加载更早的日志失败：" + (error.message ?: "未知错误"),
+                            error = services.context.getString(R.string.logs_center_load_more_failed, error.message ?: services.context.getString(R.string.error_unknown)),
                         ),
                     )
                 }

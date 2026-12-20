@@ -4,7 +4,6 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
-import android.content.SharedPreferences
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -15,6 +14,9 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.stringResource
+import io.xpatch.R
+import io.xpatch.data.AppLanguage
 import io.xpatch.data.CrashStore
 import io.xpatch.data.DiagLog
 import io.xpatch.data.PermissionCenter
@@ -24,17 +26,13 @@ import io.xpatch.ui.components.DialogAction
 import io.xpatch.ui.components.XPatchDialog
 import io.xpatch.ui.screens.MainScaffold
 import io.xpatch.ui.theme.XPatchTheme
-import io.xpatch.ui.util.LocaleContextWrapper
 import io.xpatch.ui.util.showMessage
 import top.yukonga.miuix.kmp.basic.Text as MiuixText
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 class MainActivity : ComponentActivity() {
 
     override fun attachBaseContext(newBase: Context) {
-        val language = newBase.getSharedPreferences("settings", Context.MODE_PRIVATE)
-            .getString(SettingsStore.KEY_LANGUAGE, SettingsStore.DEFAULT_LANGUAGE)
-            ?: SettingsStore.DEFAULT_LANGUAGE
-        super.attachBaseContext(LocaleContextWrapper.wrap(newBase, language))
+        super.attachBaseContext(AppLanguage.localizedContext(newBase))
     }
 
     private var storageGranted by mutableStateOf(true)
@@ -142,7 +140,7 @@ class MainActivity : ComponentActivity() {
                 scopeSyncThread = Thread {
                     runCatching {
                         Thread.sleep(3000)
-                        ScopeFileWriter(applicationContext).syncAll { message ->
+                        ScopeFileWriter(AppLanguage.localizedContext(applicationContext)).syncAll { message ->
                             DiagLog.add(1, 27)
                         }
                     }
@@ -173,14 +171,14 @@ private fun StorageAccessGate(
 private fun AllFilesAccessDialog(onOpenSettings: () -> Unit, onDismiss: () -> Unit) {
     XPatchDialog(
         onDismiss = onDismiss,
-        title = "需要所有文件访问权限",
+        title = stringResource(R.string.perm_all_files_title),
         actions = listOf(
-            DialogAction("稍后", onClick = onDismiss),
-            DialogAction("前往授权", onClick = onOpenSettings),
+            DialogAction(stringResource(R.string.perm_all_files_later), onClick = onDismiss),
+            DialogAction(stringResource(R.string.perm_all_files_grant), onClick = onOpenSettings),
         ),
     ) {
         MiuixText(
-            "XPatch 需要该权限把模块作用域写入目标应用的 Android/media 目录，否则注入后的应用读不到作用域。请先在系统设置里授权。",
+            stringResource(R.string.perm_all_files_reason),
             style = MiuixTheme.textStyles.body2,
         )
     }

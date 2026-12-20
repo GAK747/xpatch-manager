@@ -1,5 +1,6 @@
 package io.xpatch.patch
 
+import io.xpatch.R
 import java.util.Locale
 
 class PatchLog private constructor(
@@ -26,9 +27,9 @@ class PatchLog private constructor(
         const val LEVEL_VERBOSE = 2
 
         val LEVEL_OPTIONS = listOf(
-            LEVEL_MINIMAL to "精简",
-            LEVEL_NORMAL to "完整",
-            LEVEL_VERBOSE to "详细",
+            LEVEL_MINIMAL to R.string.patch_log_level_minimal,
+            LEVEL_NORMAL to R.string.patch_log_level_normal,
+            LEVEL_VERBOSE to R.string.patch_log_level_verbose,
         )
 
         fun normalize(level: Int): Int = level.coerceIn(LEVEL_MINIMAL, LEVEL_VERBOSE)

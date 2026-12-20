@@ -1,5 +1,7 @@
 package io.xpatch.patch
 
+import android.content.Context
+import io.xpatch.R
 import java.io.File
 import java.io.FileOutputStream
 import java.io.OutputStream
@@ -8,6 +10,7 @@ import java.util.zip.Inflater
 import java.util.zip.ZipFile
 
 class EmbeddedSource(
+    private val context: Context,
     private val source: RandomAccessFile,
     private val entries: List<Entry>,
     private val outerPackage: String,
@@ -37,8 +40,8 @@ class EmbeddedSource(
         val unproven: List<String>,
     )
 
-    class AmbiguousException(names: List<String>) : IllegalStateException(
-        "内嵌原始包存在多个等体积候选，无法唯一确认：" + names.joinToString("，"),
+    inner class AmbiguousException(names: List<String>) : IllegalStateException(
+        context.getString(R.string.embedded_error_ambiguous, names.joinToString(context.getString(R.string.list_sep))),
     )
 
     private class Verified(val entry: Entry, val file: File, val hits: Int)
@@ -52,28 +55,48 @@ class EmbeddedSource(
     fun locate(): Outcome {
         val candidates = candidates()
         if (candidates.isEmpty()) return Outcome(null, "", emptyList(), emptyList(), emptyList())
-        onLog("内嵌来源：发现 ${candidates.size} 个候选：${candidates.take(4).joinToString("，") { it.name }}")
+        onLog(
+            context.getString(
+                R.string.embedded_log_candidates,
+                candidates.size,
+                candidates.take(4).joinToString(context.getString(R.string.list_sep)) { it.name },
+            ),
+        )
         val rejected = ArrayList<String>()
         val verified = ArrayList<Verified>()
         val scanned = HashSet<String>()
         val skipped = candidates.filter { !isPlausible(it) }
         if (skipped.isNotEmpty()) {
             onLog(
-                "内嵌来源：跳过体积过小的候选 " +
-                    skipped.take(3).joinToString("，") { "${it.name}：${ratioText(it.uncompressedSize)}%" },
+                context.getString(
+                    R.string.embedded_log_skip_small,
+                    skipped.take(3).joinToString(context.getString(R.string.list_sep)) {
+                        context.getString(R.string.embedded_candidate_ratio, it.name, ratioText(it.uncompressedSize))
+                    },
+                ),
             )
         }
         verifyAll(candidates.filter { isPlausible(it) }, verified, rejected, scanned)
         if (verified.isEmpty()) {
             val recorded = candidates.filter { it.name in preferredNames && it.name !in scanned }
             if (recorded.isNotEmpty()) {
-                onLog("内嵌来源：${recorded.map { it.name }} 按记录名继续验证")
+                onLog(
+                    context.getString(
+                        R.string.embedded_log_recorded,
+                        recorded.joinToString(context.getString(R.string.list_sep)) { it.name },
+                    ),
+                )
                 verifyAll(recorded, verified, rejected, scanned)
             }
         }
         if (verified.isEmpty()) {
             if (rejected.isNotEmpty()) {
-                onLog("内嵌来源：候选全部淘汰：${rejected.take(3).joinToString("；")}")
+                onLog(
+                    context.getString(
+                        R.string.embedded_log_all_rejected,
+                        rejected.take(3).joinToString(context.getString(R.string.list_sep_semicolon)),
+                    ),
+                )
             }
             return Outcome(null, "", candidates.map { it.name }, rejected, unproven.toList())
         }
@@ -120,7 +143,10 @@ class EmbeddedSource(
             extract(entry, target)
         } catch (error: Exception) {
             target.delete()
-            rejected += describe(entry, "解包失败 ${error.javaClass.simpleName}: ${error.message}")
+            rejected += describe(
+                entry,
+                context.getString(R.string.embedded_reject_extract_failed, error.javaClass.simpleName, error.message.orEmpty()),
+            )
             return null
         }
         val installable = runCatching {
@@ -131,13 +157,13 @@ class EmbeddedSource(
         }.getOrDefault(false)
         if (!installable) {
             target.delete()
-            rejected += describe(entry, "不是安装包：缺少 AndroidManifest.xml 或 classes*.dex")
+            rejected += describe(entry, context.getString(R.string.embedded_reject_not_package))
             return null
         }
         val innerPackage = runCatching { packageNameOf(target) }.getOrNull().orEmpty()
         if (outerPackage.isBlank() || innerPackage != outerPackage) {
             target.delete()
-            rejected += describe(entry, "包名 $innerPackage 与外层 $outerPackage 不一致")
+            rejected += describe(entry, context.getString(R.string.embedded_reject_package_mismatch, innerPackage, outerPackage))
             return null
         }
         val verdict = verifyEntries(target, entry)
@@ -161,7 +187,10 @@ class EmbeddedSource(
                 }
             }
         }.onFailure {
-            return Verdict(0, "内嵌包中央目录不可读 ${it.javaClass.simpleName}: ${it.message}")
+            return Verdict(
+                0,
+                context.getString(R.string.embedded_reject_central_unreadable, it.javaClass.simpleName, it.message.orEmpty()),
+            )
         }
         var hits = 0
         var missing = 0
@@ -194,17 +223,24 @@ class EmbeddedSource(
             hits++
         }
         if (skipped > 0) {
-            onLog("内嵌来源：${candidate.name} 跳过 $skipped 个引导桩 dex：外层是框架桩或缺失、内嵌包是宿主代码，classes*.dex")
+            onLog(context.getString(R.string.embedded_log_dex_skipped, candidate.name, skipped))
         }
         val stubHits = countStrippedBootDex(sizes, crcs)
         if (stubHits > 0) {
-            onLog("内嵌来源：${candidate.name} 命中 $stubHits 个已剥离引导桩：外层该路径是框架桩、内嵌包是宿主代码，互为原始包证据")
+            onLog(context.getString(R.string.embedded_log_stub_hits, candidate.name, stubHits))
         }
         if (missing == 0 && dexHits == 0 && stubHits == 0) {
-            return Verdict(hits, "内嵌包一个 dex 都没命中，无法证明它是同一份代码")
+            return Verdict(hits, context.getString(R.string.embedded_reject_no_dex_hits))
         }
         if (missing == 0) return Verdict(hits, null)
-        return Verdict(hits, "与外层有 $missing 个条目不一致，如 ${samples.joinToString("，")}")
+        return Verdict(
+            hits,
+            context.getString(
+                R.string.embedded_reject_entry_mismatch,
+                missing,
+                samples.joinToString(context.getString(R.string.list_sep)),
+            ),
+        )
     }
 
     private fun countStrippedBootDex(sizes: Map<String, Long>, crcs: Map<String, Long>): Int {
@@ -228,8 +264,13 @@ class EmbeddedSource(
         }
         verified.forEach { candidate -> if (candidate !== best) runCatching { candidate.file.delete() } }
         onLog(
-            "内嵌来源：采用 ${best.entry.name}（${PatchLog.mb(best.entry.uncompressedSize)}，" +
-                "V3 命中 ${best.hits} 条，体积比 ${ratioText(best.entry.uncompressedSize)}%）",
+            context.getString(
+                R.string.embedded_log_chosen,
+                best.entry.name,
+                PatchLog.mb(best.entry.uncompressedSize),
+                best.hits,
+                ratioText(best.entry.uncompressedSize),
+            ),
         )
         return Outcome(best.file, best.entry.name, candidates.map { it.name }, rejected, unproven.toList())
     }
@@ -316,10 +357,10 @@ class EmbeddedSource(
                 }
             }
 
-            else -> error("不支持的内嵌包压缩方式 ${entry.method}")
+            else -> error(context.getString(R.string.embedded_error_unsupported_method, entry.method))
         }
         require(target.length() == entry.uncompressedSize) {
-            "解包体积异常 ${target.length()} != ${entry.uncompressedSize}"
+            context.getString(R.string.embedded_error_size_mismatch, target.length(), entry.uncompressedSize)
         }
     }
 
@@ -333,10 +374,11 @@ class EmbeddedSource(
             out.write(buffer, 0, read)
             remaining -= read
         }
-        require(remaining == 0L) { "内嵌包数据不完整" }
+        require(remaining == 0L) { context.getString(R.string.embedded_error_incomplete) }
     }
 
-    private fun describe(entry: Entry, reason: String): String = "${entry.name}：$reason"
+    private fun describe(entry: Entry, reason: String): String =
+        context.getString(R.string.embedded_reject_entry, entry.name, reason)
 
     private fun ratioText(size: Long): String =
         "%.1f".format(size * 100.0 / source.length().coerceAtLeast(1L))

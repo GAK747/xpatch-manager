@@ -34,7 +34,7 @@ class CrashCatalogTest {
         val file = File.createTempFile("xcr-java-", ".xcr")
         try {
             file.writeText(sealed(javaPrefix()))
-            val report = CrashCatalog.read(file)
+            val report = CrashCatalog.read(file) { "%s" }
             assertTrue(report.readable)
             assertEquals("java", report.kind)
             assertEquals(123L, report.timeMillis)
@@ -51,7 +51,7 @@ class CrashCatalogTest {
         val file = File.createTempFile("xcr-bad-", ".xcr")
         try {
             file.writeText("not a record")
-            val report = CrashCatalog.read(file)
+            val report = CrashCatalog.read(file) { "%s" }
             assertFalse(report.readable)
             assertEquals("unreadable", report.kind)
         } finally {
@@ -64,7 +64,7 @@ class CrashCatalogTest {
         val file = File.createTempFile("xcr-kind-", ".xcr")
         try {
             file.writeText(sealed(javaPrefix().replace("XCR1 java", "XCR1 nonsense")))
-            assertFalse(CrashCatalog.read(file).readable)
+            assertFalse(CrashCatalog.read(file) { "%s" }.readable)
         } finally {
             file.delete()
         }
@@ -76,7 +76,7 @@ class CrashCatalogTest {
         try {
             val text = sealed(javaPrefix())
             file.writeText(text.substring(0, text.length - "XCR1-END\n".length))
-            assertFalse(CrashCatalog.read(file).readable)
+            assertFalse(CrashCatalog.read(file) { "%s" }.readable)
         } finally {
             file.delete()
         }
@@ -87,7 +87,7 @@ class CrashCatalogTest {
         val file = File.createTempFile("xcr-crc-", ".xcr")
         try {
             file.writeText(sealed(javaPrefix()).replace("message=boom", "message=BOOM"))
-            assertFalse(CrashCatalog.read(file).readable)
+            assertFalse(CrashCatalog.read(file) { "%s" }.readable)
         } finally {
             file.delete()
         }

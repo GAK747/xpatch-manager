@@ -4,13 +4,14 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import io.xpatch.R
 
 class ShellCommands(
     context: Context,
     private val registry: ShellRegistry,
 ) {
 
-    private val appContext = context.applicationContext
+    private val appContext = AppLanguage.localizedContext(context.applicationContext)
 
     val canExec: Boolean get() = registry.canExec
 
@@ -87,7 +88,7 @@ class ShellCommands(
         if (userId == UserDirectory.currentUserId()) {
             null
         } else {
-            "Dexopt 只能作用于全部用户，分身视图下不可用"
+            appContext.getString(R.string.shell_dexopt_blocked_multi_user)
         }
 
     fun openAppDetails(packageName: String): Boolean {

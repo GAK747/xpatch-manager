@@ -106,6 +106,9 @@ Android 版本、复现步骤与相关日志，这样能大幅加快定位。
 改进界面与文档的 PR 都欢迎；涉及内核与注入流程的改动，请先在 Issue 里沟通方案。
 分支约定、提交信息格式与代码风格见 [`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md)。
 
+**翻译**：界面文案的目录规范、贡献流程、PR 清单与发布前检查见
+[`docs/CONTRIBUTING_I18N.md`](docs/CONTRIBUTING_I18N.md)。
+
 ## 🙏 致谢
 
 XPatch 的 ART Hook 能力由 **LSPlant** 提供，内联 Hook 由 **Dobby** 提供。

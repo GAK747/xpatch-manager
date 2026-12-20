@@ -312,6 +312,7 @@ private fun ActionLabel(
     )
 }
 
+@Composable
 private fun formatElapsed(ms: Long): String {
     val total = ms / 1000
     val m = total / 60

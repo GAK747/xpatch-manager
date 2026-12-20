@@ -132,7 +132,7 @@ internal fun ApkFileBrowserScreen(
 
     Column(Modifier.fillMaxSize()) {
         PathCard(
-            path = ApkFileCatalog.displayPath(current),
+            path = ApkFileCatalog.displayPath(context, current),
             canGoUp = current.parentFile != null,
             bookmarked = bookmarks.any { it.absolutePath == current.absolutePath },
             onToggleBookmark = {
@@ -212,7 +212,12 @@ internal fun ApkFileBrowserScreen(
                     EmptyState(stringResource(R.string.apk_browser_cannot_read_dir), icon = Icons.Rounded.Folder) {
                         Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
                             XpCompactButton(text = stringResource(R.string.apk_browser_go_authorize), onClick = requestStorageAccess)
-                            XpCompactButton(text = stringResource(R.string.apk_browser_default_dir), onClick = { current = defaultDir }, container = MiuixTheme.colorScheme.surfaceContainerHigh, contentColor = MiuixTheme.colorScheme.onSurface),
+                            XpCompactButton(
+                                text = stringResource(R.string.apk_browser_default_dir),
+                                onClick = { current = defaultDir },
+                                container = MiuixTheme.colorScheme.surfaceContainerHigh,
+                                contentColor = MiuixTheme.colorScheme.onSurface,
+                            )
                         }
                     }
                 }
@@ -436,5 +441,5 @@ private fun bookmarkLabel(context: Context, dir: File): String {
     @Suppress("DEPRECATION")
     val root = Environment.getExternalStorageDirectory()
     if (dir.absolutePath == root.absolutePath) return context.getString(R.string.apk_browser_internal_storage)
-    return dir.name.ifBlank { ApkFileCatalog.displayPath(dir) }
+    return dir.name.ifBlank { ApkFileCatalog.displayPath(context, dir) }
 }

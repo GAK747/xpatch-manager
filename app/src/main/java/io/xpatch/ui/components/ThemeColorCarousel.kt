@@ -41,11 +41,13 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import io.xpatch.R
 import io.xpatch.data.ThemeColor
 import io.xpatch.ui.theme.AnimationQuality
 import io.xpatch.ui.theme.IconSize
@@ -156,6 +158,7 @@ internal fun ThemeColorCarousel(
         colors.forEachIndexed { index, color ->
             val seed = seedOf(color)
             val selected = selectedIndex == index
+            val colorLabel = stringResource(color.labelRes)
             Column(
                 modifier = Modifier
                     .width(itemWidth)
@@ -169,7 +172,7 @@ internal fun ThemeColorCarousel(
                     .clip(ShapeTokens.control)
                     .semantics {
                         this.selected = selected
-                        contentDescription = color.label + " " + ColorHex.format(color.seed)
+                        contentDescription = colorLabel + " " + ColorHex.format(color.seed)
                     }
                     .clickable {
                         if (index == focusIndex) currentOnFocusSelected(index)
@@ -208,7 +211,7 @@ internal fun ThemeColorCarousel(
                 }
                 Spacer(Modifier.height(Space.s))
                 Text(
-                    color.label,
+                    colorLabel,
                     style = MiuixTheme.textStyles.footnote2,
                     color = if (selected) {
                         MiuixTheme.colorScheme.primary

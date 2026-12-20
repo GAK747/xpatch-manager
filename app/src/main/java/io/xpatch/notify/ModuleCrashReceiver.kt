@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Process
 import android.util.Log
+import io.xpatch.data.AppLanguage
 import io.xpatch.data.CrashCatalog
 import io.xpatch.data.CrashReport
 import io.xpatch.data.CrashStore
@@ -24,7 +25,7 @@ class ModuleCrashReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != ACTION) return
-        val appContext = context.applicationContext
+        val appContext = AppLanguage.localizedContext(context.applicationContext)
         AppNotifications.ensureChannels(appContext)
 
         val module = intent.getStringExtra(EXTRA_MODULE)?.trim().orEmpty()
@@ -62,7 +63,7 @@ class ModuleCrashReceiver : BroadcastReceiver() {
                 modulePackage = module,
                 moduleLabel = moduleLabel,
                 time = System.currentTimeMillis(),
-                crashSignal = if (signal > 0L) CrashCatalog.signalName(signal) else "",
+                crashSignal = if (signal > 0L) CrashCatalog.signalName(appContext, signal) else "",
                 crashTopModule = topModule,
                 crashRecord = record,
             ),
@@ -80,7 +81,7 @@ class ModuleCrashReceiver : BroadcastReceiver() {
                 val written = result?.ok == true
                 if (!written) {
                     ModuleGuardStore.markSyncFailed(appContext, appPackage, module)
-                    val reason = result?.failureText ?: "作用域文件同步超时（超过 ${SYNC_BUDGET_MS / 1000} s）"
+                    val reason = result?.failureText(appContext) ?: "作用域文件同步超时（超过 ${SYNC_BUDGET_MS / 1000} s）"
                     Log.w(TAG, "作用域同步未完成：$reason")
                 }
                 if (record.isNotEmpty() &&
@@ -133,13 +134,13 @@ class ModuleCrashReceiver : BroadcastReceiver() {
                 )
             }
             val report = findCrashReport(context, record) ?: return
-            val signal = report.fields.firstOrNull { it.label == "信号" }?.value?.toLongOrNull() ?: 0L
+            val signal = report.fields.firstOrNull { it.key == "signal" }?.value?.toLongOrNull() ?: 0L
             ModuleGuardStore.updateCrashSummary(
                 context = context,
                 appPackage = appPackage,
                 modulePackage = modulePackage,
-                crashSignal = if (signal > 0L) CrashCatalog.signalName(signal) else "",
-                crashFaultAddr = report.fields.firstOrNull { it.label == "故障地址" }?.value.orEmpty(),
+                crashSignal = if (signal > 0L) CrashCatalog.signalName(context, signal) else "",
+                crashFaultAddr = report.fields.firstOrNull { it.key == "fault" }?.value.orEmpty(),
                 crashTopFrame = report.body.lineSequence().firstOrNull { it.startsWith("#0 ") }
                     ?.removePrefix("#0 ").orEmpty(),
             )
@@ -149,9 +150,9 @@ class ModuleCrashReceiver : BroadcastReceiver() {
     }
 
     private fun findCrashReport(context: Context, record: String): CrashReport? {
-        val file = CrashStore.crashFiles(context).firstOrNull { it.name == record } ?: return null
-        val report = CrashCatalog.read(file)
-        return report.takeIf { it.readable }
+            val file = CrashStore.crashFiles(context).firstOrNull { it.name == record } ?: return null
+            val report = CrashCatalog.read(context, file)
+            return report.takeIf { it.readable }
     }
 
     private fun allowOnce(module: String, appPackage: String): Boolean {

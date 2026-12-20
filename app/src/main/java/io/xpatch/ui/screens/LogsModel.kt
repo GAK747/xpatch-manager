@@ -11,42 +11,43 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
+import io.xpatch.R
 import io.xpatch.data.CrashCatalog
 import io.xpatch.data.CrashReport
 import io.xpatch.data.RuntimeLogStore
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.util.Locale
-internal enum class LogsTab(val label: String) {
-    Runtime("运行日志"),
-    Crashes("崩溃"),
+internal enum class LogsTab(val labelRes: Int) {
+    Runtime(R.string.logs_tab_runtime),
+    Crashes(R.string.logs_tab_crashes),
 }
 
-internal enum class LogLayer(val label: String) {
-    All("全部层级"),
-    Framework("框架层"),
-    Module("模块层"),
+internal enum class LogLayer(val labelRes: Int) {
+    All(R.string.logs_layer_all),
+    Framework(R.string.logs_layer_framework),
+    Module(R.string.logs_layer_module),
 }
 
-internal enum class LogViewMode(val label: String) {
-    Module("模块视图"),
-    Timeline("时间线视图"),
+internal enum class LogViewMode(val labelRes: Int) {
+    Module(R.string.logs_view_module),
+    Timeline(R.string.logs_view_timeline),
 }
 
-internal enum class GroupOrder(val label: String, val short: String) {
-    LayerFirst("框架层在前", "框架优先"),
-    ModuleFirst("模块层在前", "模块优先"),
+internal enum class GroupOrder(val labelRes: Int, val shortRes: Int) {
+    LayerFirst(R.string.logs_group_order_layer_first, R.string.logs_group_order_layer_first_short),
+    ModuleFirst(R.string.logs_group_order_module_first, R.string.logs_group_order_module_first_short),
 }
-internal enum class TimeOrder(val label: String, val short: String) {
-    NewestFirst("最新在前", "时间 ↓"),
-    OldestFirst("最早在前", "时间 ↑"),
+internal enum class TimeOrder(val labelRes: Int, val shortRes: Int) {
+    NewestFirst(R.string.logs_time_order_newest, R.string.logs_time_order_newest_short),
+    OldestFirst(R.string.logs_time_order_oldest, R.string.logs_time_order_oldest_short),
 }
 
-internal enum class LogLevel(val label: String, val short: String) {
-    All("全部级别", "全部"),
-    Error("错误", "ERROR"),
-    Warn("警告", "WARN"),
-    Info("信息", "INFO"),
-    Debug("调试", "DEBUG"),
+internal enum class LogLevel(val labelRes: Int, val shortRes: Int) {
+    All(R.string.logs_level_all, R.string.logs_level_all_short),
+    Error(R.string.logs_level_error, R.string.logs_level_error_short),
+    Warn(R.string.logs_level_warn, R.string.logs_level_warn_short),
+    Info(R.string.logs_level_info, R.string.logs_level_info_short),
+    Debug(R.string.logs_level_debug, R.string.logs_level_debug_short),
 }
 
 internal const val LOGS_HIGHLIGHT_LIMIT = 32
@@ -453,7 +454,9 @@ internal fun crashMatches(report: CrashReport, needle: String): Boolean {
     if (report.kind.contains(needle, true)) return true
     if (report.error.contains(needle, true)) return true
     if (report.body.contains(needle, true)) return true
-    return report.fields.any { it.label.contains(needle, true) || it.value.contains(needle, true) }
+    return report.fields.any {
+        it.key.contains(needle, true) || it.label.contains(needle, true) || it.value.contains(needle, true)
+    }
 }
 
 internal fun filterGroupEntries(

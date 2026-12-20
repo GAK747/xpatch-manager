@@ -1,5 +1,6 @@
 package io.xpatch.data
 import android.content.Context
+import io.xpatch.R
 import io.xpatch.patch.InstallHelper
 import io.xpatch.patch.PatchLog
 enum class HookCore(val label: String, val index: Int) {
@@ -10,18 +11,18 @@ enum class HookCore(val label: String, val index: Int) {
 
 enum class ThemeColor(
     val key: String,
-    val label: String,
+    val labelRes: Int,
     val seed: Long,
 ) {
-    GREEN("green", "绿色", 0xFF4CAF50),
-    TEAL("teal", "青色", 0xFF009688),
-    BLUE("blue", "蓝色", 0xFF2196F3),
-    INDIGO("indigo", "靛蓝色", 0xFF3F51B5),
-    VIOLET("violet", "紫罗兰色", 0xFF6750A4),
-    PINK("pink", "粉红色", 0xFFE91E63),
-    YELLOW("yellow", "黄色", 0xFFFFEB3B),
-    ORANGE("orange", "橙色", 0xFFFF9800),
-    DEEP_ORANGE("deep_orange", "深橙色", 0xFFFF5722),
+    GREEN("green", R.string.theme_color_green, 0xFF4CAF50),
+    TEAL("teal", R.string.theme_color_teal, 0xFF009688),
+    BLUE("blue", R.string.theme_color_blue, 0xFF2196F3),
+    INDIGO("indigo", R.string.theme_color_indigo, 0xFF3F51B5),
+    VIOLET("violet", R.string.theme_color_violet, 0xFF6750A4),
+    PINK("pink", R.string.theme_color_pink, 0xFFE91E63),
+    YELLOW("yellow", R.string.theme_color_yellow, 0xFFFFEB3B),
+    ORANGE("orange", R.string.theme_color_orange, 0xFFFF9800),
+    DEEP_ORANGE("deep_orange", R.string.theme_color_deep_orange, 0xFFFF5722),
     ;
 
     companion object {
@@ -31,10 +32,10 @@ enum class ThemeColor(
     }
 }
 
-enum class LiquidGlassLevel(val index: Int, val label: String) {
-    STANDARD(0, "标准"),
-    ENHANCED(1, "增强"),
-    HIGH_TRANSPARENCY(2, "高透"),
+enum class LiquidGlassLevel(val index: Int, val labelRes: Int) {
+    STANDARD(0, R.string.liquid_glass_standard),
+    ENHANCED(1, R.string.liquid_glass_enhanced),
+    HIGH_TRANSPARENCY(2, R.string.liquid_glass_high_transparency),
     ;
 
     companion object {
@@ -43,10 +44,10 @@ enum class LiquidGlassLevel(val index: Int, val label: String) {
     }
 }
 
-enum class SoftwareSource(val key: String, val label: String) {
-    AUTO("auto", "自动"),
-    WANDOUJIA("wandoujia", "豌豆荚"),
-    APPCHINA("appchina", "应用汇"),
+enum class SoftwareSource(val key: String, val labelRes: Int) {
+    AUTO("auto", R.string.software_source_auto),
+    WANDOUJIA("wandoujia", R.string.software_source_wandoujia),
+    APPCHINA("appchina", R.string.software_source_appchina),
     ;
 
     companion object {
@@ -90,13 +91,13 @@ data class ManagerSettings(
     val installUsers: Set<Int> = emptySet(),
     val filePickerMode: String = SettingsStore.PICKER_MODE_SYSTEM,
     val installerPackage: String = "",
-    val languageCode: String = DEFAULT_LANGUAGE,
+    val languageCode: String = AppLanguage.ZH.code,
 )
 
 class SettingsStore(context: Context) {
 
     private val appContext = context.applicationContext
-    private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     init {
         prefs.edit().remove("dynamic_color").remove("ui_style").apply()
@@ -146,8 +147,8 @@ class SettingsStore(context: Context) {
         installerPackage = normalizedInstallerPackage(
             prefs.getString(KEY_INSTALLER_PACKAGE, "").orEmpty(),
         ),
-        languageCode = prefs.getString(KEY_LANGUAGE, DEFAULT_LANGUAGE).orEmpty()
-            .takeIf { it.isNotEmpty() } ?: DEFAULT_LANGUAGE,
+        languageCode = AppLanguage.fromCodeOrNull(prefs.getString(KEY_LANGUAGE, null))?.code
+            ?: AppLanguage.systemLanguage(appContext).code,
     )
 
     private fun normalizedInstallerPackage(raw: String): String {
@@ -259,7 +260,7 @@ class SettingsStore(context: Context) {
     }
 
     fun setLanguage(code: String) {
-        prefs.edit().putString(KEY_LANGUAGE, code).apply()
+        prefs.edit().putString(KEY_LANGUAGE, AppLanguage.fromCode(code).code).apply()
     }
 
     fun pickerSort(): String = normalizedPickerSort(prefs.getString(KEY_PICKER_SORT, "").orEmpty())
@@ -292,15 +293,15 @@ class SettingsStore(context: Context) {
         const val SIG_MODE_DEFAULT = SIG_MODE_JAVA
 
         val SIG_MODE_OPTIONS = listOf(
-            SIG_MODE_OFF to "关闭",
-            SIG_MODE_JAVA to "标准",
-            SIG_MODE_JAVA_FILE to "增强",
-            SIG_MODE_DEEP to "极致",
+            SIG_MODE_OFF to R.string.sig_mode_off,
+            SIG_MODE_JAVA to R.string.sig_mode_java,
+            SIG_MODE_JAVA_FILE to R.string.sig_mode_java_file,
+            SIG_MODE_DEEP to R.string.sig_mode_deep,
         )
 
         val SIG_MODES: List<String> = SIG_MODE_OPTIONS.map { it.first }
 
-        fun sigModeLabel(mode: String): String =
+        fun sigModeLabelRes(mode: String): Int =
             SIG_MODE_OPTIONS.firstOrNull { it.first == normalizedSigMode(mode) }?.second
                 ?: SIG_MODE_OPTIONS.first { it.first == SIG_MODE_DEFAULT }.second
 
@@ -367,7 +368,7 @@ class SettingsStore(context: Context) {
         private const val KEY_PICKER_SORT = "picker_sort_id"
         private const val KEY_PICKER_SORT_REVERSED = "picker_sort_reversed"
         const val LOG_LEVEL_DEFAULT = PatchLog.LEVEL_NORMAL
-        const val DEFAULT_LANGUAGE = "zh"
+        const val PREFS_NAME = "settings"
         const val BOTTOM_BAR_STANDARD = 0
         const val BOTTOM_BAR_LIQUID = 1
         const val LIQUID_GLASS_STANDARD = 0
@@ -384,19 +385,19 @@ class SettingsStore(context: Context) {
         const val PALETTE_MONOCHROME = 7
         const val PALETTE_CONTENT = 8
 
-        val PALETTE_OPTIONS: List<Pair<Int, String>> = listOf(
-            PALETTE_TONAL_SPOT to "标准",
-            PALETTE_VIBRANT to "鲜明",
-            PALETTE_EXPRESSIVE to "表现",
-            PALETTE_NEUTRAL to "中性",
-            PALETTE_FIDELITY to "原色",
-            PALETTE_RAINBOW to "彩虹",
-            PALETTE_FRUIT_SALAD to "果趣",
-            PALETTE_MONOCHROME to "单色",
-            PALETTE_CONTENT to "内容",
+        val PALETTE_OPTIONS: List<Pair<Int, Int>> = listOf(
+            PALETTE_TONAL_SPOT to R.string.palette_tonal_spot,
+            PALETTE_VIBRANT to R.string.palette_vibrant,
+            PALETTE_EXPRESSIVE to R.string.palette_expressive,
+            PALETTE_NEUTRAL to R.string.palette_neutral,
+            PALETTE_FIDELITY to R.string.palette_fidelity,
+            PALETTE_RAINBOW to R.string.palette_rainbow,
+            PALETTE_FRUIT_SALAD to R.string.palette_fruit_salad,
+            PALETTE_MONOCHROME to R.string.palette_monochrome,
+            PALETTE_CONTENT to R.string.palette_content,
         )
 
-        fun paletteLabel(index: Int): String =
+        fun paletteLabelRes(index: Int): Int =
             PALETTE_OPTIONS.firstOrNull { it.first == index }?.second ?: PALETTE_OPTIONS[0].second
     }
 }

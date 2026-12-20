@@ -42,6 +42,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -51,6 +52,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.xpatch.BuildConfig
+import io.xpatch.data.AppLanguage
 import io.xpatch.data.BackupArchive
 import io.xpatch.data.LiquidGlassLevel
 import io.xpatch.data.ManagerServices
@@ -60,6 +62,7 @@ import io.xpatch.data.SettingsStore
 import io.xpatch.data.ShellStatus
 import io.xpatch.data.SoftwareSource
 import io.xpatch.data.ThemeColor
+import io.xpatch.data.UpdateChecker
 import io.xpatch.data.UserDirectory
 import io.xpatch.data.XpUser
 import io.xpatch.patch.InstallHelper
@@ -137,7 +140,7 @@ internal fun SettingsScreen(
     onSkipDeletePromptChange: (Boolean) -> Unit,
     onFilePickerModeChange: (String) -> Unit,
     onInstallerChange: (String) -> Unit = {},
-    installerLabel: String = "系统默认",
+    installerLabel: String,
     onOpenDisclaimer: () -> Unit,
     onOpenAbout: () -> Unit,
     appearancePage: Boolean = false,
@@ -148,6 +151,7 @@ internal fun SettingsScreen(
     onLanguageChange: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
     var showLimitDialog by remember { mutableStateOf(false) }
     var showPermissionDialog by remember { mutableStateOf(false) }
     var showBackupDialog by remember { mutableStateOf(false) }
@@ -158,11 +162,8 @@ internal fun SettingsScreen(
     val effectiveMonet = settings.monet && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val defaultInstallUsers = settings.installUsers.ifEmpty { setOf(UserDirectory.currentUserId()) }
     val installers = remember(context) { InstallHelper.listInstallers(context) }
-    val languageSelectedIndex = when (settings.languageCode) {
-        "en" -> 1
-        "el" -> 2
-        else -> 0
-    }
+    val languageOptions = AppLanguage.entries.map { stringResource(it.labelRes) }
+    val languageSelectedIndex = AppLanguage.entries.indexOf(AppLanguage.fromCode(settings.languageCode))
 
     if (showThemeColorDialog) {
         ThemeColorDialog(
@@ -213,34 +214,33 @@ internal fun SettingsScreen(
         item {
             SettingSelectRow(
                 title = stringResource(R.string.settings_language),
-                options = listOf(
-                    stringResource(R.string.language_chinese),
-                    stringResource(R.string.language_english),
-                    stringResource(R.string.language_greek),
-                ),
+                options = languageOptions,
                 selectedIndex = languageSelectedIndex,
                 onSelect = { index ->
-                    val code = when (index) {
-                        1 -> "en"
-                        2 -> "el"
-                        else -> "zh"
-                    }
-                    onLanguageChange(code)
+                    onLanguageChange(AppLanguage.entries[index].code)
                 },
+            )
+        }
+        item {
+            SettingItem(
+                title = stringResource(R.string.settings_contribute_translation),
+                subtitle = stringResource(R.string.settings_contribute_translation_sub),
+                arrow = true,
+                onClick = { runCatching { uriHandler.openUri("https://github.com/xunyyds/xpatch-translations") } },
             )
         }
         if (appearancePage) {
             item {
-                SettingGroup("主题与配色") {
+                SettingGroup(stringResource(R.string.settings_group_theme)) {
                     SettingSelectRow(
-                        title = "主题",
-                        options = listOf("跟随系统", "浅色", "深色"),
+                        title = stringResource(R.string.settings_theme),
+                        options = listOf(stringResource(R.string.settings_theme_system), stringResource(R.string.settings_theme_light), stringResource(R.string.settings_theme_dark)),
                         selectedIndex = settings.themeMode,
                         onSelect = onThemeChange,
                     )
                     SettingSelectRow(
-                        title = "配色来源",
-                        options = listOf("跟随壁纸", "主题色"),
+                        title = stringResource(R.string.settings_color_source),
+                        options = listOf(stringResource(R.string.settings_color_source_wallpaper), stringResource(R.string.settings_theme_color)),
                         selectedIndex = if (effectiveMonet) 0 else 1,
                         onSelect = { index -> onMonetChange(index == 0) },
                     )
@@ -255,9 +255,9 @@ internal fun SettingsScreen(
                         )
                     }
                     SettingSelectRow(
-                        title = "配色风格",
-                        subtitle = if (effectiveMonet) "切换主题色后生效" else null,
-                        options = SettingsStore.PALETTE_OPTIONS.map { it.second },
+                        title = stringResource(R.string.settings_palette_style),
+                        subtitle = if (effectiveMonet) stringResource(R.string.settings_palette_style_sub) else null,
+                        options = SettingsStore.PALETTE_OPTIONS.map { stringResource(it.second) },
                         selectedIndex = SettingsStore.PALETTE_OPTIONS
                             .indexOfFirst { it.first == settings.paletteStyle }
                             .coerceAtLeast(0),
@@ -269,23 +269,23 @@ internal fun SettingsScreen(
                 }
             }
             item {
-                SettingGroup("界面") {
+                SettingGroup(stringResource(R.string.settings_group_interface)) {
                     SettingSwitchItem(
-                        title = "OLED 优化",
-                        subtitle = "深色模式纯黑背景",
+                        title = stringResource(R.string.settings_oled_title),
+                        subtitle = stringResource(R.string.settings_oled_sub),
                         checked = settings.oledDark,
                         onCheckedChange = onOledDarkChange,
                     )
                     SettingSelectRow(
-                        title = "底栏样式",
-                        options = listOf("标准", "液态"),
+                        title = stringResource(R.string.settings_bottom_bar),
+                        options = listOf(stringResource(R.string.settings_bottom_bar_standard), stringResource(R.string.settings_bottom_bar_liquid)),
                         selectedIndex = settings.bottomBarStyle,
                         onSelect = onBottomBarChange,
                     )
                     if (settings.bottomBarStyle == SettingsStore.BOTTOM_BAR_LIQUID) {
                         SettingSelectRow(
-                            title = "液态通透度",
-                            options = LiquidGlassLevel.entries.map { it.label },
+                            title = stringResource(R.string.settings_liquid_glass_level),
+                            options = LiquidGlassLevel.entries.map { stringResource(it.labelRes) },
                             selectedIndex = settings.liquidGlassLevel.index,
                             onSelect = { index ->
                                 onLiquidGlassLevelChange(LiquidGlassLevel.entries[index])
@@ -296,42 +296,42 @@ internal fun SettingsScreen(
             }
         } else {
             item {
-                SettingGroup("外观与显示") {
+                SettingGroup(stringResource(R.string.settings_group_display)) {
                     SettingItem(
-                        title = "主题设置",
-                        subtitle = "主题、配色与底栏",
+                        title = stringResource(R.string.settings_theme_settings),
+                        subtitle = stringResource(R.string.settings_theme_settings_sub),
                         arrow = true,
                         onClick = onOpenAppearance,
                     )
                     SettingSwitchItem(
-                        title = "作用域显示系统应用",
+                        title = stringResource(R.string.settings_show_system_apps),
                         checked = settings.showSystemApps,
                         onCheckedChange = onShowSystemChange,
                     )
                 }
             }
             item {
-                SettingGroup("权限与签名") {
+                SettingGroup(stringResource(R.string.settings_group_permission)) {
                     ShellSettingsRows(
                         status = shellStatus,
                         onRequest = onRequestShell,
                         onRecheck = onRecheckShell,
                     )
                     SettingItem(
-                        title = "权限管理",
+                        title = stringResource(R.string.settings_permission_manager),
                         arrow = true,
                         onClick = { showPermissionDialog = true },
                     )
                     SettingItem(
-                        title = "签名管理",
+                        title = stringResource(R.string.settings_signature_manager),
                         value = defaultSignatureName,
                         arrow = true,
                         onClick = onOpenSignatures,
                     )
                     if (multiUser) {
                         SettingItem(
-                            title = "用户",
-                            subtitle = users.joinToString("、") { it.label },
+                            title = stringResource(R.string.settings_users),
+                            subtitle = users.joinToString(stringResource(R.string.list_sep)) { it.label(context) },
                             arrow = true,
                             onClick = onOpenUsers,
                         )
@@ -339,16 +339,16 @@ internal fun SettingsScreen(
                 }
             }
             item {
-                SettingGroup("打包与安装") {
+                SettingGroup(stringResource(R.string.settings_group_patch_install)) {
                     SettingSelectRow(
-                        title = "打包日志",
-                        options = PatchLog.LEVEL_OPTIONS.map { it.second },
+                        title = stringResource(R.string.settings_patch_log),
+                        options = PatchLog.LEVEL_OPTIONS.map { stringResource(it.second) },
                         selectedIndex = settings.patchLogLevel,
                         onSelect = onLogLevelChange,
                     )
                     Box {
                         SettingItem(
-                            title = "安装器",
+                            title = stringResource(R.string.settings_installer),
                             value = installerLabel,
                             arrow = true,
                             onClick = { installerMenuOpen = true },
@@ -359,12 +359,12 @@ internal fun SettingsScreen(
                         ) {
                             ListPopupColumn {
                                 val items = listOf(
-                                    DropdownItem(text = "系统默认", summary = "系统打开方式选择器"),
+                                    DropdownItem(text = stringResource(R.string.system_default), summary = stringResource(R.string.settings_installer_default_summary)),
                                 ) + installers.map { option ->
                                     DropdownItem(
                                         text = option.label,
                                         summary = if (option.isSystemInstaller) {
-                                            option.packageName + "（系统安装器）"
+                                            stringResource(R.string.settings_system_installer_suffix, option.packageName)
                                         } else {
                                             option.packageName
                                         },
@@ -389,7 +389,7 @@ internal fun SettingsScreen(
                     if (multiUser) {
                         Box {
                             SettingItem(
-                                title = "默认安装到",
+                                title = stringResource(R.string.settings_install_to_default),
                                 value = userTargetText(defaultInstallUsers),
                                 arrow = true,
                                 onClick = { installUserMenuOpen = true },
@@ -402,7 +402,7 @@ internal fun SettingsScreen(
                                     users.forEachIndexed { index, user ->
                                         val checked = user.id in defaultInstallUsers
                                         DropdownImpl(
-                                            item = DropdownItem(text = user.label, summary = user.subtitle),
+                                            item = DropdownItem(text = user.label(context), summary = user.subtitle(context)),
                                             optionSize = users.size,
                                             isSelected = checked,
                                             index = index,
@@ -421,14 +421,14 @@ internal fun SettingsScreen(
                         }
                     }
                     SettingSelectRow(
-                        title = "软件源",
-                        options = SoftwareSource.entries.map { it.label },
+                        title = stringResource(R.string.settings_software_source),
+                        options = SoftwareSource.entries.map { stringResource(it.labelRes) },
                         selectedIndex = SoftwareSource.entries.indexOf(settings.softwareSource),
                         onSelect = { index -> onSoftwareSourceChange(SoftwareSource.entries[index]) },
                     )
                     SettingSelectRow(
-                        title = "文件选择器",
-                        options = listOf("系统文件管理器", "内置文件管理器"),
+                        title = stringResource(R.string.settings_file_picker),
+                        options = listOf(stringResource(R.string.settings_file_picker_system), stringResource(R.string.settings_file_picker_builtin)),
                         selectedIndex = if (settings.filePickerMode == SettingsStore.PICKER_MODE_BUILTIN) 1 else 0,
                         onSelect = { index ->
                             onFilePickerModeChange(
@@ -440,20 +440,20 @@ internal fun SettingsScreen(
                 }
             }
             item {
-                SettingGroup("历史与备份") {
+                SettingGroup(stringResource(R.string.settings_group_history)) {
                     SettingItem(
-                        title = "打包记录上限",
-                        value = settings.patchHistoryLimit.toString() + " 条",
+                        title = stringResource(R.string.settings_history_limit),
+                        value = stringResource(R.string.settings_history_limit_value, settings.patchHistoryLimit),
                         arrow = true,
                         onClick = { showLimitDialog = true },
                     )
                     SettingSwitchItem(
-                        title = "删除记录时同时删除产物",
+                        title = stringResource(R.string.settings_delete_with_artifact),
                         checked = settings.deleteArtifactOnRemove,
                         onCheckedChange = onDeleteArtifactChange,
                     )
                     SettingSwitchItem(
-                        title = "删除时不再询问",
+                        title = stringResource(R.string.settings_delete_no_ask),
                         checked = settings.skipArtifactDeletePrompt,
                         onCheckedChange = onSkipDeletePromptChange,
                     )
@@ -462,19 +462,19 @@ internal fun SettingsScreen(
             item {
                 SettingGroup {
                     SettingItem(
-                        title = "备份数据",
+                        title = stringResource(R.string.settings_backup_data),
                         arrow = true,
                         onClick = { showBackupDialog = true },
                     )
                     SettingItem(
-                        title = "从备份恢复",
+                        title = stringResource(R.string.backup_restore_title),
                         arrow = true,
                         onClick = onRestoreBackup,
                     )
                     SettingItem(
-                        title = "导出目录",
-                        subtitle = if (exportLost) "权限失效，点击重选" else null,
-                        value = if (exportLabel.isBlank()) "未设置" else exportLabel,
+                        title = stringResource(R.string.settings_export_dir),
+                        subtitle = if (exportLost) stringResource(R.string.settings_export_dir_lost) else null,
+                        value = if (exportLabel.isBlank()) stringResource(R.string.settings_not_set) else exportLabel,
                         arrow = true,
                         onClick = onPickExportDir,
                         onLongClick = if (exportLabel.isNotBlank()) onClearExportDir else null,
@@ -482,14 +482,14 @@ internal fun SettingsScreen(
                 }
             }
             item {
-                SettingGroup("其他") {
+                SettingGroup(stringResource(R.string.settings_group_other)) {
                     SettingItem(
-                        title = "免责声明",
+                        title = stringResource(R.string.page_disclaimer_title),
                         arrow = true,
                         onClick = onOpenDisclaimer,
                     )
                     SettingItem(
-                        title = "关于",
+                        title = stringResource(R.string.page_about_title),
                         subtitle = "v" + BuildConfig.VERSION_NAME,
                         arrow = true,
                         onClick = onOpenAbout,
@@ -503,7 +503,7 @@ internal fun SettingsScreen(
 @Composable
 private fun ThemeColorRow(color: Color, onClick: () -> Unit) {
     BasicComponent(
-        title = "主题色",
+        title = stringResource(R.string.settings_theme_color),
         summary = null,
         enabled = true,
         insideMargin = PaddingValues(horizontal = PagePad.content, vertical = Space.m),
@@ -587,10 +587,10 @@ private fun ThemeColorDialog(
 
     XPatchDialog(
         onDismiss = onDismiss,
-        title = "主题色",
+        title = stringResource(R.string.settings_theme_color),
         actions = listOf(
-            DialogAction("取消", onClick = onDismiss),
-            DialogAction("确定") {
+            DialogAction(stringResource(R.string.action_cancel), onClick = onDismiss),
+            DialogAction(stringResource(R.string.action_confirm)) {
                 if (draftCustomSeed != 0L) onCustom(draftCustomSeed) else onSelect(draftColor)
             },
         ),
@@ -613,14 +613,14 @@ private fun ThemeColorDialog(
             modifier = Modifier.heightIn(min = RowMetrics.compact),
         ) {
             Text(
-                "自定义颜色",
+                stringResource(R.string.settings_custom_color),
                 style = MiuixTheme.textStyles.body2,
                 color = MiuixTheme.colorScheme.onSurface,
             )
             if (savedCustomActive) {
                 Spacer(Modifier.width(Space.s))
                 XpTag(
-                    text = "当前",
+                    text = stringResource(R.string.settings_current),
                     color = MiuixTheme.colorScheme.primary,
                     container = MiuixTheme.colorScheme.primaryContainer,
                 )
@@ -656,7 +656,7 @@ private fun ThemeColorDialog(
             )
             Spacer(Modifier.width(Space.s))
             TextButton(
-                text = if (customExpanded) "收起" else "展开",
+                text = if (customExpanded) stringResource(R.string.config_collapse) else stringResource(R.string.config_expand),
                 onClick = { customExpanded = !customExpanded },
                 colors = ButtonDefaults.textButtonColors(
                     color = Color.Transparent,
@@ -668,7 +668,7 @@ private fun ThemeColorDialog(
         if (hexInvalid) {
             Spacer(Modifier.height(Space.xxs))
             Text(
-                "颜色格式无效，请输入 6 或 8 位十六进制，如 #FF4CAF50",
+                stringResource(R.string.settings_hex_invalid),
                 style = MiuixTheme.textStyles.footnote2,
                 color = MiuixTheme.colorScheme.error,
             )
@@ -700,10 +700,10 @@ private fun HistoryLimitDialog(
     val valid = parsed != null && parsed in 1..500
     XPatchDialog(
         onDismiss = onDismiss,
-        title = "记录上限",
+        title = stringResource(R.string.settings_history_limit_dialog_title),
         actions = listOf(
-            DialogAction("取消", onClick = onDismiss),
-            DialogAction("确定", enabled = valid) { parsed?.let(onConfirm) },
+            DialogAction(stringResource(R.string.action_cancel), onClick = onDismiss),
+            DialogAction(stringResource(R.string.action_confirm), enabled = valid) { parsed?.let(onConfirm) },
         ),
     ) {
         MiuixTextField(
@@ -721,7 +721,7 @@ private fun HistoryLimitDialog(
         )
         Spacer(Modifier.height(Space.s))
         Text(
-            if (valid) "保留最近 $parsed 条" else "范围 1 - 500",
+            if (valid) stringResource(R.string.settings_history_limit_keep, parsed) else stringResource(R.string.settings_history_limit_range),
             style = MiuixTheme.textStyles.footnote2.tabularNumbers(),
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
@@ -747,28 +747,28 @@ private fun BackupScopeDialog(
     val secondary = MiuixTheme.colorScheme.onSurfaceVariantSummary
     XPatchDialog(
         onDismiss = onDismiss,
-        title = "备份范围",
+        title = stringResource(R.string.settings_backup_scope),
         actions = listOf(
-            DialogAction("取消", onClick = onDismiss),
-            DialogAction("备份", enabled = selected.isNotEmpty()) { onConfirm(selected) },
+            DialogAction(stringResource(R.string.action_cancel), onClick = onDismiss),
+            DialogAction(stringResource(R.string.settings_backup_action), enabled = selected.isNotEmpty()) { onConfirm(selected) },
         ),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             TextButton(
-                text = "全选",
+                text = stringResource(R.string.settings_backup_select_all),
                 onClick = { selected = BackupArchive.Scope.entries.toSet() },
                 textStyle = MiuixTheme.textStyles.footnote1,
                 insideMargin = PaddingValues(horizontal = Space.s, vertical = Space.xs),
             )
             TextButton(
-                text = "清空",
+                text = stringResource(R.string.settings_backup_clear),
                 onClick = { selected = emptySet() },
                 textStyle = MiuixTheme.textStyles.footnote1,
                 insideMargin = PaddingValues(horizontal = Space.s, vertical = Space.xs),
             )
             Spacer(Modifier.weight(1f))
             Text(
-                if (scanning) "统计中…" else readableSize(total),
+                if (scanning) stringResource(R.string.settings_backup_scanning) else readableSize(total),
                 style = MiuixTheme.textStyles.footnote1.tabularNumbers(),
                 color = secondary,
             )
@@ -790,16 +790,15 @@ private fun BackupScopeDialog(
                 )
                 Spacer(Modifier.width(Space.xs))
                 Column(Modifier.weight(1f)) {
-                    Text(scope.title, style = MiuixTheme.textStyles.body2)
+                    Text(stringResource(scope.titleRes), style = MiuixTheme.textStyles.body2)
                     Text(
                         buildString {
-                            append(scope.detail)
+                            append(stringResource(scope.detailRes))
                             if (info != null && info.files > 0) {
                                 append(" · ")
                                 append(readableSize(info.bytes))
                                 append(" · ")
-                                append(info.files)
-                                append(" 个文件")
+                                append(stringResource(R.string.settings_backup_files_count, info.files))
                             }
                         },
                         style = MiuixTheme.textStyles.footnote2.tabularNumbers(),
@@ -810,7 +809,7 @@ private fun BackupScopeDialog(
         }
         Spacer(Modifier.height(Space.s))
         Text(
-            if (selected.isEmpty()) "未选择备份项" else "已选 " + selected.size + " 项 · " + readableSize(total),
+            if (selected.isEmpty()) stringResource(R.string.settings_backup_none) else stringResource(R.string.settings_backup_selected, selected.size, readableSize(total)),
             style = MiuixTheme.textStyles.footnote1.tabularNumbers(),
             color = if (selected.isEmpty()) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.primary,
         )
@@ -841,14 +840,14 @@ private fun PermissionCenterDialog(onDismiss: () -> Unit) {
     }
     XPatchDialog(
         onDismiss = onDismiss,
-        title = "权限管理",
+        title = stringResource(R.string.settings_permission_manager),
         actions = listOf(
-            DialogAction("系统设置") {
+            DialogAction(stringResource(R.string.settings_permission_system_settings)) {
                 PermissionCenter.openSettingsPage(context, PermissionCenter.Id.APP_LIST) { message ->
                     if (message != null) showMessage(message)
                 }
             },
-            DialogAction("关闭", onClick = onDismiss),
+            DialogAction(stringResource(R.string.action_close), onClick = onDismiss),
         ),
     ) {
         items.forEach { item ->
@@ -873,16 +872,16 @@ private fun PermissionCenterDialog(onDismiss: () -> Unit) {
                 Spacer(Modifier.width(Space.s))
                 if (item.granted) {
                     XpTag(
-                        text = "已授权",
+                        text = stringResource(R.string.settings_permission_granted),
                         color = MiuixTheme.colorScheme.onPrimaryContainer,
                         container = MiuixTheme.colorScheme.primaryContainer,
                     )
                 } else {
                     XpCompactButton(
                         text = when (item.kind) {
-                            PermissionCenter.Kind.RUNTIME -> "申请"
-                            PermissionCenter.Kind.PRIVILEGED -> "授权"
-                            else -> "设置"
+                            PermissionCenter.Kind.RUNTIME -> stringResource(R.string.settings_permission_request)
+                            PermissionCenter.Kind.PRIVILEGED -> stringResource(R.string.settings_permission_grant)
+                            else -> stringResource(R.string.settings_permission_settings)
                         },
                         onClick = { openPermission(context, item, showMessage) },
                         container = MiuixTheme.colorScheme.errorContainer,
@@ -910,13 +909,13 @@ private fun openPermission(context: Context, item: PermissionCenter.Item, showMe
                     when {
                         state.status == ShellStatus.NOT_INSTALLED -> {
                             if (!PermissionCenter.openShizuku(context)) {
-                                showMessage("未找到可安装 Shizuku 的应用商店")
+                                showMessage(context.getString(R.string.msg_shizuku_store_not_found))
                             }
                         }
 
-                        !registry.managerInstalled -> showMessage("Shizuku 未安装在当前用户")
-                        state.available -> showMessage("Shizuku 未授权")
-                        else -> showMessage("请先启动 Shizuku")
+                        !registry.managerInstalled -> showMessage(context.getString(R.string.shell_not_installed_current_user))
+                        state.available -> showMessage(context.getString(R.string.shell_no_permission))
+                        else -> showMessage(context.getString(R.string.msg_shizuku_start_first))
                     }
                 }
             }

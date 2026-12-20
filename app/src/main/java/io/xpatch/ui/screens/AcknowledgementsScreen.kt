@@ -26,8 +26,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.text.font.FontWeight
+import io.xpatch.R
 import io.xpatch.ui.theme.ControlHeight
 import io.xpatch.ui.theme.IconSize
 import io.xpatch.ui.theme.PagePad
@@ -89,7 +91,7 @@ private fun AcknowledgementsIntroCard(modifier: Modifier = Modifier) {
         )
         Spacer(Modifier.width(Space.m))
         Text(
-            AcknowledgementsData.INTRO,
+            stringResource(R.string.ack_intro),
             style = MiuixTheme.textStyles.footnote1,
             color = content,
             modifier = Modifier.weight(1f),
@@ -118,14 +120,14 @@ private fun AcknowledgementLine(entry: AcknowledgementEntry, onOpen: () -> Unit)
     ) {
         Column(Modifier.weight(1f)) {
             Text(
-                entry.name,
+                if (entry.nameRes != 0) stringResource(entry.nameRes) else entry.name,
                 style = MiuixTheme.textStyles.body2,
                 fontWeight = FontWeight.Medium,
                 color = if (linked) primary else body,
             )
             Spacer(Modifier.height(Space.xxs))
             Text(
-                entry.meta,
+                stringResource(entry.metaRes),
                 style = MiuixTheme.textStyles.footnote2,
                 color = hint,
             )
@@ -152,7 +154,7 @@ private fun AcknowledgementsFooter(uriHandler: UriHandler) {
         verticalArrangement = Arrangement.spacedBy(Space.xs),
     ) {
         Text(
-            AcknowledgementsData.CONTRIBUTORS_NOTE,
+            stringResource(R.string.ack_contributors_note),
             style = MiuixTheme.textStyles.body2,
             color = primary,
             fontWeight = FontWeight.SemiBold,
@@ -171,7 +173,7 @@ private fun AcknowledgementsFooter(uriHandler: UriHandler) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                "完整许可清单见仓库 docs/ACKNOWLEDGEMENTS.md",
+                stringResource(R.string.ack_full_license_list),
                 style = MiuixTheme.textStyles.footnote2,
                 color = hint,
             )

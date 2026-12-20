@@ -11,6 +11,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalContext
 import io.xpatch.R
 import io.xpatch.data.RestartCenter
 import io.xpatch.data.UserDirectory
@@ -25,6 +26,7 @@ internal fun RestartListRows(
     onRestart: (RestartCenter.Request) -> Unit,
 ) {
     Column(Modifier.fillMaxWidth()) {
+        val context = LocalContext.current
         requests.forEach { request ->
             Row(
                 modifier = Modifier
@@ -38,7 +40,7 @@ internal fun RestartListRows(
                         text = if (request.userId == UserDirectory.currentUserId()) {
                             request.label
                         } else {
-                            request.label + " · " + UserDirectory.labelOf(request.userId)
+                            request.label + " · " + UserDirectory.labelOf(context, request.userId)
                         },
                         style = MiuixTheme.textStyles.body2,
                         fontWeight = FontWeight.Medium,

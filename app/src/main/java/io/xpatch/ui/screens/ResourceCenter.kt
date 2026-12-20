@@ -87,9 +87,7 @@ internal class OnlineCenter(
     private val _state = MutableStateFlow(OnlineState())
     val state: StateFlow<OnlineState> = _state.asStateFlow()
 
-    private val store = OnlinePackageStore(services.context)
-
-    val onlineStore: OnlinePackageStore get() = store
+    val onlineStore: OnlinePackageStore get() = OnlinePackageStore(services.context)
 
     val versionsById = java.util.concurrent.ConcurrentHashMap<Long, Pair<OnlinePackageStore.OnlineApp, OnlinePackageStore.OnlineVersion>>()
 
@@ -108,7 +106,7 @@ internal class OnlineCenter(
     fun refreshEntries() {
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) {
-                runCatching { store.downloads() }
+                runCatching { onlineStore.downloads() }
             }
             _state.update {
                 it.copy(
@@ -289,7 +287,7 @@ internal class CenterFactory(
         modelClass.isAssignableFrom(ExportCenter::class.java) ->
             ExportCenter(services) as T
 
-        else -> error("未知的 Center: ${modelClass.name}")
+        else -> error("Unknown Center: ${modelClass.name}")
     }
 }
 

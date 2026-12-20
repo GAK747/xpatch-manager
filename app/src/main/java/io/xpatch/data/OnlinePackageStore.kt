@@ -1,6 +1,7 @@
 package io.xpatch.data
 
 import android.content.Context
+import io.xpatch.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -195,7 +196,7 @@ class OnlinePackageStore(private val context: Context) {
         } else {
             version
         }
-        val url = resolved.downloadUrl.ifBlank { throw DownloadError("该版本没有可用的下载链接") }
+        val url = resolved.downloadUrl.ifBlank { throw DownloadError(context.getString(R.string.online_error_no_download_link)) }
         val finalUrl = if (resolved.source == SoftwareSource.APPCHINA) appChinaFinalUrl(url) else url
         val ok = Downloader.download(listOf(finalUrl), target, control, USER_AGENT) { progress ->
             val percent = if (progress.total > 0) {
@@ -205,15 +206,15 @@ class OnlinePackageStore(private val context: Context) {
             }
             onProgress(percent, progress.bytesPerSecond)
         }
-        if (!ok) throw DownloadError("下载失败：" + app.name + " v" + version.version)
+        if (!ok) throw DownloadError(context.getString(R.string.online_error_download_failed, app.name, version.version))
         if (resolved.sizeBytes > 0L && target.length() != resolved.sizeBytes) {
             target.delete()
-            throw DownloadError("安装包大小与页面标注不一致，已停止")
+            throw DownloadError(context.getString(R.string.online_error_size_mismatch))
         }
         val expectedMd5 = resolved.md5.trim().lowercase(Locale.US)
         if (expectedMd5.isNotBlank() && !expectedMd5.equals(md5Of(target), ignoreCase = true)) {
             target.delete()
-            throw DownloadError("安装包校验失败，请重试")
+            throw DownloadError(context.getString(R.string.online_error_checksum_failed))
         }
         recordDownload(app, resolved, target)
         target
@@ -357,7 +358,7 @@ class OnlinePackageStore(private val context: Context) {
             connection.setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9")
             connection.connect()
             val code = connection.responseCode
-            require(code in 200..299) { "豌豆荚请求失败：HTTP $code" }
+            require(code in 200..299) { context.getString(R.string.online_error_wandoujia_http, code) }
             val body = connection.inputStream.bufferedReader().use { it.readText() }
             return Pair(connection.url?.toString().orEmpty(), body)
         } finally {
@@ -395,7 +396,7 @@ class OnlinePackageStore(private val context: Context) {
             connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
             connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
             val code = connection.responseCode
-            require(code in 200..299) { "应用汇请求失败：HTTP $code" }
+            require(code in 200..299) { context.getString(R.string.online_error_appchina_http, code) }
             val text = connection.inputStream.bufferedReader().use { it.readText() }
             val json = JSONObject(text)
             val array = json.optJSONArray("list")

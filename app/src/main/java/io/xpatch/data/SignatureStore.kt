@@ -1,6 +1,7 @@
 package io.xpatch.data
 
 import android.content.Context
+import io.xpatch.R
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -66,14 +67,14 @@ class SignatureStore(private val context: Context) {
     }.getOrDefault(false)
 
     fun keyBytes(profile: Profile): ByteArray {
-        require(profile.kind == Kind.BUILTIN) { "只有内置签名使用 assets 密钥" }
-        check(isBuiltinAvailable()) { "缺少内置签名密钥：$KEY_ASSET" }
+        require(profile.kind == Kind.BUILTIN) { context.getString(R.string.sig_error_builtin_key_only) }
+        check(isBuiltinAvailable()) { context.getString(R.string.sig_error_missing_builtin_key, KEY_ASSET) }
         return context.assets.open(KEY_ASSET).use { it.readBytes() }
     }
 
     fun certBytes(profile: Profile): ByteArray {
-        require(profile.kind == Kind.BUILTIN) { "只有内置签名使用 assets 证书" }
-        check(isBuiltinAvailable()) { "缺少内置签名证书：$CERT_ASSET" }
+        require(profile.kind == Kind.BUILTIN) { context.getString(R.string.sig_error_builtin_cert_only) }
+        check(isBuiltinAvailable()) { context.getString(R.string.sig_error_missing_builtin_cert, CERT_ASSET) }
         return context.assets.open(CERT_ASSET).use { it.readBytes() }
     }
 
@@ -167,10 +168,10 @@ class SignatureStore(private val context: Context) {
         try {
             val algorithm: String
             if (singleFile != null) {
-                onStep(10, "读取密钥库文件")
+                onStep(10, context.getString(R.string.sig_step_read_keystore))
                 val loaded = loadKeyStore(singleFile, password)
-                    ?: throw IllegalArgumentException("密码不正确，或文件不是 PKCS12 / BKS / JKS 密钥库")
-                onStep(35, "已打开 " + loaded.type + " 密钥库")
+                    ?: throw IllegalArgumentException(context.getString(R.string.sig_error_wrong_password_or_format))
+                onStep(35, context.getString(R.string.sig_step_keystore_opened, loaded.type))
                 val (key, cert) = loaded.aliases().toList().firstNotNullOfOrNull { candidate ->
                     val candidateKey = runCatching {
                         loaded.getKey(candidate, password.toCharArray())
@@ -179,39 +180,39 @@ class SignatureStore(private val context: Context) {
                         loaded.getCertificate(candidate)
                     }.getOrNull() as? java.security.cert.X509Certificate
                     if (candidateKey != null && candidateCert != null) candidateKey to candidateCert else null
-                } ?: throw IllegalArgumentException("密钥库中没有可用的私钥条目，请确认密码正确")
-                onStep(60, "密码校验通过")
+                } ?: throw IllegalArgumentException(context.getString(R.string.sig_error_no_private_key_entry))
+                onStep(60, context.getString(R.string.sig_step_password_verified))
                 verifyKeyCertMatch(key, cert)
-                onStep(80, "私钥与证书匹配")
+                onStep(80, context.getString(R.string.sig_step_key_cert_matched))
                 singleFile.copyTo(target, overwrite = true)
                 algorithm = cert.publicKey.algorithm
             } else if (certFile != null && keyFile != null) {
-                onStep(10, "读取证书与私钥")
+                onStep(10, context.getString(R.string.sig_step_read_cert_key))
                 val certData = certFile.readBytes()
                 val cert = runCatching {
                     java.security.cert.CertificateFactory
                         .getInstance("X.509")
                         .generateCertificate(certData.inputStream()) as java.security.cert.X509Certificate
                 }.getOrElse {
-                    throw IllegalArgumentException("证书文件无法解析，需要 X.509 的 DER 或 PEM 证书")
+                    throw IllegalArgumentException(context.getString(R.string.sig_error_cert_parse_failed))
                 }
-                onStep(30, "证书解析完成")
+                onStep(30, context.getString(R.string.sig_step_cert_parsed))
                 val keyData = keyFile.readBytes()
                 val sanitized = stripPemHeader(keyData)
                 val key = parsePrivateKey(sanitized, cert.publicKey.algorithm, password)
-                onStep(50, "私钥解析完成")
+                onStep(50, context.getString(R.string.sig_step_key_parsed))
                 verifyKeyCertMatch(key, cert)
-                onStep(70, "私钥与证书匹配")
+                onStep(70, context.getString(R.string.sig_step_key_cert_matched))
                 val created = java.security.KeyStore.getInstance("PKCS12")
                 created.load(null, null)
                 created.setKeyEntry("import", key, password.toCharArray(), arrayOf(cert))
                 target.outputStream().use { out ->
                     created.store(out, password.toCharArray())
                 }
-                onStep(90, "密钥库已生成")
+                onStep(90, context.getString(R.string.sig_step_keystore_generated))
                 algorithm = cert.publicKey.algorithm
             } else {
-                throw IllegalArgumentException("缺少签名文件")
+                throw IllegalArgumentException(context.getString(R.string.sig_error_missing_file))
             }
             val profile = Profile(
                 id = id,
@@ -222,7 +223,7 @@ class SignatureStore(private val context: Context) {
                 algorithm = algorithm,
             )
             save(profile)
-            onStep(100, "已保存")
+            onStep(100, context.getString(R.string.sig_step_saved))
             return profile
         } catch (e: Exception) {
             target.delete()
@@ -247,7 +248,7 @@ class SignatureStore(private val context: Context) {
             !sig.verify(signed)
         }.getOrDefault(true)
         if (mismatch) {
-            throw IllegalArgumentException("私钥与证书不匹配，请确认两个文件来自同一对密钥")
+            throw IllegalArgumentException(context.getString(R.string.sig_error_key_cert_mismatch))
         }
     }
 
@@ -270,7 +271,7 @@ class SignatureStore(private val context: Context) {
                 if (decrypted != null) return decrypted
             }
         }
-        throw IllegalArgumentException("无法解析私钥（仅支持 PKCS8 DER/PEM，加密私钥需填写密码）")
+        throw IllegalArgumentException(context.getString(R.string.sig_error_private_key_parse_failed))
     }
 
     private fun stripPemHeader(data: ByteArray): ByteArray {

@@ -1,6 +1,7 @@
 package io.xpatch.data
 
 import android.content.Context
+import io.xpatch.R
 
 class ModuleApiStore(
     context: Context,
@@ -42,8 +43,8 @@ class ModuleApiStore(
 
         val LEVELS = listOf(AUTO) + ModuleApiInspector.LEVELS_FALLBACK
 
-        fun label(api: Int, autoLevel: Int = ModuleApiInspector.API_100): String = when (api) {
-            AUTO -> "自动 · " + ModuleApiInspector.wrapperLabel(autoLevel)
+        fun label(context: Context, api: Int, autoLevel: Int = ModuleApiInspector.API_100): String = when (api) {
+            AUTO -> context.getString(R.string.module_api_auto_label, ModuleApiInspector.wrapperLabel(autoLevel))
             else -> ModuleApiInspector.label(api)
         }
 
@@ -55,8 +56,8 @@ class ModuleApiStore(
             return current.takeIf { levels.contains(it) } ?: levels.firstOrNull() ?: autoLevel
         }
 
-        fun optionsFor(available: List<Int>, autoLevel: Int): List<Pair<Int, String>> =
-            listOf(AUTO to label(AUTO, resolveApi(AUTO, available, autoLevel))) +
+        fun optionsFor(context: Context, available: List<Int>, autoLevel: Int): List<Pair<Int, String>> =
+            listOf(AUTO to label(context, AUTO, resolveApi(AUTO, available, autoLevel))) +
                 supportedLevels(available).map { it to ModuleApiInspector.label(it) }
     }
 }

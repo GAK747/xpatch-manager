@@ -2,6 +2,7 @@ package io.xpatch.data
 
 import android.content.Context
 import org.json.JSONObject
+import io.xpatch.R
 import io.xpatch.notify.AppNotifications
 import io.xpatch.patch.InstallHelper
 import kotlinx.coroutines.CoroutineScope
@@ -52,13 +53,13 @@ object DownloadCenter {
     private var appContext: Context? = null
 
     fun startUpdate(context: Context, release: UpdateChecker.ReleaseInfo): Long {
-        val app = context.applicationContext
+        val app = AppLanguage.localizedContext(context.applicationContext)
         appContext = app
         AppNotifications.ensureChannels(app)
         val id = nextId.getAndIncrement()
         val control = DownloadControl()
         controls[id] = control
-        putTask(Task(id, Kind.UPDATE, "正在下载 XPatch v" + release.version))
+        putTask(Task(id, Kind.UPDATE, app.getString(R.string.download_title_update, release.version)))
         scope.launch {
             val apk = runCatching {
                 UpdateChecker.download(app, release, control) { percent, speed ->
@@ -71,7 +72,7 @@ object DownloadCenter {
                 AppNotifications.post(
                     app,
                     AppNotifications.downloadId(id),
-                    AppNotifications.installReady(app, id, "XPatch v" + release.version + " 下载完成", apk),
+                    AppNotifications.installReady(app, id, app.getString(R.string.download_update_ready, release.version), apk),
                 )
                 InstallHelper.installWithPreferred(
                     app,
@@ -79,9 +80,9 @@ object DownloadCenter {
                     SettingsStore(app).load().installerPackage,
                 )
             } else if (control.cancelled) {
-                updateTask(id) { it.copy(failed = "已取消") }
+                updateTask(id) { it.copy(failed = app.getString(R.string.download_cancelled)) }
             } else {
-                failTask(id, "下载失败，请检查网络后重试")
+                failTask(id, app.getString(R.string.download_failed_retry))
             }
         }
         return id
@@ -93,14 +94,14 @@ object DownloadCenter {
         module: RepoStore.RepoModule,
         version: RepoStore.RemoteVersion? = null,
     ): Long {
-        val app = context.applicationContext
+        val app = AppLanguage.localizedContext(context.applicationContext)
         appContext = app
         AppNotifications.ensureChannels(app)
         val id = nextId.getAndIncrement()
         val control = DownloadControl()
         controls[id] = control
         val label = if (version != null) module.name + " v" + version.version else module.name
-        putTask(Task(id, Kind.MODULE, "正在下载 " + label))
+        putTask(Task(id, Kind.MODULE, app.getString(R.string.download_title_module, label)))
         scope.launch {
             val file = runCatching {
                 repoStore.download(module, control, version) { percent, speed ->
@@ -113,10 +114,10 @@ object DownloadCenter {
                 AppNotifications.cancel(app, AppNotifications.downloadId(id))
                 _events.emit(Event.ModuleReady(module, file))
             } else if (control.cancelled) {
-                updateTask(id) { it.copy(failed = "已取消") }
+                updateTask(id) { it.copy(failed = app.getString(R.string.download_cancelled)) }
             } else {
-                failTask(id, "下载失败：" + module.name)
-                _events.emit(Event.Failed(module, "下载失败"))
+                failTask(id, app.getString(R.string.msg_download_failed, module.name))
+                _events.emit(Event.Failed(module, app.getString(R.string.download_failed_brief)))
             }
         }
         return id
@@ -128,14 +129,14 @@ object DownloadCenter {
         app: OnlinePackageStore.OnlineApp,
         version: OnlinePackageStore.OnlineVersion,
     ): Long {
-        val ctx = context.applicationContext
+        val ctx = AppLanguage.localizedContext(context.applicationContext)
         appContext = ctx
         AppNotifications.ensureChannels(ctx)
         val id = nextId.getAndIncrement()
         val control = DownloadControl()
         controls[id] = control
         val label = app.name + " v" + version.version
-        putTask(Task(id, Kind.ONLINE, "正在下载原包 " + label))
+        putTask(Task(id, Kind.ONLINE, ctx.getString(R.string.download_title_online, label)))
         saveOnlineTask(app, version, id)
         scope.launch {
             val result = runCatching {
@@ -150,11 +151,11 @@ object DownloadCenter {
                 finishTask(id, done = true)
                 _events.emit(Event.OnlineReady(app.packageName, version, file))
             } else if (control.cancelled) {
-                updateTask(id) { it.copy(failed = "已取消") }
-                _events.emit(Event.OnlineFailed(app.packageName, version, "已取消"))
+                updateTask(id) { it.copy(failed = ctx.getString(R.string.download_cancelled)) }
+                _events.emit(Event.OnlineFailed(app.packageName, version, ctx.getString(R.string.download_cancelled)))
             } else {
                 val message = (failure as? OnlinePackageStore.DownloadError)?.message
-                    ?: "下载失败，请检查网络后重试"
+                    ?: ctx.getString(R.string.download_failed_retry)
                 failTask(id, message)
                 _events.emit(Event.OnlineFailed(app.packageName, version, message))
             }
@@ -180,9 +181,14 @@ object DownloadCenter {
         val control = controls[id] ?: return
         control.cancelled = true
         controls.remove(id)
-        val app = appContext
-        if (app != null) AppNotifications.cancel(app, AppNotifications.downloadId(id))
-        failTask(id, "已取消")
+        val app = appContext?.let { AppLanguage.localizedContext(it) }
+        val message = if (app != null) {
+            AppNotifications.cancel(app, AppNotifications.downloadId(id))
+            app.getString(R.string.download_cancelled)
+        } else {
+            ""
+        }
+        failTask(id, message)
     }
 
     fun taskOf(id: Long): Task? = _tasks.value[id]
@@ -255,13 +261,13 @@ object DownloadCenter {
     }
 
     private fun refreshNotification(id: Long) {
-        val app = appContext ?: return
+        val app = appContext?.let { AppLanguage.localizedContext(it) } ?: return
         val task = _tasks.value[id] ?: return
         if (task.done) return
         val percent = task.percent.coerceIn(0, 100)
         val text = when {
             task.failed != null -> task.failed
-            task.paused -> "已暂停 · " + percent + "%"
+            task.paused -> app.getString(R.string.download_paused, percent)
             task.speed > 0 -> percent.toString() + "% · " + readableSpeed(task.speed)
             else -> percent.toString() + "%"
         }
@@ -306,7 +312,7 @@ object DownloadCenter {
 
     private fun finishTask(id: Long, done: Boolean) {
         updateTask(id) { it.copy(done = done, percent = if (done) 100 else it.percent, speed = 0L) }
-        val app = appContext
+        val app = appContext?.let { AppLanguage.localizedContext(it) }
         val task = _tasks.value[id]
         if (done && app != null && task?.kind == Kind.ONLINE) {
             AppNotifications.post(
@@ -319,9 +325,9 @@ object DownloadCenter {
 
     private fun failTask(id: Long, message: String) {
         updateTask(id) { it.copy(failed = message, paused = false) }
-        val app = appContext
+        val app = appContext?.let { AppLanguage.localizedContext(it) }
         val task = _tasks.value[id]
-        if (app == null || message == "已取消") return
+        if (app == null || message == app.getString(R.string.download_cancelled)) return
         if (task?.kind == Kind.ONLINE) {
             AppNotifications.post(
                 app,

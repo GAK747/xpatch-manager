@@ -28,8 +28,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import io.xpatch.R
 import io.xpatch.data.ManagerServices
 import io.xpatch.data.PermissionCenter
 import io.xpatch.data.ShellStatus
@@ -90,15 +92,15 @@ internal fun OnboardingScreen(
                         when {
                             state.status == ShellStatus.NOT_INSTALLED -> {
                                 if (!PermissionCenter.openShizuku(context)) {
-                                    showMessage("未找到可安装 Shizuku 的商店")
+                                    showMessage(context.getString(R.string.msg_shizuku_store_not_found))
                                 }
                             }
 
-                            !registry.managerInstalled -> showMessage("Shizuku 未安装在当前用户")
+                            !registry.managerInstalled -> showMessage(context.getString(R.string.shell_not_installed_current_user))
 
-                            state.available -> showMessage("Shizuku 未授权")
+                            state.available -> showMessage(context.getString(R.string.shell_no_permission))
 
-                            else -> showMessage("Shizuku 未启动")
+                            else -> showMessage(context.getString(R.string.shell_not_running))
                         }
                     }
                     refreshTick++
@@ -127,7 +129,7 @@ internal fun OnboardingScreen(
         Spacer(Modifier.height(16.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                if (step == 0) "免责声明" else "所需权限",
+                stringResource(if (step == 0) R.string.page_disclaimer_title else R.string.onboarding_permission_title),
                 style = MiuixTheme.textStyles.headline1,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f),
@@ -141,9 +143,9 @@ internal fun OnboardingScreen(
         Spacer(Modifier.height(2.dp))
         Text(
             if (step == 0) {
-                "开始使用前，请先阅读并同意免责声明"
+                stringResource(R.string.onboarding_disclaimer_sub)
             } else {
-                "以下权限用于核心功能，你也可以先跳过，之后在系统设置里统一开启"
+                stringResource(R.string.onboarding_permission_sub)
             },
             style = MiuixTheme.textStyles.footnote1,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -159,7 +161,7 @@ internal fun OnboardingScreen(
                     DisclaimerIntroCard()
                     Spacer(Modifier.height(DisclaimerSectionSpacing))
                     DisclaimerData.sections.forEachIndexed { index, section ->
-                        DisclaimerSectionHeader(index + 1, section.title)
+                        DisclaimerSectionHeader(index + 1, stringResource(section.titleRes))
                         Spacer(Modifier.height(DisclaimerSectionSpacing))
                         DisclaimerParagraphs(section)
                         Spacer(Modifier.height(DisclaimerSectionSpacing))
@@ -182,7 +184,7 @@ internal fun OnboardingScreen(
                     }
                     if (deniedRuntime) {
                         Text(
-                            "你拒绝了部分权限，应用内不会再反复弹窗；需要时请前往系统设置统一开启。",
+                            stringResource(R.string.onboarding_denied_note),
                             style = MiuixTheme.textStyles.footnote1,
                             color = MiuixTheme.colorScheme.error,
                         )
@@ -193,16 +195,16 @@ internal fun OnboardingScreen(
         Spacer(Modifier.height(16.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             if (step == 0) {
-                OnboardingButton("不同意并退出", primary = false, Modifier.weight(1f), onClick = onExit)
-                OnboardingButton("同意并继续", primary = true, Modifier.weight(1f)) {
+                OnboardingButton(stringResource(R.string.onboarding_disagree_exit), primary = false, Modifier.weight(1f), onClick = onExit)
+                OnboardingButton(stringResource(R.string.onboarding_agree_continue), primary = true, Modifier.weight(1f)) {
                     onAcceptDisclaimer()
                     step = 1
                 }
             } else {
-                OnboardingButton("返回", primary = false, Modifier.weight(1f)) {
+                OnboardingButton(stringResource(R.string.action_back), primary = false, Modifier.weight(1f)) {
                     step = 0
                 }
-                OnboardingButton("开始使用", primary = true, Modifier.weight(1f), onClick = onComplete)
+                OnboardingButton(stringResource(R.string.onboarding_get_started), primary = true, Modifier.weight(1f), onClick = onComplete)
             }
         }
         Spacer(Modifier.height(12.dp))
@@ -242,7 +244,7 @@ private fun PermissionRow(
         }
         Spacer(Modifier.width(12.dp))
         XpTag(
-            text = if (granted) "已授权" else "未授权",
+            text = stringResource(if (granted) R.string.settings_permission_granted else R.string.onboarding_not_granted),
             color = if (granted) grantedOn else hintColor,
             container = if (granted) grantedColor else Color.Transparent,
         )
@@ -254,9 +256,9 @@ private fun PermissionRow(
             if (!granted) {
                 OnboardingTextAction(
                     label = when (item.kind) {
-                        PermissionCenter.Kind.RUNTIME -> "申请"
-                        PermissionCenter.Kind.PRIVILEGED -> "去授权"
-                        else -> "去设置"
+                        PermissionCenter.Kind.RUNTIME -> stringResource(R.string.settings_permission_request)
+                        PermissionCenter.Kind.PRIVILEGED -> stringResource(R.string.action_go_authorize)
+                        else -> stringResource(R.string.onboarding_action_go_settings)
                     },
                     onClick = onAction,
                 )

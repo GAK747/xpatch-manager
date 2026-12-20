@@ -15,14 +15,12 @@ internal fun PullRefreshBox(
         isRefreshing = refreshing,
         onRefresh = onRefresh,
         modifier = modifier,
-        refreshTexts = PULL_REFRESH_TEXTS,
+        refreshTexts = listOf(
+            stringResource(R.string.pull_refresh_pull),
+            stringResource(R.string.pull_refresh_release),
+            stringResource(R.string.pull_refresh_refreshing),
+            stringResource(R.string.pull_refresh_complete),
+        ),
         content = content,
     )
 }
-
-private val PULL_REFRESH_TEXTS = listOf(
-    stringResource(R.string.pull_refresh_pull),
-    stringResource(R.string.pull_refresh_release),
-    stringResource(R.string.pull_refresh_refreshing),
-    stringResource(R.string.pull_refresh_complete),
-)

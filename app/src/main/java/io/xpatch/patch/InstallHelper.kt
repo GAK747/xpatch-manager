@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import androidx.core.content.FileProvider
+import io.xpatch.R
 import java.io.File
 import java.security.MessageDigest
 import java.security.cert.CertificateFactory
@@ -122,7 +123,7 @@ object InstallHelper {
     }
 
     fun installerLabel(context: Context, packageName: String): String {
-        if (packageName.isBlank()) return "系统默认"
+        if (packageName.isBlank()) return context.getString(R.string.install_default_installer)
         return runCatching {
             val pm = context.packageManager
             pm.getApplicationLabel(pm.getApplicationInfo(packageName, 0)).toString()
@@ -139,7 +140,7 @@ object InstallHelper {
             )
         return runCatching {
             context.startActivity(
-                Intent.createChooser(intent, "选择打开方式")
+                Intent.createChooser(intent, context.getString(R.string.install_chooser_open_with))
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             )
         }.isSuccess
@@ -156,7 +157,7 @@ object InstallHelper {
             )
         return runCatching {
             context.startActivity(
-                Intent.createChooser(intent, "分享安装包")
+                Intent.createChooser(intent, context.getString(R.string.install_chooser_share))
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             )
         }.isSuccess
@@ -175,7 +176,7 @@ object InstallHelper {
             )
         return runCatching {
             context.startActivity(
-                Intent.createChooser(intent, "打开方式").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                Intent.createChooser(intent, context.getString(R.string.install_chooser_open_document)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             )
         }.isSuccess
     }

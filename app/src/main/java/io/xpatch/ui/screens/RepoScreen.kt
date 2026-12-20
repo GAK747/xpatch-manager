@@ -44,6 +44,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
@@ -111,9 +112,10 @@ import top.yukonga.miuix.kmp.window.WindowListPopup
 private const val SCOPE_SYSTEM = "system"
 private const val SCOPE_FRAMEWORK = "android"
 
-private val RepoSortLabels = listOf(
-    "可更新优先", "更新时间", "安装时间", "应用名", "已下载优先",
-    "创建时间", "版本号", "作用域数量", "包名 A-Z",
+private val RepoSortLabelRes = listOf(
+    R.string.repo_sort_update_first, R.string.repo_sort_update_time, R.string.repo_sort_install_time,
+    R.string.repo_sort_app_name, R.string.repo_sort_downloaded_first, R.string.repo_sort_create_time,
+    R.string.repo_sort_version, R.string.repo_sort_scope_count, R.string.repo_sort_pkg_az,
 )
 
 internal data class RepoInstalledApp(
@@ -334,7 +336,7 @@ internal fun RepoPageScreen(
             SearchField(
                 query,
                 { query = it },
-                "搜索 模块 / 包名 / 作者",
+                stringResource(R.string.repo_search_placeholder),
                 modifier = Modifier.weight(1f),
                 outsidePadding = PaddingValues(0.dp),
             )
@@ -349,7 +351,7 @@ internal fun RepoPageScreen(
             ) {
                 Icon(
                     Icons.Rounded.Tune,
-                    contentDescription = "筛选",
+                    contentDescription = stringResource(R.string.repo_filter_cd),
                     modifier = Modifier.size(IconSize.medium),
                     tint = if (filtersActive) {
                         MiuixTheme.colorScheme.onPrimaryContainer
@@ -370,7 +372,7 @@ internal fun RepoPageScreen(
                 ) {
                     Icon(
                         Icons.AutoMirrored.Rounded.Sort,
-                        contentDescription = "排序",
+                        contentDescription = stringResource(R.string.repo_sort_cd),
                         modifier = Modifier.size(IconSize.medium),
                         tint = if (sortActive) {
                             MiuixTheme.colorScheme.onPrimaryContainer
@@ -384,10 +386,11 @@ internal fun RepoPageScreen(
                     onDismissRequest = { sortMenu = false },
                 ) {
                     ListPopupColumn {
-                        RepoSortLabels.forEachIndexed { index, label ->
+                        RepoSortLabelRes.forEachIndexed { index, labelRes ->
+                            val label = stringResource(labelRes)
                             DropdownImpl(
                                 text = label,
-                                optionSize = RepoSortLabels.size + 1,
+                                optionSize = RepoSortLabelRes.size + 1,
                                 isSelected = index == sort,
                                 index = index,
                                 onSelectedIndexChange = {
@@ -397,10 +400,10 @@ internal fun RepoPageScreen(
                             )
                         }
                         DropdownImpl(
-                            text = "倒序",
-                            optionSize = RepoSortLabels.size + 1,
+                            text = stringResource(R.string.repo_sort_descending),
+                            optionSize = RepoSortLabelRes.size + 1,
                             isSelected = descending,
-                            index = RepoSortLabels.size,
+                            index = RepoSortLabelRes.size,
                             onSelectedIndexChange = { descending = !descending },
                         )
                     }
@@ -456,14 +459,14 @@ internal fun RepoPageScreen(
                         Box(Modifier.weight(1f)) {
                             GroupHeader(
                                 if (ordered.size == modules.size) {
-                                    "仓库 ${ordered.size} 个模块"
+                                    stringResource(R.string.repo_count_all, ordered.size)
                                 } else {
-                                    "仓库 ${ordered.size} / ${modules.size} 个模块"
+                                    stringResource(R.string.repo_count_filtered, ordered.size, modules.size)
                                 },
                             )
                         }
                         Text(
-                            RepoSortLabels[sort] + if (descending) " ↓" else "",
+                            stringResource(RepoSortLabelRes[sort]) + if (descending) " ↓" else "",
                             style = MiuixTheme.textStyles.footnote2,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         )
@@ -471,11 +474,11 @@ internal fun RepoPageScreen(
                 }
                 when {
                     modules.isEmpty() -> item {
-                        EmptyState("下拉刷新模块仓库", icon = Icons.Rounded.Extension)
+                        EmptyState(stringResource(R.string.repo_empty_pull_refresh), icon = Icons.Rounded.Extension)
                     }
 
                     ordered.isEmpty() -> item {
-                        EmptyState("无符合条件的模块", icon = Icons.Rounded.Extension)
+                        EmptyState(stringResource(R.string.repo_empty_no_match), icon = Icons.Rounded.Extension)
                     }
 
                     else -> itemsIndexed(
@@ -519,7 +522,7 @@ internal fun RepoPageScreen(
 private fun DownloadProgressRing(task: DownloadCenter.Task) {
     val showMessage = rememberShowMessage()
     val progress = task.percent.coerceIn(0, 100)
-    val status = if (task.paused) "已暂停" else "正在下载"
+    val status = stringResource(if (task.paused) R.string.repo_task_paused else R.string.repo_task_downloading)
     IconButton(
         onClick = { showMessage("$status $progress%") },
         modifier = Modifier
@@ -545,6 +548,8 @@ private fun ScopePickerDialog(
     val context = LocalContext.current
     var pick by remember { mutableStateOf("") }
     var options by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+    val systemScopeLabel = stringResource(R.string.repo_scope_system_full)
+    val frameworkScopeLabel = stringResource(R.string.repo_scope_framework_full)
 
     LaunchedEffect(Unit) {
         options = withContext(Dispatchers.IO) {
@@ -563,13 +568,13 @@ private fun ScopePickerDialog(
 
     XPatchDialog(
         onDismiss = onDismiss,
-        title = "按作用域筛选",
-        actions = listOf(DialogAction("取消", onClick = onDismiss)),
+        title = stringResource(R.string.repo_filter_by_scope_title),
+        actions = listOf(DialogAction(stringResource(R.string.action_cancel), onClick = onDismiss)),
     ) {
-        SearchField(pick, { pick = it }, "搜索应用", outsidePadding = PaddingValues(0.dp))
+        SearchField(pick, { pick = it }, stringResource(R.string.repo_search_app_placeholder), outsidePadding = PaddingValues(0.dp))
         Spacer(Modifier.height(Space.s))
         LazyColumn(Modifier.fillMaxWidth().height(adaptiveDialogListHeight())) {
-            val fixed = listOf(SCOPE_SYSTEM to "系统框架 (system)", SCOPE_FRAMEWORK to "框架进程 (android)")
+            val fixed = listOf(SCOPE_SYSTEM to systemScopeLabel, SCOPE_FRAMEWORK to frameworkScopeLabel)
                 .filter { (pkg, label) -> pkg.contains(pick, true) || label.contains(pick, true) }
             items(fixed, key = { "fixed:" + it.first }) { (pkg, label) ->
                 Row(
@@ -604,9 +609,10 @@ private fun ScopePickerDialog(
     }
 }
 
+@Composable
 private fun scopeLabel(target: String): String = when (target) {
-    SCOPE_SYSTEM -> "系统框架"
-    SCOPE_FRAMEWORK -> "框架进程"
+    SCOPE_SYSTEM -> stringResource(R.string.repo_scope_system)
+    SCOPE_FRAMEWORK -> stringResource(R.string.repo_scope_framework)
     else -> target.substringAfterLast('.').ifBlank { target }
 }
 
@@ -628,11 +634,12 @@ internal fun RepoModuleRow(
             module.versionCode,
             installedVersion,
             installedVersionCode,
-        ) -> "已安装"
-        cached -> "已下载"
-        installedVersion != null -> "可更新"
+        ) -> stringResource(R.string.repo_state_installed)
+        cached -> stringResource(R.string.repo_state_downloaded)
+        installedVersion != null -> stringResource(R.string.repo_state_update_available)
         else -> ""
     }
+    val updateAvailable = state == stringResource(R.string.repo_state_update_available)
     Row(
         Modifier
             .fillMaxWidth()
@@ -661,12 +668,12 @@ internal fun RepoModuleRow(
                     Spacer(Modifier.width(Space.xs))
                     XpTag(
                         text = state,
-                        color = if (state == "可更新") {
+                        color = if (updateAvailable) {
                             MiuixTheme.colorScheme.onPrimaryContainer
                         } else {
                             MiuixTheme.colorScheme.onSurfaceVariantSummary
                         },
-                        container = if (state == "可更新") {
+                        container = if (updateAvailable) {
                             MiuixTheme.colorScheme.primaryContainer.copy(alpha = Alpha.containerSoft)
                         } else {
                             MiuixTheme.colorScheme.surfaceContainerHigh
@@ -720,7 +727,7 @@ internal fun RepoModuleRow(
         } else {
             var buttonCenter by remember { mutableStateOf(Offset.Unspecified) }
             XpCompactButton(
-                text = if (cached) "安装" else "下载",
+                text = stringResource(if (cached) R.string.repo_action_install else R.string.repo_action_download),
                 onClick = { onAction(buttonCenter) },
                 container = if (cached) {
                     MiuixTheme.colorScheme.surfaceContainerHigh
@@ -765,9 +772,9 @@ private fun RepoFilterSheet(
 ) {
     BottomSheet(
         onDismiss = onDismiss,
-        header = { SheetHeader(title = "筛选", onReset = onReset, onDismiss = onDismiss) },
+        header = { SheetHeader(title = stringResource(R.string.repo_filter_title), onReset = onReset, onDismiss = onDismiss) },
     ) {
-        PanelRow("框架支持") {
+        PanelRow(stringResource(R.string.repo_filter_framework_support)) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(Space.s),
                 verticalArrangement = Arrangement.spacedBy(Space.xs),
@@ -795,9 +802,9 @@ private fun RepoFilterSheet(
                 )
             }
         }
-        PanelRow("更新时间") {
+        PanelRow(stringResource(R.string.repo_filter_update_time)) {
             SegmentedControl(
-                options = listOf("不限", "近7天", "近30天"),
+                options = listOf(stringResource(R.string.repo_time_any), stringResource(R.string.repo_time_7d), stringResource(R.string.repo_time_30d)),
                 selectedIndex = when (recentDays) {
                     7 -> 1
                     30 -> 2
@@ -806,12 +813,12 @@ private fun RepoFilterSheet(
                 modifier = Modifier.fillMaxWidth(),
             ) { index -> onRecentDays(listOf(0, 7, 30)[index]) }
         }
-        PanelRow("安装状态") {
+        PanelRow(stringResource(R.string.repo_filter_install_state)) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(Space.s),
                 verticalArrangement = Arrangement.spacedBy(Space.xs),
             ) {
-                listOf(0 to "已安装", 1 to "可更新", 2 to "已下载", 3 to "未安装").forEach { (code, label) ->
+                listOf(0 to stringResource(R.string.repo_state_installed), 1 to stringResource(R.string.repo_state_update_available), 2 to stringResource(R.string.repo_state_downloaded), 3 to stringResource(R.string.repo_state_not_installed)).forEach { (code, label) ->
                     XpChip(
                         text = label,
                         selected = code in statuses,
@@ -824,10 +831,10 @@ private fun RepoFilterSheet(
                 }
             }
         }
-        PanelRow("作用域") {
+        PanelRow(stringResource(R.string.repo_filter_scope)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    scopeTarget?.let { scopeLabel(it) } ?: "未选择",
+                    scopeTarget?.let { scopeLabel(it) } ?: stringResource(R.string.logspanel_nothing_selected),
                     style = MiuixTheme.textStyles.body2,
                     color = if (scopeTarget != null) {
                         MiuixTheme.colorScheme.onSurface
@@ -840,7 +847,7 @@ private fun RepoFilterSheet(
                 )
                 if (scopeTarget != null) {
                     MiuixTextButton(
-                        text = "清除",
+                        text = stringResource(R.string.repo_filter_clear),
                         onClick = { onClearScope() },
                         colors = ButtonDefaults.textButtonColors(
                             color = Color.Transparent,
@@ -849,13 +856,13 @@ private fun RepoFilterSheet(
                         textStyle = MiuixTheme.textStyles.footnote1,
                     )
                 }
-                XpCompactButton(text = "选择", onClick = onPickScope)
+                XpCompactButton(text = stringResource(R.string.logspanel_select), onClick = onPickScope)
             }
         }
-        PanelRow("作者") {
+        PanelRow(stringResource(R.string.repo_filter_author)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    authorFilter ?: "未筛选",
+                    authorFilter ?: stringResource(R.string.repo_filter_author_any),
                     style = MiuixTheme.textStyles.body2,
                     color = if (authorFilter != null) {
                         MiuixTheme.colorScheme.onSurface
@@ -868,7 +875,7 @@ private fun RepoFilterSheet(
                 )
                 if (authorFilter != null) {
                     MiuixTextButton(
-                        text = "清除",
+                        text = stringResource(R.string.repo_filter_clear),
                         onClick = { onClearAuthor() },
                         colors = ButtonDefaults.textButtonColors(
                             color = Color.Transparent,
@@ -879,9 +886,9 @@ private fun RepoFilterSheet(
                 }
             }
         }
-        PanelRow("搜索范围") {
+        PanelRow(stringResource(R.string.repo_filter_search_scope)) {
             SegmentedControl(
-                options = listOf("基本信息", "含 README 全文"),
+                options = listOf(stringResource(R.string.repo_scope_basic), stringResource(R.string.repo_scope_with_readme)),
                 selectedIndex = if (broadSearch) 1 else 0,
                 modifier = Modifier.fillMaxWidth(),
             ) { index -> onBroadSearch(index == 1) }
@@ -919,17 +926,17 @@ internal fun DownloadsScreen(
     if (confirmClear) {
         XPatchDialog(
             onDismiss = { confirmClear = false },
-            title = "清空下载",
+            title = stringResource(R.string.repo_clear_downloads_title),
             actions = listOf(
-                DialogAction("取消", onClick = { confirmClear = false }),
-                DialogAction("清空", destructive = true, onClick = {
+                DialogAction(stringResource(R.string.action_cancel), onClick = { confirmClear = false }),
+                DialogAction(stringResource(R.string.settings_backup_clear), destructive = true, onClick = {
                     confirmClear = false
                     onClearAll()
                 }),
             ),
         ) {
             Text(
-                "共 " + entries.size + " 个安装包（" + readableSize(entries.sumOf { it.size }) + "）",
+                stringResource(R.string.repo_clear_downloads_summary, entries.size, readableSize(entries.sumOf { it.size })),
                 style = MiuixTheme.textStyles.footnote1.tabularNumbers(),
             )
         }
@@ -943,13 +950,13 @@ internal fun DownloadsScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                "共 " + entries.size + " 个 · " + readableSize(entries.sumOf { it.size }),
+                stringResource(R.string.repo_downloads_summary, entries.size, readableSize(entries.sumOf { it.size })),
                 style = MiuixTheme.textStyles.footnote1.tabularNumbers(),
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 modifier = Modifier.weight(1f),
             )
             MiuixTextButton(
-                text = "全部清理",
+                text = stringResource(R.string.repo_clear_all),
                 onClick = { confirmClear = true },
                 enabled = entries.isNotEmpty(),
                 textStyle = MiuixTheme.textStyles.footnote1,
@@ -962,8 +969,8 @@ internal fun DownloadsScreen(
         ) {
             if (entries.isEmpty()) {
                 item {
-                    EmptyState("暂无模块下载", icon = Icons.Rounded.Download) {
-                        XpCompactButton(text = "前往仓库", onClick = onOpenRepo)
+                    EmptyState(stringResource(R.string.repo_empty_downloads), icon = Icons.Rounded.Download) {
+                        XpCompactButton(text = stringResource(R.string.repo_go_repo), onClick = onOpenRepo)
                     }
                 }
             } else {
@@ -1010,7 +1017,7 @@ internal fun DownloadsScreen(
                                     if (outdated) {
                                         Spacer(Modifier.width(Space.xs))
                                         XpTag(
-                                            text = "可更新 " + formatVersion(module.version),
+                                            text = stringResource(R.string.repo_update_available_tag, formatVersion(module.version)),
                                             color = MiuixTheme.colorScheme.onPrimaryContainer,
                                             container = MiuixTheme.colorScheme.primaryContainer,
                                         )
@@ -1024,9 +1031,9 @@ internal fun DownloadsScreen(
                                 )
                                 Spacer(Modifier.height(Space.xxs))
                                 val status = if (!installed.isNullOrBlank()) {
-                                    "已安装(" + formatVersion(installed) + ")"
+                                    stringResource(R.string.repo_installed_version, formatVersion(installed))
                                 } else {
-                                    "未安装"
+                                    stringResource(R.string.repo_state_not_installed)
                                 }
                                 Text(
                                     listOf(
@@ -1041,7 +1048,7 @@ internal fun DownloadsScreen(
                             }
                             Spacer(Modifier.width(Space.s))
                             MiuixTextButton(
-                                text = "删除",
+                                text = stringResource(R.string.repo_action_delete),
                                 onClick = { onDelete(entry) },
                                 enabled = !busy,
                                 colors = ButtonDefaults.textButtonColors(
@@ -1052,7 +1059,7 @@ internal fun DownloadsScreen(
                                 insideMargin = PaddingValues(horizontal = Space.s, vertical = Space.xs),
                             )
                             XpCompactButton(
-                                text = "安装",
+                                text = stringResource(R.string.repo_action_install),
                                 onClick = { onInstall(entry) },
                                 enabled = !busy,
                             )
@@ -1083,7 +1090,7 @@ internal fun RepoDetailScreen(
 ) {
     val installedMatch = installed != null &&
         !ModuleUpdate.isUpdate(module.version, module.versionCode, installed, installedVersionCode)
-    val actionLabel = if (cached) "安装" else "下载"
+    val actionLabel = stringResource(if (cached) R.string.repo_action_install else R.string.repo_action_download)
     val blocks = rememberMarkdownBlocks(readme)
     var showVersions by remember { mutableStateOf(false) }
 
@@ -1128,7 +1135,7 @@ internal fun RepoDetailScreen(
                             IconButton(onClick = onOpenGitHub, cornerRadius = Radius.control) {
                                 Icon(
                                     painter = painterResource(R.drawable.ic_github),
-                                    contentDescription = "在 GitHub 打开模块仓库",
+                                    contentDescription = stringResource(R.string.repo_open_github_cd),
                                     modifier = Modifier.size(IconSize.medium),
                                     tint = MiuixTheme.colorScheme.onSurface,
                                 )
@@ -1154,7 +1161,8 @@ internal fun RepoDetailScreen(
                         if (installed != null) {
                             Spacer(Modifier.height(Space.s))
                             Text(
-                                "已安装 " + formatVersion(installed) + if (installedMatch) " · 已是最新" else " · 可更新",
+                                (if (installedMatch) stringResource(R.string.repo_installed_latest, formatVersion(installed))
+                                else stringResource(R.string.repo_installed_outdated, formatVersion(installed))),
                                 style = MiuixTheme.textStyles.footnote1.tabularNumbers(),
                                 fontWeight = if (installedMatch) FontWeight.Normal else FontWeight.Medium,
                                 color = if (installedMatch) {
@@ -1165,8 +1173,8 @@ internal fun RepoDetailScreen(
                             )
                         }
                         val times = mutableListOf<String>()
-                        if (module.createTime > 0L) times.add("创建 " + formatTime(module.createTime))
-                        if (module.updateTime > 0L) times.add("更新 " + formatTime(module.updateTime))
+                        if (module.createTime > 0L) times.add(stringResource(R.string.repo_time_created, formatTime(module.createTime)))
+                        if (module.updateTime > 0L) times.add(stringResource(R.string.repo_time_updated, formatTime(module.updateTime)))
                         if (times.isNotEmpty()) {
                             Spacer(Modifier.height(Space.xs))
                             Text(
@@ -1189,7 +1197,7 @@ internal fun RepoDetailScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                "历史版本",
+                                stringResource(R.string.repo_versions_title),
                                 style = MiuixTheme.textStyles.body2,
                                 color = MiuixTheme.colorScheme.primary,
                                 modifier = Modifier.weight(1f),
@@ -1209,7 +1217,7 @@ internal fun RepoDetailScreen(
 
             if (module.summary.isNotBlank()) {
                 item(key = "detail:summary") {
-                    GroupHeader("简介")
+                    GroupHeader(stringResource(R.string.repo_section_summary))
                     MiuixCard(
                         Modifier
                             .fillMaxWidth()
@@ -1227,7 +1235,7 @@ internal fun RepoDetailScreen(
             }
 
             if (!readme.isNullOrBlank()) {
-                item(key = "detail:readme") { GroupHeader("说明") }
+                item(key = "detail:readme") { GroupHeader(stringResource(R.string.repo_section_readme)) }
                 markdownItems(blocks, horizontalPadding = PagePad.gutter)
             }
         }
@@ -1257,7 +1265,7 @@ private fun RepoVersionsSheet(
 ) {
     BottomSheet(
         onDismiss = onDismiss,
-        header = { SheetHeader(title = "历史版本", onDismiss = onDismiss) },
+        header = { SheetHeader(title = stringResource(R.string.repo_versions_title), onDismiss = onDismiss) },
     ) {
         Spacer(Modifier.height(Space.s))
         when {
@@ -1280,12 +1288,12 @@ private fun RepoVersionsSheet(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
-                        "无可用历史版本",
+                        stringResource(R.string.repo_no_versions),
                         style = MiuixTheme.textStyles.footnote1,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
                     Spacer(Modifier.height(Space.s))
-                    XpCompactButton(text = "重试", onClick = onRetry)
+                    XpCompactButton(text = stringResource(R.string.action_retry), onClick = onRetry)
                 }
             }
 
@@ -1315,7 +1323,7 @@ private fun RepoVersionsSheet(
                             )
                             val meta = mutableListOf<String>()
                             if (version.updateTime > 0L) meta.add(formatTime(version.updateTime))
-                            if (isCurrent) meta.add("当前版本")
+                            if (isCurrent) meta.add(stringResource(R.string.repo_current_version))
                             if (meta.isNotEmpty()) {
                                 Text(
                                     meta.joinToString(" · "),
@@ -1328,7 +1336,7 @@ private fun RepoVersionsSheet(
                             downloadTask(id)?.let { DownloadProgressRing(it) }
                         } else if (!isCurrent) {
                             XpCompactButton(
-                                text = "下载",
+                                text = stringResource(R.string.repo_action_download),
                                 onClick = { onPick(version) },
                                 modifier = Modifier.widthIn(min = ListMetrics.labelWidth),
                                 enabled = !busy,
@@ -1349,7 +1357,7 @@ private fun CompatibilityCard(module: RepoStore.RepoModule) {
     if (module.supports100) supports.add("XP100")
     if (module.lspMax > 0) supports.add("LSPatch≤" + module.lspMax)
     if (module.legacyMax > 0) supports.add("Legacy≤" + module.legacyMax)
-    GroupHeader("兼容性")
+    GroupHeader(stringResource(R.string.repo_compatibility_title))
     MiuixCard(
         Modifier
             .fillMaxWidth()
@@ -1367,7 +1375,7 @@ private fun CompatibilityCard(module: RepoStore.RepoModule) {
             if (scopes.isNotEmpty()) {
                 if (supports.isNotEmpty()) Spacer(Modifier.height(Space.s))
                 Text(
-                    "作用域 " + scopes.size + " 个：" + scopes.joinToString("、"),
+                    stringResource(R.string.repo_scope_count_summary, scopes.size, scopes.joinToString(stringResource(R.string.list_sep))),
                     style = MiuixTheme.textStyles.footnote1.tabularNumbers(),
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )

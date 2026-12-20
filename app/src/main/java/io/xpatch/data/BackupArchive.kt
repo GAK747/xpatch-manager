@@ -3,6 +3,7 @@ package io.xpatch.data
 import android.content.Context
 import android.os.Environment
 import io.xpatch.BuildConfig
+import io.xpatch.R
 import io.xpatch.patch.PatchService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -18,15 +19,15 @@ import java.util.zip.ZipOutputStream
 
 class BackupArchive(private val context: Context) {
 
-    enum class Scope(val key: String, val title: String, val detail: String) {
-        SETTINGS("settings", "设置", "外观、打包、作用域与历史偏好"),
-        SCOPE("scope", "作用域与模块", "模块开关、作用域、模块 API 与保护记录"),
-        SIGNATURES("signatures", "签名", "默认签名档与自定义证书文件"),
-        HISTORY("history", "打包历史与导出记录", "每次打包的参数、产物信息与导出位置"),
-        ARTIFACTS("artifacts", "打包产物", "历史记录对应的 APK 文件，需同时备份打包历史"),
-        LOGS("logs", "崩溃记录", "管理器与宿主的崩溃报告"),
-        RUNTIME("runtime", "运行日志", "Android/data 下目标应用的模块日志，不含应用私有目录，只备份不还原"),
-        CACHE("cache", "仓库缓存", "模块仓库索引与模块说明"),
+    enum class Scope(val key: String, val titleRes: Int, val detailRes: Int) {
+        SETTINGS("settings", R.string.backup_category_settings_title, R.string.backup_category_settings_summary),
+        SCOPE("scope", R.string.backup_category_scope_title, R.string.backup_category_scope_summary),
+        SIGNATURES("signatures", R.string.backup_category_signatures_title, R.string.backup_category_signatures_summary),
+        HISTORY("history", R.string.backup_category_history_title, R.string.backup_category_history_summary),
+        ARTIFACTS("artifacts", R.string.backup_category_artifacts_title, R.string.backup_category_artifacts_summary),
+        LOGS("logs", R.string.backup_category_logs_title, R.string.backup_category_logs_summary),
+        RUNTIME("runtime", R.string.backup_category_runtime_title, R.string.backup_category_runtime_summary),
+        CACHE("cache", R.string.backup_category_cache_title, R.string.backup_category_cache_summary),
         ;
 
         companion object {
@@ -72,7 +73,7 @@ class BackupArchive(private val context: Context) {
         scopes: Set<Scope>,
         onProgress: (String) -> Unit = {},
     ): Result = withContext(Dispatchers.IO) {
-        require(scopes.isNotEmpty()) { "至少选择一项备份内容" }
+        require(scopes.isNotEmpty()) { context.getString(R.string.backup_require_one) }
         val planned = plan(scopes)
         val skipped = ArrayList<String>()
         skipped += planned.failures
@@ -127,29 +128,29 @@ class BackupArchive(private val context: Context) {
         }
 
         try {
-            onProgress("正在写入清单")
+            onProgress(context.getString(R.string.backup_writing_manifest))
             putText(MANIFEST, manifest(scopes, planned.counts()).toString(2))
             planned.settings?.let {
-                onProgress("正在写入设置")
+                onProgress(context.getString(R.string.backup_writing_settings))
                 putText(SETTINGS_DOC, it)
             }
             planned.scopeDoc?.let {
-                onProgress("正在写入作用域与模块")
+                onProgress(context.getString(R.string.backup_writing_scope_module))
                 putText(SCOPE_DOC, it)
             }
             planned.signatures?.let {
-                onProgress("正在写入签名")
+                onProgress(context.getString(R.string.backup_writing_signatures))
                 putText(SIGNATURES_DOC, it)
             }
             planned.signatureBins.forEach { file ->
                 putFile(SIGNATURES_PREFIX + safeName(file.name), file)
             }
             planned.history?.let {
-                onProgress("正在写入打包历史")
+                onProgress(context.getString(R.string.backup_writing_history))
                 putText(HISTORY_DOC, it)
             }
             if (planned.artifacts.isNotEmpty()) {
-                onProgress("正在写入打包产物 " + planned.artifacts.size + " 个")
+                onProgress(context.getString(R.string.backup_writing_artifacts, planned.artifacts.size))
                 planned.artifacts.forEach { artifact ->
                     putFile(ARTIFACTS_PREFIX + artifact.recordId + "/" + safeName(artifact.file.name), artifact.file)
                 }
@@ -158,11 +159,11 @@ class BackupArchive(private val context: Context) {
                 putFile(CRASH_PREFIX + entry, file)
             }
             if (planned.runtime.isNotEmpty()) {
-                onProgress("正在写入运行日志 " + planned.runtime.size + " 个文件")
+                onProgress(context.getString(R.string.backup_writing_runtime, planned.runtime.size))
                 planned.runtime.forEach { entry -> putFile(entry.relative, entry.file) }
             }
             planned.cacheIndex?.let {
-                onProgress("正在写入仓库缓存")
+                onProgress(context.getString(R.string.backup_writing_cache))
                 putText(CACHE_INDEX_DOC, it)
             }
             planned.readmes.forEach { file ->
@@ -179,7 +180,7 @@ class BackupArchive(private val context: Context) {
     suspend fun restore(file: File, onProgress: (String) -> Unit = {}): RestoreResult =
         withContext(Dispatchers.IO) {
             if (manifestOf(file) == null) {
-                return@withContext RestoreResult(false, "这不是 XPatch 备份文件", emptyList())
+                return@withContext RestoreResult(false, context.getString(R.string.backup_not_xpatch), emptyList())
             }
             val temp = File(context.cacheDir, "backup-restore").apply {
                 deleteRecursively()
@@ -188,11 +189,11 @@ class BackupArchive(private val context: Context) {
             val warnings = ArrayList<String>()
             val summary = ArrayList<String>()
             try {
-                onProgress("正在解包备份")
+                onProgress(context.getString(R.string.backup_unpacking))
                 val extracted = extract(file, temp)
                 val missingDocs = extracted.missing.count { !it.startsWith(RUNTIME_PREFIX) }
                 if (missingDocs > 0) {
-                    warnings += "解包失败 " + missingDocs + " 个条目"
+                    warnings += context.getString(R.string.backup_unpack_failed, missingDocs)
                 }
                 val config = ConfigBackup(context)
 
@@ -200,21 +201,21 @@ class BackupArchive(private val context: Context) {
                     extracted.files[entry]?.let { runCatching { it.readText() }.getOrNull() }
 
                 textOf(SETTINGS_DOC)?.let { text ->
-                    onProgress("正在恢复设置")
+                    onProgress(context.getString(R.string.backup_restoring_settings))
                     runCatching { JSONObject(text) }
-                        .onSuccess { summary += "设置 " + config.importSettings(it) + " 项" }
-                        .onFailure { warnings += "设置：" + (it.message ?: "格式不正确") }
+                        .onSuccess { summary += context.getString(R.string.backup_summary_settings, config.importSettings(it)) }
+                        .onFailure { warnings += context.getString(R.string.backup_warning_settings, it.message ?: context.getString(R.string.backup_format_invalid)) }
                 }
 
                 textOf(SCOPE_DOC)?.let { text ->
-                    onProgress("正在恢复作用域与模块")
+                    onProgress(context.getString(R.string.backup_restoring_scope))
                     runCatching { config.importScope(JSONObject(text)) }
                         .onSuccess { summary += it }
-                        .onFailure { warnings += "作用域与模块：" + (it.message ?: "格式不正确") }
+                        .onFailure { warnings += context.getString(R.string.backup_warning_scope, it.message ?: context.getString(R.string.backup_format_invalid)) }
                 }
 
                 textOf(SIGNATURES_DOC)?.let { text ->
-                    onProgress("正在恢复签名")
+                    onProgress(context.getString(R.string.backup_restoring_signatures))
                     val bins = HashMap<String, ByteArray>()
                     extracted.files.forEach { (entry, staged) ->
                         if (!entry.startsWith(SIGNATURES_PREFIX) || !entry.endsWith(BIN_SUFFIX)) return@forEach
@@ -223,36 +224,36 @@ class BackupArchive(private val context: Context) {
                     }
                     val document = runCatching { JSONObject(text) }.getOrNull()
                     if (document == null) {
-                        warnings += "签名：格式不正确"
+                        warnings += context.getString(R.string.backup_warning_signatures_invalid)
                     } else {
                         val requested = document.optJSONArray("profiles")?.length() ?: 0
                         runCatching { config.importSignatures(document, bins) }
                             .onSuccess { restored ->
-                                summary += "签名 " + restored + " 个"
+                                summary += context.getString(R.string.backup_summary_signatures, restored)
                                 if (restored < requested) {
-                                    warnings += "签名缺少证书文件 " + (requested - restored) + " 个"
+                                    warnings += context.getString(R.string.backup_warning_signatures_missing, requested - restored)
                                 }
                             }
-                            .onFailure { warnings += "签名：" + (it.message ?: "无法恢复") }
+                            .onFailure { warnings += context.getString(R.string.backup_warning_signatures, it.message ?: context.getString(R.string.backup_unable_restore)) }
                     }
                 }
 
                 val historyText = textOf(HISTORY_DOC)
                 if (historyText != null) {
-                    onProgress("正在恢复打包历史")
+                    onProgress(context.getString(R.string.backup_restoring_history))
                     val artifacts = extracted.artifacts
                     runCatching {
                         val count = PatchHistoryStore(context).restoreFrom(historyText) { record ->
                             restoreArtifact(record, artifacts[record.id], warnings)
                         }
-                        summary += "打包历史 " + count + " 条"
+                        summary += context.getString(R.string.backup_summary_history, count)
                     }.onFailure {
-                        warnings += "打包历史：" + (it.message ?: "格式不正确")
+                        warnings += context.getString(R.string.backup_warning_history, it.message ?: context.getString(R.string.backup_format_invalid))
                         artifacts.values.forEach { staged -> runCatching { staged.delete() } }
                     }
                 } else if (extracted.artifacts.isNotEmpty()) {
                     extracted.artifacts.values.forEach { runCatching { it.delete() } }
-                    warnings += "备份只含打包产物，缺少打包历史，产物未还原"
+                    warnings += context.getString(R.string.backup_artifacts_without_history)
                 }
 
                 val crashes = HashMap<String, ByteArray>()
@@ -263,11 +264,11 @@ class BackupArchive(private val context: Context) {
                     runCatching { staged.readBytes() }.getOrNull()?.let { crashes[name] = it }
                 }
                 if (crashes.isNotEmpty()) {
-                    summary += "崩溃记录 " + CrashStore.restore(context, crashes) + " 个"
+                    summary += context.getString(R.string.backup_summary_crash, CrashStore.restore(context, crashes))
                 }
 
                 textOf(CACHE_INDEX_DOC)?.let { text ->
-                    onProgress("正在恢复仓库缓存")
+                    onProgress(context.getString(R.string.backup_restoring_cache))
                     val repo = RepoStore(context)
                     var failed = 0
                     if (!runCatching { repo.restoreIndex(text) }.getOrDefault(false)) failed++
@@ -281,24 +282,24 @@ class BackupArchive(private val context: Context) {
                         }.isSuccess
                         if (!ok) failed++
                     }
-                    if (failed > 0) warnings += "仓库缓存写入失败 " + failed + " 处"
-                    summary += "仓库缓存"
+                    if (failed > 0) warnings += context.getString(R.string.backup_warning_cache_written, failed)
+                    summary += context.getString(R.string.backup_summary_cache)
                 }
 
                 if (extracted.hasRuntime) {
-                    summary += "运行日志仅备份，未还原"
+                    summary += context.getString(R.string.backup_summary_runtime_only)
                 }
 
-                onProgress("正在整理")
+                onProgress(context.getString(R.string.backup_finalizing))
                 RestoreResult(
                     ok = warnings.isEmpty(),
-                    summary = if (summary.isEmpty()) "备份中没有可恢复的数据" else summary.joinToString(" · "),
+                    summary = if (summary.isEmpty()) context.getString(R.string.backup_nothing_to_restore) else summary.joinToString(" · "),
                     warnings = warnings,
                 )
             } catch (error: Throwable) {
                 RestoreResult(
                     ok = false,
-                    summary = "恢复失败：" + (error.message ?: "无法读取备份文件"),
+                    summary = context.getString(R.string.failure_restore_failed, error.message ?: context.getString(R.string.backup_read_file_failed)),
                     warnings = warnings,
                 )
             } finally {
@@ -313,7 +314,7 @@ class BackupArchive(private val context: Context) {
     ): PatchRecord {
         if (source == null || !source.isFile) return record
         if (record.apkSize > 0 && source.length() != record.apkSize) {
-            warnings += "打包产物大小不一致：" + record.label.ifBlank { record.packageName }
+            warnings += context.getString(R.string.backup_warning_artifact_size, record.label.ifBlank { record.packageName })
             runCatching { source.delete() }
             return record
         }
@@ -346,7 +347,7 @@ class BackupArchive(private val context: Context) {
                     val entry = zip.nextEntry ?: break
                     if (!entry.name.startsWith(RUNTIME_PREFIX)) {
                         count++
-                        if (count > MAX_ENTRIES) error("备份条目过多，超过 " + MAX_ENTRIES + " 个")
+                        if (count > MAX_ENTRIES) error(context.getString(R.string.backup_too_many_entries, MAX_ENTRIES))
                     }
                     if (entry.isDirectory) {
                         zip.closeEntry()
@@ -409,7 +410,7 @@ class BackupArchive(private val context: Context) {
             while (read > 0) {
                 written += read
                 if (written > budget) {
-                    throw BackupLimitException("备份内容超出 " + MAX_BYTES / 1024 / 1024 + " MB")
+                    throw BackupLimitException(context.getString(R.string.backup_too_large, MAX_BYTES / 1024 / 1024))
                 }
                 out.write(buffer, 0, read)
                 read = zip.read(buffer)
@@ -634,11 +635,11 @@ class BackupArchive(private val context: Context) {
         val children = runCatching {
             if (predicate == null) dir.listFiles() else dir.listFiles { file -> predicate(file) }
         }.getOrElse { error ->
-            failures += dir.absolutePath + "：" + (error.message ?: "无法列出目录")
+            failures += context.getString(R.string.backup_list_failed, dir.absolutePath, error.message ?: context.getString(R.string.backup_list_dir_unavailable))
             return null
         }
         if (children == null) {
-            failures += dir.absolutePath + "：无法列出目录"
+            failures += context.getString(R.string.backup_list_failed, dir.absolutePath, context.getString(R.string.backup_list_dir_unavailable))
             return null
         }
         return children

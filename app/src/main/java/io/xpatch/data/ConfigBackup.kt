@@ -1,5 +1,6 @@
 package io.xpatch.data
 import android.content.Context
+import io.xpatch.R
 import org.json.JSONArray
 import org.json.JSONObject
 class ConfigBackup(private val context: Context) {
@@ -221,7 +222,7 @@ class ConfigBackup(private val context: Context) {
         } finally {
             scopeStore.invalidate()
         }
-        return "已恢复 " + scopePairs.size + " 条作用域、" + apis.size + " 条 API 配置"
+        return context.getString(R.string.backup_scope_restored, scopePairs.size, apis.size)
     }
 
     fun exportSignatures(): JSONObject = JSONObject().apply {

@@ -1,6 +1,7 @@
 package io.xpatch.patch
 
 import android.content.Context
+import io.xpatch.R
 import io.xpatch.data.ExportStore
 import io.xpatch.data.HookCore
 import io.xpatch.data.PatchRecord
@@ -65,7 +66,7 @@ class PatchService(private val context: Context) {
         val path = sequenceOf(currentPath, app.apkPath)
             .filterNotNull()
             .firstOrNull { it.isNotBlank() && File(it).exists() }
-            ?: error("找不到 ${app.label} 的安装包，请确认应用已安装")
+            ?: error(context.getString(R.string.patch_error_installed_apk_missing, app.label))
 
         return File(path)
     }
@@ -88,10 +89,9 @@ class PatchService(private val context: Context) {
         }.getOrNull() ?: return
         if (abis.isEmpty()) return
         if (abis.any { it == "arm64-v8a" || it == "x86_64" }) return
-        log.step("宿主只有 32 位原生库：${abis.joinToString("，")}")
+        log.step(context.getString(R.string.patch_log_abi_32, abis.joinToString(context.getString(R.string.list_sep))))
         error(
-            "不支持只有 32 位原生库的宿主：内核只提供 arm64-v8a 与 x86_64 两份 hook_core。" +
-                "在该宿主上打包会成功但 hook 全部失效：System.load 失败。请改用 64 位版本的安装包。",
+            context.getString(R.string.patch_error_32bit_unsupported),
         )
     }
 
@@ -108,11 +108,15 @@ class PatchService(private val context: Context) {
             if (android.os.Build.VERSION.SDK_INT >= 21) info.splitSourceDirs else null
         }.getOrNull()
         if (splits.isNullOrEmpty()) return
-        log.step("检测到 split 安装包（共 ${splits.size + 1} 个 APK）：${splits.take(3).joinToString("，")}")
+        log.step(
+            context.getString(
+                R.string.patch_log_split_detected,
+                splits.size + 1,
+                splits.take(3).joinToString(context.getString(R.string.list_sep)),
+            ),
+        )
         error(
-            "不支持对 split 安装包打包：当前只处理单 APK 宿主。" +
-                "内嵌原包只有 base 会缺 ABI split 的原生库与密度/语言资源，装完必然 UnsatisfiedLinkError 或 ResourcesNotFoundException。" +
-                "请改用原始的完整 APK 文件，从安装包来源获取后再试。",
+            context.getString(R.string.patch_error_split_unsupported),
         )
     }
 
@@ -127,7 +131,7 @@ class PatchService(private val context: Context) {
         val packageName = context.packageManager
             .getPackageArchiveInfo(apk.absolutePath, 0)
             ?.packageName
-            ?: error("无法读取 APK 信息")
+            ?: error(context.getString(R.string.patch_error_apk_info_unreadable))
         onProgress(5)
         return buildFrom(apk, packageName, label, options, logLevel, onLog, onProgress)
     }
@@ -142,15 +146,18 @@ class PatchService(private val context: Context) {
         onProgress: (Int) -> Unit = {},
     ): Outcome = withContext(Dispatchers.IO) {
         val log = PatchLog.of(onLog, logLevel)
-        require(source.exists()) { "找不到源 APK：${source.absolutePath}" }
+        require(source.exists()) { context.getString(R.string.patch_error_source_missing, source.absolutePath) }
         log.debug("apk path: ${source.absolutePath}")
         log.debug(
-            "过签模式：${SettingsStore.sigModeLabel(options.sigMode)} · " +
-                "档位：${BypassTier.of(options.sigMode, options.bypassLevel).label}",
+            context.getString(
+                R.string.patch_log_sig_digest,
+                context.getString(SettingsStore.sigModeLabelRes(options.sigMode)),
+                context.getString(BypassTier.of(options.sigMode, options.bypassLevel).labelRes),
+            ),
         )
         rejectSplit(source, packageName, log)
         rejectIfNoArm64(source, log)
-        log.milestone("源 ${source.name} · ${PatchLog.mb(source.length())}")
+        log.milestone(context.getString(R.string.patch_log_source, source.name, PatchLog.mb(source.length())))
 
         val workDir = File(context.cacheDir, "patch").apply { mkdirs() }
         val unsigned = File(workDir, "$packageName-unsigned.apk")
@@ -160,7 +167,7 @@ class PatchService(private val context: Context) {
         val embedSource = options.embedSource || tier.needsSource
         val effectiveEmbed = embedSource
         if (effectiveEmbed) {
-            log.milestone("内嵌原包")
+            log.milestone(context.getString(R.string.patch_log_embed_source))
         }
         val result = try {
             ApkPatcher(context).patch(
@@ -185,8 +192,8 @@ class PatchService(private val context: Context) {
             unsigned.delete()
             throw error
         }
-        result.layout?.let { layout -> log.step("布局 ${layout.dir} · config ${layout.configEntry}") }
-        log.debug("未签名产物 ${unsigned.length()} B")
+        result.layout?.let { layout -> log.step(context.getString(R.string.patch_log_layout, layout.dir, layout.configEntry)) }
+        log.debug(context.getString(R.string.patch_log_unsigned_size, unsigned.length()))
 
         val profile = if (options.injectSignature) {
             options.signatureProfile ?: SignatureStore(context).defaultProfile()
@@ -194,7 +201,7 @@ class PatchService(private val context: Context) {
             null
         }
         if (profile != null && profile.kind != SignatureStore.Kind.BUILTIN) {
-            log.warn("非内置签名档：模块保护通知可能无法送达管理器")
+            log.warn(context.getString(R.string.patch_warn_custom_signature))
         }
         val sourceKey = source.absolutePath + "|" + source.length() + "|" + source.lastModified()
         val fingerprint = PatchFingerprint.of(sourceKey, options).take(8)
@@ -203,29 +210,33 @@ class PatchService(private val context: Context) {
             outDir,
             "${safeFileName(label)}-$packageName-$fingerprint.apk",
         )
-        val staging = ApkStaging.prepare(outDir, delivered)
+        val staging = ApkStaging.prepare(context, outDir, delivered)
         try {
             if (profile != null) {
                 onProgress(85)
                 val signStart = System.currentTimeMillis()
                 ApkSigner(context).sign(unsigned, staging, profile)
                 log.milestone(
-                    "签名 V2+V3（${profile.name}）· ${PatchLog.secs(System.currentTimeMillis() - signStart)}",
+                    context.getString(
+                        R.string.patch_log_signed,
+                        profile.name,
+                        PatchLog.secs(System.currentTimeMillis() - signStart),
+                    ),
                 )
-                log.debug("签名产物 ${staging.length()} B")
+                log.debug(context.getString(R.string.patch_log_signed_size, staging.length()))
                 onProgress(92)
             } else {
-                log.debug("未签名产物通常无法安装；如需安装请选择签名")
+                log.debug(context.getString(R.string.patch_log_unsigned_note))
                 onProgress(92)
                 unsigned.copyTo(staging, overwrite = true)
             }
             onProgress(95)
-            PatchArtifactVerifier.verify(staging, profile != null)
+            PatchArtifactVerifier.verify(context, staging, profile != null)
             PatchArtifactVerifier.moveAtomically(staging, delivered)
-            log.milestone("完成 · ${delivered.name}")
+            log.milestone(context.getString(R.string.patch_log_done, delivered.name))
         } catch (error: Throwable) {
             staging.delete()
-            log.step("产物交付失败：${error.message}")
+            log.step(context.getString(R.string.patch_log_delivery_failed, error.message.orEmpty()))
             throw error
         } finally {
             unsigned.delete()
@@ -345,13 +356,15 @@ class PatchService(private val context: Context) {
     fun outputDir(): File {
         val preferred = File(
             android.os.Environment.getExternalStorageDirectory(),
-            "Android/data/${context.packageName}/files/输出",
+            "Android/data/${context.packageName}/files/$OUTPUT_DIR_NAME",
         )
         if (runCatching { preferred.mkdirs(); preferred.isDirectory && preferred.canWrite() }.getOrDefault(false)) {
             return preferred
         }
-        return File(context.getExternalFilesDir(null), "输出")
+        return File(context.getExternalFilesDir(null), OUTPUT_DIR_NAME)
     }
 
-    private companion object
+    private companion object {
+        private const val OUTPUT_DIR_NAME = "输出"
+    }
 }

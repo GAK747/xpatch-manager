@@ -341,8 +341,9 @@ private fun mdInline(raw: String): AnnotatedString {
     val codeColor = MiuixTheme.colorScheme.onSurface
     val codeBackground = MiuixTheme.colorScheme.surfaceContainerHighest
     val handler = LocalUriHandler.current
-    return remember(raw, linkColor, codeColor, codeBackground, handler) {
-        buildMdInline(raw, linkColor, codeColor, codeBackground, handler)
+    val imagePrefix = stringResource(R.string.markdown_image_prefix)
+    return remember(raw, linkColor, codeColor, codeBackground, handler, imagePrefix) {
+        buildMdInline(raw, linkColor, codeColor, codeBackground, handler, imagePrefix)
     }
 }
 
@@ -352,8 +353,9 @@ private fun buildMdInline(
     codeColor: Color,
     codeBackground: Color,
     handler: UriHandler,
+    imagePrefix: String,
 ): AnnotatedString = buildAnnotatedString {
-    parseInlineSpans(raw).forEach { span ->
+    parseInlineSpans(raw, imagePrefix).forEach { span ->
         val decoration = when {
             span.strike && span.link != null -> TextDecoration.combine(
                 listOf(TextDecoration.LineThrough, TextDecoration.Underline),
@@ -681,8 +683,8 @@ private fun stripHtml(text: String): String {
     return value.trim()
 }
 
-internal fun parseInlineSpans(text: String): List<MdSpan> =
-    scanInline(text, false, false, false, 0)
+internal fun parseInlineSpans(text: String, imagePrefix: String): List<MdSpan> =
+    scanInline(text, false, false, false, 0, imagePrefix)
 
 private fun scanInline(
     text: String,
@@ -690,6 +692,7 @@ private fun scanInline(
     italic: Boolean,
     strike: Boolean,
     depth: Int,
+    imagePrefix: String,
 ): List<MdSpan> {
     val spans = ArrayList<MdSpan>(8)
     if (text.isEmpty() || depth > 4) {
@@ -730,7 +733,7 @@ private fun scanInline(
             if (link != null) {
                 flushPlain()
                 val label = if (link.label.isBlank()) link.url else link.label
-                spans.add(MdSpan(stringResource(R.string.markdown_image_prefix) + label, bold, italic, false, strike, link.url))
+                spans.add(MdSpan(imagePrefix + label, bold, italic, false, strike, link.url))
                 index = link.end
                 continue
             }
@@ -751,7 +754,7 @@ private fun scanInline(
             val close = if (bold) -1 else text.indexOf("**", index + 2)
             if (close > index + 2) {
                 flushPlain()
-                spans.addAll(scanInline(text.substring(index + 2, close), true, italic, strike, depth + 1))
+                spans.addAll(scanInline(text.substring(index + 2, close), true, italic, strike, depth + 1, imagePrefix))
                 index = close + 2
                 continue
             }
@@ -764,7 +767,7 @@ private fun scanInline(
             val close = if (strike) -1 else text.indexOf("~~", index + 2)
             if (close > index + 2) {
                 flushPlain()
-                spans.addAll(scanInline(text.substring(index + 2, close), bold, italic, true, depth + 1))
+                spans.addAll(scanInline(text.substring(index + 2, close), bold, italic, true, depth + 1, imagePrefix))
                 index = close + 2
                 continue
             }
@@ -777,7 +780,7 @@ private fun scanInline(
             val close = findEmphasisClose(text, index + 1, char)
             if (close > index + 1) {
                 flushPlain()
-                spans.addAll(scanInline(text.substring(index + 1, close), bold, true, strike, depth + 1))
+                spans.addAll(scanInline(text.substring(index + 1, close), bold, true, strike, depth + 1, imagePrefix))
                 index = close + 1
                 continue
             }

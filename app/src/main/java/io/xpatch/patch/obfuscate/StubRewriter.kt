@@ -1,5 +1,7 @@
 package io.xpatch.patch.obfuscate
 
+import android.content.Context
+import io.xpatch.R
 import java.security.MessageDigest
 import java.util.Random
 import java.util.zip.Adler32
@@ -44,42 +46,43 @@ object StubRewriter {
     )
 
     fun rewrite(
+        context: Context,
         dex: ByteArray,
         seed: Long,
         appEntryInternal: String = FACTORY_INTERNAL,
         preferredFactory: String? = null,
     ): Result {
-        if (dex.size < HEADER_SIZE) return skipped(dex, "dex 头部不完整")
-        if (!isDexMagic(dex)) return skipped(dex, "不是 dex 文件")
+        if (dex.size < HEADER_SIZE) return skipped(dex, context.getString(R.string.stub_reason_header_incomplete))
+        if (!isDexMagic(dex)) return skipped(dex, context.getString(R.string.stub_reason_not_dex))
         if (u32(dex, FILE_SIZE_OFFSET) != dex.size.toLong()) {
-            return skipped(dex, "dex 声明体积与实际字节数不符")
+            return skipped(dex, context.getString(R.string.stub_reason_size_mismatch))
         }
         val stringIdsSize = u32(dex, STRING_IDS_SIZE_OFFSET).toInt()
         val stringIdsOffset = u32(dex, STRING_IDS_OFFSET).toInt()
         if (stringIdsSize <= 0 || stringIdsOffset < HEADER_SIZE ||
             stringIdsOffset.toLong() + stringIdsSize.toLong() * 4 > dex.size
         ) {
-            return skipped(dex, "字符串表越界")
+            return skipped(dex, context.getString(R.string.stub_reason_string_table_oob))
         }
 
         val factoryDescriptor = "L$appEntryInternal;"
         val factoryHits = countOccurrences(dex, factoryDescriptor.toByteArray(Charsets.US_ASCII))
         if (factoryHits != 1) {
-            return skipped(dex, "$appEntryInternal 在 dex 里出现 $factoryHits 次（需要恰好 1 次）")
+            return skipped(dex, context.getString(R.string.stub_reason_factory_hits, appEntryInternal, factoryHits))
         }
 
-        val table = parseTable(dex, stringIdsSize, stringIdsOffset) ?: return skipped(dex, "字符串表结构损坏")
-        if (!isSorted(table.texts)) return skipped(dex, "字符串表不是按 UTF-16 码元有序排列，无法安全等长替换")
+        val table = parseTable(dex, stringIdsSize, stringIdsOffset) ?: return skipped(dex, context.getString(R.string.stub_reason_string_table_corrupt))
+        if (!isSorted(table.texts)) return skipped(dex, context.getString(R.string.stub_reason_string_table_unsorted))
 
         val factoryIndex = table.texts.indexOf(factoryDescriptor)
-        if (factoryIndex < 0) return skipped(dex, "$appEntryInternal 不在字符串表里")
+        if (factoryIndex < 0) return skipped(dex, context.getString(R.string.stub_reason_factory_absent, appEntryInternal))
         if (table.ends[factoryIndex] - table.starts[factoryIndex] != factoryDescriptor.length) {
-            return skipped(dex, "$appEntryInternal 不是纯 ASCII 描述符")
+            return skipped(dex, context.getString(R.string.stub_reason_not_ascii, appEntryInternal))
         }
 
         val factoryPrev = if (factoryIndex > 0) table.texts[factoryIndex - 1] else null
         val factoryNext = if (factoryIndex + 1 < table.size) table.texts[factoryIndex + 1] else null
-        if (factoryPrev == null && factoryNext == null) return skipped(dex, "描述符位于字符串表首尾，没有有序窗口")
+        if (factoryPrev == null && factoryNext == null) return skipped(dex, context.getString(R.string.stub_reason_no_window))
 
         val random = Random(seed)
         var attempt = 0
@@ -118,7 +121,7 @@ object StubRewriter {
                 reason = null,
             )
         }
-        return skipped(dex, "连续 $MAX_NAME_ATTEMPTS 次没摇出可用类名（有序窗口太窄）")
+        return skipped(dex, context.getString(R.string.stub_reason_no_name, MAX_NAME_ATTEMPTS))
     }
     private fun refreshHeader(dex: ByteArray) {
         val signature = MessageDigest.getInstance("SHA-1").apply {

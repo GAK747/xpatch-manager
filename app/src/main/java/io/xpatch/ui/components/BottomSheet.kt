@@ -194,12 +194,13 @@ internal fun BottomSheet(
                     val pinHeader = maxHeight >= SheetMetrics.handleHitHeight +
                         (ControlHeight.min + RowMetrics.compact) * fontScale
                     val interaction = remember { MutableInteractionSource() }
+                    val collapsePanelLabel = stringResource(R.string.sheet_collapse_panel)
                     Column(Modifier.fillMaxWidth()) {
                         Box(
                             Modifier
                                 .fillMaxWidth()
                                 .height(SheetMetrics.handleHitHeight)
-                                .semantics { contentDescription = stringResource(R.string.sheet_collapse_panel) }
+                                .semantics { contentDescription = collapsePanelLabel }
                                 .draggable(
                                     state = dragState,
                                     orientation = Orientation.Vertical,

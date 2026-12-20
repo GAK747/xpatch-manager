@@ -1,0 +1,72 @@
+name: i18n
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: i18n-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  translation-gate:
+    name: Translation gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: 1/5 XML parse
+        run: python3 tools/check_i18n.py xml
+
+      - name: 2/5 key subset
+        run: python3 tools/check_i18n.py keys
+
+      - name: 3/5 placeholder parity
+        run: python3 tools/check_i18n.py placeholders
+
+      - name: 4/5 locale directory whitelist
+        run: python3 tools/check_i18n.py dirs
+
+      - name: 5/5 changed paths (PR only)
+        if: github.event_name == 'pull_request'
+        run: |
+          set -euo pipefail
+          git diff --name-only "origin/${{ github.base_ref }}...HEAD" > changed.txt
+          mapfile -t changed < changed.txt
+          non_resource=0
+          for file in "${changed[@]}"; do
+            [ -z "$file" ] && continue
+            case "$file" in
+              app/src/main/res/*) ;;
+              *) non_resource=1 ;;
+            esac
+          done
+          if [ "$non_resource" -eq 1 ]; then
+            echo "INFO: PR also changes non-resource files, treating as a code PR; path gate skipped."
+            exit 0
+          fi
+          allowed='^app/src/main/res/values(-[A-Za-z0-9-]+)?/strings\.xml$'
+          bad=0
+          for file in "${changed[@]}"; do
+            [ -z "$file" ] && continue
+            if printf '%s' "$file" | grep -Eq "$allowed"; then
+              continue
+            fi
+            echo "ERROR: translation PR changed non-strings resource: $file"
+            bad=1
+          done
+          if [ "$bad" -ne 0 ]; then
+            echo "ERROR: a resource-only PR may only change values*/strings.xml"
+            exit 1
+          fi
+          echo "OK: resource-only PR changes are limited to values*/strings.xml"

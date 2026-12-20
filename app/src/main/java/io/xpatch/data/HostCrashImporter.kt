@@ -2,6 +2,7 @@ package io.xpatch.data
 
 import android.content.Context
 import android.os.ParcelFileDescriptor
+import io.xpatch.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -78,7 +79,7 @@ class HostCrashImporter(
         candidates.forEach { candidate ->
             val destDir = File(hostRoot(), candidate.packageName + File.separator + userId.toString())
             if (!destDir.isDirectory && !runCatching { destDir.mkdirs() }.getOrDefault(false)) {
-                addFailure(failures, candidate.path, "无法创建导入目录")
+                addFailure(failures, candidate.path, context.getString(R.string.host_crash_import_mkdir_failed))
                 return@forEach
             }
             val dest = File(destDir, candidate.path.substringAfterLast('/'))
@@ -93,11 +94,11 @@ class HostCrashImporter(
         readResults.forEach { result ->
             val (candidate, dest) = result.item
             if (!result.ok || result.value == null) {
-                addFailure(failures, candidate.path, "读取失败")
+                addFailure(failures, candidate.path, context.getString(R.string.host_crash_import_read_failed))
                 return@forEach
             }
             if (runCatching { dest.writeBytes(result.value) }.isFailure) {
-                addFailure(failures, candidate.path, "写入失败")
+                addFailure(failures, candidate.path, context.getString(R.string.host_crash_import_write_failed))
                 return@forEach
             }
             imported += recordOf(candidate, dest)
@@ -123,17 +124,17 @@ class HostCrashImporter(
     ): PurgeResult = withContext(Dispatchers.IO) {
         val failures = ArrayList<Failure>()
         runCatching { hostRoot().deleteRecursively() }
-            .onFailure { addFailure(failures, hostRoot().path, "清理导入目录失败") }
+            .onFailure { addFailure(failures, hostRoot().path, context.getString(R.string.host_crash_import_cleanup_failed)) }
         val before = LinkedHashSet<Candidate>()
         collectCandidates(shellReader, targets, before)
         before.forEach { candidate ->
             if (!deleteCandidate(candidate, shellReader)) {
-                addFailure(failures, candidate.path, "删除失败")
+                addFailure(failures, candidate.path, context.getString(R.string.host_crash_import_delete_failed))
             }
         }
         val after = LinkedHashSet<Candidate>()
         collectCandidates(shellReader, targets, after)
-        after.forEach { addFailure(failures, it.path, "删除后仍存在") }
+        after.forEach { addFailure(failures, it.path, context.getString(R.string.host_crash_import_still_exists)) }
         PurgeResult((before.size - after.size).coerceAtLeast(0), failures.toList())
     }
 
