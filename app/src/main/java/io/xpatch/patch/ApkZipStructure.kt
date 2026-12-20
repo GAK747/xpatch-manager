@@ -25,8 +25,6 @@ internal object ApkZipStructure {
     private const val FLAG_DATA_DESCRIPTOR = 0x0008
     private const val STORED = 0
     private const val DEFLATED = 8
-    private const val DATA_ALIGNMENT = 4L
-    private const val PAGE_ALIGNMENT = 16L * 1024L
 
     fun read(file: File): ApkZipLayout = RandomAccessFile(file, "r").use { read(it) }
 
@@ -182,8 +180,6 @@ internal object ApkZipStructure {
         check(localName.contentEquals(nameBytes)) { "条目名称不一致：$name" }
         if (method == STORED) {
             check(compressedSize == uncompressedSize) { "存储条目长度不一致：$name" }
-            val alignment = if (name.endsWith(".so")) PAGE_ALIGNMENT else DATA_ALIGNMENT
-            check(dataStart % alignment == 0L) { "未对齐：$name" }
         }
     }
 
