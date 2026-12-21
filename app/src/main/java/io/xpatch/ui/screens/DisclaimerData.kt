@@ -7,6 +7,7 @@ internal data class DisclaimerSection(
     val titleRes: Int,
     val paragraphs: List<Int>,
     val highlight: Boolean = false,
+    val formatArg: String? = null,
 )
 
 internal object DisclaimerData {
@@ -82,6 +83,7 @@ internal object DisclaimerData {
         DisclaimerSection(
             R.string.disclaimer_sec10_title,
             listOf(R.string.disclaimer_sec10_p1),
+            formatArg = CONTACT,
         ),
     )
 

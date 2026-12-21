@@ -34,11 +34,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
@@ -54,15 +56,17 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.xpatch.BuildConfig
 import io.xpatch.data.AppLanguage
 import io.xpatch.data.BackupArchive
+import io.xpatch.data.ColorPickerStyle
 import io.xpatch.data.LiquidGlassLevel
 import io.xpatch.data.ManagerServices
 import io.xpatch.data.ManagerSettings
+import io.xpatch.data.PaletteStyle
 import io.xpatch.data.PermissionCenter
 import io.xpatch.data.SettingsStore
 import io.xpatch.data.ShellStatus
 import io.xpatch.data.SoftwareSource
 import io.xpatch.data.ThemeColor
-import io.xpatch.data.UpdateChecker
+import io.xpatch.data.ThemeColorSpec
 import io.xpatch.data.UserDirectory
 import io.xpatch.data.XpUser
 import io.xpatch.patch.InstallHelper
@@ -77,6 +81,8 @@ import io.xpatch.ui.components.ThemeColorCarousel
 import io.xpatch.ui.components.XPatchDialog
 import io.xpatch.ui.components.XpCompactButton
 import io.xpatch.ui.components.XpTag
+import io.xpatch.ui.components.glassMenuAnchor
+import io.xpatch.ui.components.rememberGlassMenuController
 import io.xpatch.ui.components.userTargetText
 import io.xpatch.ui.format.readableSize
 import io.xpatch.ui.format.tabularNumbers
@@ -88,6 +94,7 @@ import io.xpatch.ui.theme.Space
 import io.xpatch.ui.theme.StrokeWidth
 import io.xpatch.ui.theme.seedOf
 import io.xpatch.ui.theme.xpShape
+import io.xpatch.ui.util.LocalTopBarPadding
 import io.xpatch.ui.util.rememberListBottomPadding
 import io.xpatch.ui.util.rememberPageScrollState
 import io.xpatch.ui.util.rememberShowMessage
@@ -99,16 +106,14 @@ import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Checkbox as MiuixCheckbox
 import top.yukonga.miuix.kmp.basic.ColorPicker
-import top.yukonga.miuix.kmp.basic.DropdownImpl
-import top.yukonga.miuix.kmp.basic.DropdownItem
+import top.yukonga.miuix.kmp.basic.ColorSpace
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.ListPopupColumn
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField as MiuixTextField
 import top.yukonga.miuix.kmp.basic.TextFieldDefaults
+import top.yukonga.miuix.kmp.glass.GlassPopupItem
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowListPopup
 
 @Composable
 internal fun SettingsScreen(
@@ -123,12 +128,16 @@ internal fun SettingsScreen(
     onThemeChange: (Int) -> Unit,
     onCustomSeedChange: (Long) -> Unit,
     onThemeColorChange: (ThemeColor) -> Unit,
-    onMonetChange: (Boolean) -> Unit,
-    onPaletteStyleChange: (Int) -> Unit,
+    onUseDynamicColorChange: (Boolean) -> Unit,
+    onUseMonetChange: (Boolean) -> Unit,
+    onPaletteStyleChange: (PaletteStyle) -> Unit,
+    onColorSpecChange: (ThemeColorSpec) -> Unit,
+    onColorPickerStyleChange: (ColorPickerStyle) -> Unit,
     onOledDarkChange: (Boolean) -> Unit,
-    onShowSystemChange: (Boolean) -> Unit,
+    onUseBlurChange: (Boolean) -> Unit,
     onBottomBarChange: (Int) -> Unit,
     onLiquidGlassLevelChange: (LiquidGlassLevel) -> Unit,
+    onShowSystemChange: (Boolean) -> Unit,
     onLogLevelChange: (Int) -> Unit,
     onSoftwareSourceChange: (SoftwareSource) -> Unit,
     onPickExportDir: () -> Unit,
@@ -156,11 +165,13 @@ internal fun SettingsScreen(
     var showPermissionDialog by remember { mutableStateOf(false) }
     var showBackupDialog by remember { mutableStateOf(false) }
     var showThemeColorDialog by remember { mutableStateOf(false) }
-    var installerMenuOpen by remember { mutableStateOf(false) }
-    var installUserMenuOpen by remember { mutableStateOf(false) }
+    val glassMenu = rememberGlassMenuController()
+    var installerMenuBounds by remember { mutableStateOf(Rect.Zero) }
+    var installUserMenuBounds by remember { mutableStateOf(Rect.Zero) }
     val multiUser = users.size > 1
-    val effectiveMonet = settings.monet && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val effectiveDynamic = settings.useDynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val defaultInstallUsers = settings.installUsers.ifEmpty { setOf(UserDirectory.currentUserId()) }
+    val installUsersNow = rememberUpdatedState(defaultInstallUsers)
     val installers = remember(context) { InstallHelper.listInstallers(context) }
     val languageOptions = AppLanguage.entries.map { stringResource(it.labelRes) }
     val languageSelectedIndex = AppLanguage.entries.indexOf(AppLanguage.fromCode(settings.languageCode))
@@ -169,6 +180,7 @@ internal fun SettingsScreen(
         ThemeColorDialog(
             current = settings.themeColor,
             customSeed = settings.customSeed,
+            pickerStyle = settings.colorPickerStyle,
             onDismiss = { showThemeColorDialog = false },
             onSelect = { color ->
                 showThemeColorDialog = false
@@ -207,28 +219,10 @@ internal fun SettingsScreen(
     LazyColumn(
         state = rememberPageScrollState(),
         contentPadding = PaddingValues(
-            top = Space.s,
+            top = LocalTopBarPadding.current + Space.s,
             bottom = rememberListBottomPadding(true),
         ),
     ) {
-        item {
-            SettingSelectRow(
-                title = stringResource(R.string.settings_language),
-                options = languageOptions,
-                selectedIndex = languageSelectedIndex,
-                onSelect = { index ->
-                    onLanguageChange(AppLanguage.entries[index].code)
-                },
-            )
-        }
-        item {
-            SettingItem(
-                title = stringResource(R.string.settings_contribute_translation),
-                subtitle = stringResource(R.string.settings_contribute_translation_sub),
-                arrow = true,
-                onClick = { runCatching { uriHandler.openUri("https://github.com/xunyyds/xpatch-translations") } },
-            )
-        }
         if (appearancePage) {
             item {
                 SettingGroup(stringResource(R.string.settings_group_theme)) {
@@ -238,34 +232,64 @@ internal fun SettingsScreen(
                         selectedIndex = settings.themeMode,
                         onSelect = onThemeChange,
                     )
-                    SettingSelectRow(
-                        title = stringResource(R.string.settings_color_source),
-                        options = listOf(stringResource(R.string.settings_color_source_wallpaper), stringResource(R.string.settings_theme_color)),
-                        selectedIndex = if (effectiveMonet) 0 else 1,
-                        onSelect = { index -> onMonetChange(index == 0) },
+                    SettingSwitchItem(
+                        title = stringResource(R.string.settings_use_color),
+                        checked = settings.useMonet,
+                        onCheckedChange = onUseMonetChange,
                     )
-                    if (!effectiveMonet) {
-                        ThemeColorRow(
-                            color = if (settings.customSeed != 0L) {
-                                Color(settings.customSeed)
-                            } else {
-                                seedOf(settings.themeColor)
+                    if (settings.useMonet) {
+                        SettingSelectRow(
+                            title = stringResource(R.string.settings_color_source),
+                            options = listOf(stringResource(R.string.settings_color_source_wallpaper), stringResource(R.string.settings_theme_color)),
+                            selectedIndex = if (effectiveDynamic) 0 else 1,
+                            onSelect = { index -> onUseDynamicColorChange(index == 0) },
+                        )
+                        if (!effectiveDynamic) {
+                            ThemeColorRow(
+                                color = if (settings.customSeed != 0L) {
+                                    Color(settings.customSeed)
+                                } else {
+                                    seedOf(settings.themeColor)
+                                },
+                                onClick = { showThemeColorDialog = true },
+                            )
+                            SettingSelectRow(
+                                title = stringResource(R.string.settings_color_picker_style),
+                                options = ColorPickerStyle.entries.map { stringResource(it.labelRes) },
+                                selectedIndex = ColorPickerStyle.entries.indexOf(settings.colorPickerStyle),
+                                onSelect = { index -> onColorPickerStyleChange(ColorPickerStyle.entries[index]) },
+                            )
+                        }
+                        SettingSelectRow(
+                            title = stringResource(R.string.settings_palette_style),
+                            options = PaletteStyle.entries.map { stringResource(it.labelRes) },
+                            selectedIndex = PaletteStyle.entries.indexOf(settings.paletteStyle),
+                            onSelect = { index ->
+                                onPaletteStyleChange(PaletteStyle.entries[index])
                             },
-                            onClick = { showThemeColorDialog = true },
+                        )
+                        val specs = settings.paletteStyle.supportedSpecs
+                        SettingSelectRow(
+                            title = stringResource(R.string.settings_color_spec),
+                            subtitle = if (specs.size == 1) {
+                                stringResource(
+                                    if (specs.last() == ThemeColorSpec.SPEC_2026) {
+                                        R.string.settings_color_spec_only_2026
+                                    } else {
+                                        R.string.settings_color_spec_only_2021
+                                    },
+                                )
+                            } else {
+                                null
+                            },
+                            options = specs.map { stringResource(it.labelRes) },
+                            selectedIndex = specs
+                                .indexOf(settings.paletteStyle.effectiveSpec(settings.colorSpec))
+                                .coerceAtLeast(0),
+                            enabled = specs.size > 1,
+                            onSelect = { index -> onColorSpecChange(specs[index]) },
                         )
                     }
-                    SettingSelectRow(
-                        title = stringResource(R.string.settings_palette_style),
-                        subtitle = if (effectiveMonet) stringResource(R.string.settings_palette_style_sub) else null,
-                        options = SettingsStore.PALETTE_OPTIONS.map { stringResource(it.second) },
-                        selectedIndex = SettingsStore.PALETTE_OPTIONS
-                            .indexOfFirst { it.first == settings.paletteStyle }
-                            .coerceAtLeast(0),
-                        enabled = !effectiveMonet,
-                        onSelect = { index ->
-                            onPaletteStyleChange(SettingsStore.PALETTE_OPTIONS[index].first)
-                        },
-                    )
                 }
             }
             item {
@@ -278,7 +302,10 @@ internal fun SettingsScreen(
                     )
                     SettingSelectRow(
                         title = stringResource(R.string.settings_bottom_bar),
-                        options = listOf(stringResource(R.string.settings_bottom_bar_standard), stringResource(R.string.settings_bottom_bar_liquid)),
+                        options = listOf(
+                            stringResource(R.string.settings_bottom_bar_standard),
+                            stringResource(R.string.settings_bottom_bar_liquid),
+                        ),
                         selectedIndex = settings.bottomBarStyle,
                         onSelect = onBottomBarChange,
                     )
@@ -292,14 +319,37 @@ internal fun SettingsScreen(
                             },
                         )
                     }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        SettingSwitchItem(
+                            title = stringResource(R.string.settings_use_blur),
+                            checked = settings.useBlur,
+                            onCheckedChange = onUseBlurChange,
+                        )
+                    }
                 }
             }
         } else {
             item {
+                SettingGroup(stringResource(R.string.settings_group_language)) {
+                    SettingSelectRow(
+                        title = stringResource(R.string.settings_language),
+                        options = languageOptions,
+                        selectedIndex = languageSelectedIndex,
+                        onSelect = { index ->
+                            onLanguageChange(AppLanguage.entries[index].code)
+                        },
+                    )
+                    SettingItem(
+                        title = stringResource(R.string.settings_contribute_translation),
+                        arrow = true,
+                        onClick = { runCatching { uriHandler.openUri("https://github.com/xunyyds/xpatch-translations") } },
+                    )
+                }
+            }
+            item {
                 SettingGroup(stringResource(R.string.settings_group_display)) {
                     SettingItem(
                         title = stringResource(R.string.settings_theme_settings),
-                        subtitle = stringResource(R.string.settings_theme_settings_sub),
                         arrow = true,
                         onClick = onOpenAppearance,
                     )
@@ -346,78 +396,69 @@ internal fun SettingsScreen(
                         selectedIndex = settings.patchLogLevel,
                         onSelect = onLogLevelChange,
                     )
-                    Box {
+                    Box(Modifier.glassMenuAnchor { installerMenuBounds = it }) {
                         SettingItem(
                             title = stringResource(R.string.settings_installer),
                             value = installerLabel,
                             arrow = true,
-                            onClick = { installerMenuOpen = true },
-                        )
-                        WindowListPopup(
-                            show = installerMenuOpen,
-                            onDismissRequest = { installerMenuOpen = false },
-                        ) {
-                            ListPopupColumn {
-                                val items = listOf(
-                                    DropdownItem(text = stringResource(R.string.system_default), summary = stringResource(R.string.settings_installer_default_summary)),
-                                ) + installers.map { option ->
-                                    DropdownItem(
-                                        text = option.label,
-                                        summary = if (option.isSystemInstaller) {
-                                            stringResource(R.string.settings_system_installer_suffix, option.packageName)
-                                        } else {
-                                            option.packageName
+                            onClick = {
+                                glassMenu.show(installerMenuBounds) {
+                                    GlassPopupItem(
+                                        text = stringResource(R.string.system_default),
+                                        summary = stringResource(R.string.settings_installer_default_summary),
+                                        selected = settings.installerPackage.isEmpty(),
+                                        onClick = {
+                                            glassMenu.dismiss()
+                                            onInstallerChange("")
                                         },
                                     )
-                                }
-                                items.forEachIndexed { index, item ->
-                                    val pkg = if (index == 0) "" else installers[index - 1].packageName
-                                    DropdownImpl(
-                                        item = item,
-                                        optionSize = items.size,
-                                        isSelected = settings.installerPackage == pkg,
-                                        index = index,
-                                        onSelectedIndexChange = {
-                                            installerMenuOpen = false
-                                            onInstallerChange(pkg)
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    if (multiUser) {
-                        Box {
-                            SettingItem(
-                                title = stringResource(R.string.settings_install_to_default),
-                                value = userTargetText(defaultInstallUsers),
-                                arrow = true,
-                                onClick = { installUserMenuOpen = true },
-                            )
-                            WindowListPopup(
-                                show = installUserMenuOpen,
-                                onDismissRequest = { installUserMenuOpen = false },
-                            ) {
-                                ListPopupColumn {
-                                    users.forEachIndexed { index, user ->
-                                        val checked = user.id in defaultInstallUsers
-                                        DropdownImpl(
-                                            item = DropdownItem(text = user.label(context), summary = user.subtitle(context)),
-                                            optionSize = users.size,
-                                            isSelected = checked,
-                                            index = index,
-                                            onSelectedIndexChange = {
-                                                val next = if (checked && defaultInstallUsers.size > 1) {
-                                                    defaultInstallUsers - user.id
-                                                } else {
-                                                    defaultInstallUsers + user.id
-                                                }
-                                                onInstallUsersChange(next)
+                                    installers.forEach { option ->
+                                        GlassPopupItem(
+                                            text = option.label,
+                                            summary = if (option.isSystemInstaller) {
+                                                stringResource(R.string.settings_system_installer_suffix, option.packageName)
+                                            } else {
+                                                option.packageName
+                                            },
+                                            selected = settings.installerPackage == option.packageName,
+                                            onClick = {
+                                                glassMenu.dismiss()
+                                                onInstallerChange(option.packageName)
                                             },
                                         )
                                     }
                                 }
-                            }
+                            },
+                        )
+                    }
+                    if (multiUser) {
+                        Box(Modifier.glassMenuAnchor { installUserMenuBounds = it }) {
+                            SettingItem(
+                                title = stringResource(R.string.settings_install_to_default),
+                                value = userTargetText(defaultInstallUsers),
+                                arrow = true,
+                                onClick = {
+                                    glassMenu.show(installUserMenuBounds) {
+                                        users.forEach { user ->
+                                            val checked = user.id in installUsersNow.value
+                                            GlassPopupItem(
+                                                text = user.label(context),
+                                                summary = user.subtitle(context),
+                                                selected = checked,
+                                                onClick = {
+                                                    val current = installUsersNow.value
+                                                    val next = if (checked && current.size > 1) {
+                                                        current - user.id
+                                                    } else {
+                                                        current + user.id
+                                                    }
+                                                    onInstallUsersChange(next)
+                                                },
+                                            )
+                                        }
+                                    }
+                                },
+                            )
                         }
                     }
                     SettingSelectRow(
@@ -530,6 +571,7 @@ private fun ThemeColorRow(color: Color, onClick: () -> Unit) {
 private fun ThemeColorDialog(
     current: ThemeColor,
     customSeed: Long,
+    pickerStyle: ColorPickerStyle,
     onDismiss: () -> Unit,
     onSelect: (ThemeColor) -> Unit,
     onCustom: (Long) -> Unit,
@@ -677,6 +719,7 @@ private fun ThemeColorDialog(
             Spacer(Modifier.height(Space.m))
             ColorPicker(
                 color = pickerColor,
+                colorSpace = pickerStyle.toColorSpace(),
                 showPreview = false,
                 onColorChanged = { color ->
                     pickerColor = color
@@ -686,6 +729,13 @@ private fun ThemeColorDialog(
             )
         }
     }
+}
+
+private fun ColorPickerStyle.toColorSpace(): ColorSpace = when (this) {
+    ColorPickerStyle.HSV -> ColorSpace.HSV
+    ColorPickerStyle.OKHSV -> ColorSpace.OKHSV
+    ColorPickerStyle.OKLAB -> ColorSpace.OKLAB
+    ColorPickerStyle.OKLCH -> ColorSpace.OKLCH
 }
 
 @Composable

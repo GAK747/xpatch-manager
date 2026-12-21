@@ -1,88 +1,144 @@
 package io.xpatch.ui.components
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.constrainWidth
+import androidx.compose.ui.unit.dp
 import io.xpatch.ui.screens.Tab
-import io.xpatch.ui.theme.IconSize
-import io.xpatch.ui.theme.RowMetrics
-import io.xpatch.ui.theme.Space
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.NavigationBar
-import top.yukonga.miuix.kmp.basic.NavigationBarDefaults
-import top.yukonga.miuix.kmp.basic.Text
+import io.xpatch.ui.theme.LocalXpDark
+import top.yukonga.miuix.kmp.blur.Backdrop
+import top.yukonga.miuix.kmp.glass.GlassNavigationBar
+import top.yukonga.miuix.kmp.glass.GlassNavigationBarDefaults
+import top.yukonga.miuix.kmp.glass.GlassNavigationItem
+import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-@Composable
-internal fun StandardBottomBar(current: Tab, onSelect: (Tab) -> Unit) {
-    NavigationBar(showDivider = false) {
-        BottomBarItems(current, onSelect, minHeight = NavigationBarDefaults.ItemHeight)
-    }
-}
-
-private val Tab.iconScale: Float
-    get() = when (this) {
-        Tab.Home -> 1.125f
-        Tab.Modules -> 0.8f
-        Tab.Logs -> 1f
-        Tab.Settings -> 0.88f
-    }
+private val LabelLineBreaks = Regex("[\\r\\n\\u0085\\u2028\\u2029]")
 
 @Composable
-internal fun TabContent(tab: Tab, tint: Color, selected: Boolean) {
-    Icon(
-        imageVector = tab.icon,
-        contentDescription = null,
-        modifier = Modifier.size(IconSize.large).scale(tab.iconScale),
-        tint = tint,
-    )
-    Text(
-        text = stringResource(tab.labelRes),
-        color = tint,
-        textAlign = TextAlign.Center,
-        fontSize = NavigationBarDefaults.LabelFontSize,
-        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-        maxLines = 1,
-    )
-}
-
-@Composable
-internal fun RowScope.BottomBarItems(
+internal fun GlassBottomBar(
     current: Tab,
     onSelect: (Tab) -> Unit,
-    minHeight: Dp = RowMetrics.compact,
+    backdrop: Backdrop?,
+    modifier: Modifier = Modifier,
 ) {
-    val scheme = MiuixTheme.colorScheme
-    Tab.entries.forEach { tab ->
-        val selected = tab == current
-        val tint = if (selected) scheme.primary else scheme.onSurface
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .clip(CircleShape)
-                .selectable(selected = selected, role = Role.Tab, onClick = { onSelect(tab) })
-                .heightIn(min = minHeight)
-                .padding(vertical = Space.xs),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally,
+    val tabs = Tab.entries
+    val selectedIndex = tabs.indexOf(current).coerceAtLeast(0)
+    val isDark = LocalXpDark.current
+    val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
+    val textMeasurer = rememberTextMeasurer()
+    val labels = tabs.map { stringResource(it.labelRes) }
+    val labelSize = with(density) {
+        if (fontScale >= 1.6f) GlassNavigationBarDefaults.LargeLabelSize.toSp() else GlassNavigationBarDefaults.LabelSize.toSp()
+    }
+    val labelStyle = MiuixTheme.textStyles.footnote2.copy(fontSize = labelSize)
+    val bottomMargin = maxOf(
+        24.dp,
+        WindowInsets.systemBars.union(WindowInsets.displayCutout)
+            .only(WindowInsetsSides.Bottom)
+            .asPaddingValues()
+            .calculateBottomPadding() + 8.dp,
+    )
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+            .padding(start = 24.dp, end = 24.dp, bottom = bottomMargin),
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        BoxWithConstraints(
+            modifier = Modifier.layout { measurable, constraints ->
+                val barConstraints = if (constraints.hasBoundedWidth) {
+                    val available = constraints.maxWidth + (10.dp * (tabs.size - 1) - 6.dp).roundToPx()
+                    val width = if (available > 400.dp.roundToPx()) {
+                        constraints.constrainWidth(344.dp.roundToPx())
+                    } else {
+                        constraints.maxWidth
+                    }
+                    constraints.copy(minWidth = width, maxWidth = width)
+                } else {
+                    constraints
+                }
+                val placeable = measurable.measure(barConstraints)
+                layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
+            },
         ) {
-            TabContent(tab = tab, tint = tint, selected = selected)
+            val labelWidth = if (constraints.hasBoundedWidth) {
+                with(density) {
+                    val contentWidth = constraints.maxWidth - GlassNavigationBarDefaults.ContentPaddingHorizontal.roundToPx() * 2
+                    (contentWidth / tabs.size - GlassNavigationBarDefaults.IndicatorOverhang.roundToPx() * 2 - 1)
+                        .coerceAtLeast(0)
+                }
+            } else {
+                Constraints.Infinity
+            }
+            val items = remember(labels, labelWidth, labelStyle, textMeasurer, layoutDirection) {
+                tabs.mapIndexed { index, tab ->
+                    val rawLabel = labels[index]
+                    val label = rawLabel.replace(LabelLineBreaks, " ")
+                    fun measure(text: String, overflow: TextOverflow) = textMeasurer.measure(
+                        text = text,
+                        style = labelStyle,
+                        overflow = overflow,
+                        softWrap = false,
+                        maxLines = 1,
+                        constraints = Constraints(maxWidth = labelWidth),
+                        layoutDirection = layoutDirection,
+                    )
+                    val fittedLabel = when (labelWidth) {
+                        0 -> ""
+                        Constraints.Infinity -> label
+                        else -> {
+                            val textLayout = measure(label, TextOverflow.Ellipsis)
+                            if (textLayout.isLineEllipsized(0)) {
+                                var prefix = label.take(textLayout.getLineEnd(0, visibleEnd = true)).trimEnd()
+                                while (prefix.isNotEmpty() && measure("$prefix…", TextOverflow.Clip).hasVisualOverflow) {
+                                    prefix = prefix.substring(0, prefix.offsetByCodePoints(prefix.length, -1)).trimEnd()
+                                }
+                                if (measure("$prefix…", TextOverflow.Clip).hasVisualOverflow) "" else "$prefix…"
+                            } else {
+                                label
+                            }
+                        }
+                    }
+                    GlassNavigationItem(
+                        icon = tab.icon,
+                        label = fittedLabel,
+                        contentDescription = rawLabel,
+                    )
+                }
+            }
+            GlassNavigationBar(
+                items = items,
+                selectedIndex = selectedIndex,
+                onSelect = { index -> tabs.getOrNull(index)?.let(onSelect) },
+                backdrop = backdrop,
+                defaultWindowInsetsPadding = false,
+                style = GlassDefaults.style(isDark),
+            )
         }
     }
 }

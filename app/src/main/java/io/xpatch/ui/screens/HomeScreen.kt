@@ -27,6 +27,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.res.stringResource
@@ -51,11 +52,14 @@ import io.xpatch.ui.components.UserTabs
 import io.xpatch.ui.components.XPatchDialog
 import io.xpatch.ui.components.XpCompactButton
 import io.xpatch.ui.components.XpTag
+import io.xpatch.ui.components.glassMenuAnchor
+import io.xpatch.ui.components.rememberGlassMenuController
 import io.xpatch.ui.theme.Alpha
 import io.xpatch.ui.theme.PagePad
 import io.xpatch.ui.theme.Radius
 import io.xpatch.ui.theme.Space
 import io.xpatch.ui.theme.xpShape
+import io.xpatch.ui.util.LocalTopBarPadding
 import io.xpatch.ui.util.rememberListBottomPadding
 import io.xpatch.ui.util.rememberPageScrollState
 import io.xpatch.ui.util.rememberShowMessage
@@ -63,11 +67,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Card as MiuixCard
-import top.yukonga.miuix.kmp.basic.DropdownImpl
-import top.yukonga.miuix.kmp.basic.ListPopupColumn
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.glass.GlassPopupItem
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowListPopup
 
 @Composable
 internal fun HomeScreen(
@@ -115,7 +117,7 @@ internal fun HomeScreen(
             LazyColumn(
                 state = rememberPageScrollState(),
                 contentPadding = PaddingValues(
-                    top = Space.s,
+                    top = LocalTopBarPadding.current + Space.s,
                     bottom = rememberListBottomPadding(true),
                 ),
             ) {
@@ -456,7 +458,8 @@ private fun AppEntry(
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     val showMessage = rememberShowMessage()
-    var menuOpen by remember { mutableStateOf(false) }
+    val glassMenu = rememberGlassMenuController()
+    var menuBounds by remember { mutableStateOf(Rect.Zero) }
     val copiedPackageText = stringResource(R.string.home_copied_package, app.packageName)
 
     val versionLine = if (app.versionCode > 0) {
@@ -465,7 +468,7 @@ private fun AppEntry(
         "${app.versionName} · ${stringResource(R.string.home_modules_count, moduleCount)}"
     }
 
-    Box {
+    Box(Modifier.glassMenuAnchor { menuBounds = it }) {
         EntryRow(
             icon = app.icon,
             title = app.label,
@@ -481,38 +484,36 @@ private fun AppEntry(
                 )
             },
             onClick = { onOpen(app) },
-            onLongClick = { menuOpen = true },
-        )
-        WindowListPopup(
-            show = menuOpen,
-            onDismissRequest = { menuOpen = false },
-        ) {
-            ListPopupColumn {
-                val options = listOf(stringResource(R.string.home_menu_module_details), stringResource(R.string.home_menu_runtime_log), stringResource(R.string.home_copy_package))
-                options.forEachIndexed { index, label ->
-                    DropdownImpl(
-                        text = label,
-                        optionSize = options.size,
-                        isSelected = false,
-                        index = index,
-                        onSelectedIndexChange = {
-                            menuOpen = false
-                            when (index) {
-                                0 -> onOpen(app)
-                                1 -> onOpenLogs()
-                                2 -> {
-                                    scope.launch {
-                                        clipboard.setClipEntry(
-                                            ClipEntry(ClipData.newPlainText("XPatch", app.packageName)),
-                                        )
-                                    }
-                                    showMessage(copiedPackageText)
-                                }
+            onLongClick = {
+                glassMenu.show(menuBounds) {
+                    GlassPopupItem(
+                        text = stringResource(R.string.home_menu_module_details),
+                        onClick = {
+                            glassMenu.dismiss()
+                            onOpen(app)
+                        },
+                    )
+                    GlassPopupItem(
+                        text = stringResource(R.string.home_menu_runtime_log),
+                        onClick = {
+                            glassMenu.dismiss()
+                            onOpenLogs()
+                        },
+                    )
+                    GlassPopupItem(
+                        text = stringResource(R.string.home_copy_package),
+                        onClick = {
+                            glassMenu.dismiss()
+                            scope.launch {
+                                clipboard.setClipEntry(
+                                    ClipEntry(ClipData.newPlainText("XPatch", app.packageName)),
+                                )
                             }
+                            showMessage(copiedPackageText)
                         },
                     )
                 }
-            }
-        }
+            },
+        )
     }
 }

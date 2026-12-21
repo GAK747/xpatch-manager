@@ -16,9 +16,13 @@ class ConfigBackup(private val context: Context) {
             put("themeMode", settings.themeMode)
             put("themeColor", settings.themeColor.key)
             put("customSeed", settings.customSeed)
-            put("monet", settings.monet)
-            put("paletteStyle", settings.paletteStyle)
+            put("useDynamicColor", settings.useDynamicColor)
+            put("useMonet", settings.useMonet)
+            put("paletteStyle", settings.paletteStyle.key)
+            put("colorSpec", settings.colorSpec.key)
+            put("colorPickerStyle", settings.colorPickerStyle.key)
             put("oledDark", settings.oledDark)
+            put("useBlur", settings.useBlur)
             put("bottomBarStyle", settings.bottomBarStyle)
             put("liquidGlassLevel", settings.liquidGlassLevel.index)
             put("showSystemApps", settings.showSystemApps)
@@ -58,18 +62,32 @@ class ConfigBackup(private val context: Context) {
             settingsStore.setCustomSeed(json.optLong("customSeed", 0L))
             applied++
         }
-        if (json.has("monet")) {
-            settingsStore.setMonet(json.optBoolean("monet", true))
+        if (json.has("useDynamicColor")) {
+            settingsStore.setUseDynamicColor(json.optBoolean("useDynamicColor", true))
+            applied++
+        }
+        if (json.has("useMonet")) {
+            settingsStore.setUseMonet(json.optBoolean("useMonet", true))
             applied++
         }
         if (json.has("paletteStyle")) {
-            settingsStore.setPaletteStyle(
-                json.optInt("paletteStyle", SettingsStore.PALETTE_TONAL_SPOT),
-            )
+            settingsStore.setPaletteStyle(PaletteStyle.of(json.optString("paletteStyle", "")))
+            applied++
+        }
+        if (json.has("colorSpec")) {
+            settingsStore.setColorSpec(ThemeColorSpec.of(json.optString("colorSpec", "")))
+            applied++
+        }
+        if (json.has("colorPickerStyle")) {
+            settingsStore.setColorPickerStyle(ColorPickerStyle.of(json.optString("colorPickerStyle", "")))
             applied++
         }
         if (json.has("oledDark")) {
             settingsStore.setOledDark(json.optBoolean("oledDark", false))
+            applied++
+        }
+        if (json.has("useBlur")) {
+            settingsStore.setUseBlur(json.optBoolean("useBlur", true))
             applied++
         }
         if (json.has("bottomBarStyle")) {

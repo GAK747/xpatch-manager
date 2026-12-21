@@ -12,6 +12,7 @@ import io.xpatch.ui.components.GroupHeader
 import io.xpatch.ui.components.SwitchableEntryRow
 import io.xpatch.ui.theme.PagePad
 import io.xpatch.ui.theme.Space
+import io.xpatch.ui.util.LocalTopBarPadding
 import top.yukonga.miuix.kmp.basic.Card as MiuixCard
 
 @Composable
@@ -22,7 +23,7 @@ internal fun ModuleDetailScreen(
     onToggle: (Boolean) -> Unit,
     scopeCount: Int,
 ) {
-    LazyColumn(contentPadding = PaddingValues(bottom = Space.xl)) {
+    LazyColumn(contentPadding = PaddingValues(top = LocalTopBarPadding.current, bottom = Space.xl)) {
         item { ModuleHeader(module) }
         item { GroupHeader(stringResource(R.string.module_detail_group_for_app)) }
         item {

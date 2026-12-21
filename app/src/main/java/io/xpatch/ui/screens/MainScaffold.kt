@@ -18,11 +18,14 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -31,8 +34,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Warning
@@ -53,7 +54,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.ClipEntry
@@ -61,6 +64,7 @@ import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -83,6 +87,7 @@ import io.xpatch.data.ModuleApiStore
 import io.xpatch.data.ModuleGuardStore
 import io.xpatch.data.ModuleUpdate
 import io.xpatch.data.OnlinePackageStore
+import io.xpatch.data.PaletteStyle
 import io.xpatch.data.PatchExportRef
 import io.xpatch.data.PermissionCenter
 import io.xpatch.data.RepoStore
@@ -92,6 +97,7 @@ import io.xpatch.data.SettingsStore
 import io.xpatch.data.ShellStatus
 import io.xpatch.data.SoftwareSource
 import io.xpatch.data.ThemeColor
+import io.xpatch.data.ThemeColorSpec
 import io.xpatch.data.UpdateChecker
 import io.xpatch.data.UserDirectory
 import io.xpatch.data.UserSelectionStore
@@ -104,17 +110,22 @@ import io.xpatch.patch.PatchOptions
 import io.xpatch.patch.PatchService
 import io.xpatch.patch.SilentInstaller
 import io.xpatch.ui.components.DialogAction
+import io.xpatch.ui.components.GlassBottomBar
+import io.xpatch.ui.components.GlassMenuHost
+import io.xpatch.ui.components.GlassMenuHostState
 import io.xpatch.ui.components.LiquidBottomTabs
+import io.xpatch.ui.components.LocalGlassMenuHost
 import io.xpatch.ui.components.PatchProgress
 import io.xpatch.ui.components.PatchProgressDialog
 import io.xpatch.ui.components.RestartListRows
-import io.xpatch.ui.components.StandardBottomBar
 import io.xpatch.ui.components.UserTargetDialog
 import io.xpatch.ui.components.UserTargetRows
 import io.xpatch.ui.components.XPatchDialog
 import io.xpatch.ui.components.XpBanner
 import io.xpatch.ui.components.XpDiagnosticDialog
+import io.xpatch.ui.components.glassMenuAnchor
 import io.xpatch.ui.components.rememberDownloadFlight
+import io.xpatch.ui.components.rememberGlassMenuController
 import io.xpatch.ui.components.userTargetText
 import io.xpatch.ui.format.formatDateTime
 import io.xpatch.ui.format.formatVersion
@@ -123,15 +134,19 @@ import io.xpatch.ui.theme.ControlHeight
 import io.xpatch.ui.theme.IconSize
 import io.xpatch.ui.theme.ListMetrics
 import io.xpatch.ui.theme.LocalAnimationQuality
+import io.xpatch.ui.theme.LocalOs4Backdrop
+import io.xpatch.ui.theme.LocalXpDark
 import io.xpatch.ui.theme.Motion
 import io.xpatch.ui.theme.PagePad
 import io.xpatch.ui.theme.Space
 import io.xpatch.ui.theme.StrokeWidth
-import io.xpatch.ui.theme.xpShape
+import io.xpatch.ui.theme.os4Backdrop
+import io.xpatch.ui.theme.rememberOs4Backdrop
 import io.xpatch.ui.util.AdaptiveWidth
 import io.xpatch.ui.util.LocalBottomBarPadding
 import io.xpatch.ui.util.LocalPageKey
 import io.xpatch.ui.util.LocalScrollStateStore
+import io.xpatch.ui.util.LocalTopBarPadding
 import io.xpatch.ui.util.ScrollStateStore
 import io.xpatch.ui.util.rememberShowMessage
 import java.io.BufferedOutputStream
@@ -149,21 +164,30 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
-import top.yukonga.miuix.kmp.basic.DropdownImpl
-import top.yukonga.miuix.kmp.basic.DropdownItem
-import top.yukonga.miuix.kmp.basic.FloatingActionButton as MiuixFloatingActionButton
 import top.yukonga.miuix.kmp.basic.Icon as MiuixIcon
-import top.yukonga.miuix.kmp.basic.IconButton as MiuixIconButton
-import top.yukonga.miuix.kmp.basic.ListPopupColumn
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold as MiuixScaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton as MiuixTextButton
-import top.yukonga.miuix.kmp.basic.TopAppBar as MiuixTopAppBar
-import top.yukonga.miuix.kmp.blur.layerBackdrop
-import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.basic.TopAppBarState
+import top.yukonga.miuix.kmp.glass.GlassFloatingActionButtonDefaults
+import top.yukonga.miuix.kmp.glass.GlassIconButton
+import top.yukonga.miuix.kmp.glass.GlassPopupItem
+import top.yukonga.miuix.kmp.glass.GlassTopAppBar
+import top.yukonga.miuix.kmp.glass.glass
+import top.yukonga.miuix.kmp.glass.glassPress
+import top.yukonga.miuix.kmp.glass.glassShadow
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Add
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
+import top.yukonga.miuix.kmp.material.GlassDefaults
+import top.yukonga.miuix.kmp.material.GlassShape
+import top.yukonga.miuix.kmp.material.GlassShadows
+import top.yukonga.miuix.kmp.material.drawEdgeStroke
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowListPopup
+import top.yukonga.miuix.kmp.blur.LayerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 
 @Composable
 fun MainScaffold(
@@ -172,8 +196,10 @@ fun MainScaffold(
     onThemeModeChange: (Int) -> Unit = {},
     onThemeColorChange: (ThemeColor) -> Unit = {},
     onCustomSeedChange: (Long) -> Unit = {},
-    onMonetChange: (Boolean) -> Unit = {},
-    onPaletteStyleChange: (Int) -> Unit = {},
+    onUseDynamicColorChange: (Boolean) -> Unit = {},
+    onUseMonetChange: (Boolean) -> Unit = {},
+    onPaletteStyleChange: (PaletteStyle) -> Unit = {},
+    onColorSpecChange: (ThemeColorSpec) -> Unit = {},
     onOledDarkChange: (Boolean) -> Unit = {},
     onOnboardingDone: () -> Unit = {},
 ) {
@@ -249,9 +275,9 @@ fun MainScaffold(
     var scopeQuery by remember { mutableStateOf("") }
     var scopeSort by remember { mutableIntStateOf(0) }
     var scopeReversed by remember { mutableStateOf(false) }
-    val scopeListState = androidx.compose.foundation.lazy.rememberLazyListState()
     val includeSystem = catalogState.includeSystem
-    var showAddMenu by remember { mutableStateOf(false) }
+    val glassMenu = rememberGlassMenuController()
+    var addMenuBounds by remember { mutableStateOf(Rect.Zero) }
     val patchState by patchCenter.state.collectAsState()
     val busyText = patchState.busyText
     val patchRunning = patchState.running
@@ -609,8 +635,10 @@ fun MainScaffold(
                                 onThemeModeChange(reloaded.themeMode)
                                 onThemeColorChange(reloaded.themeColor)
                                 onCustomSeedChange(reloaded.customSeed)
-                                onMonetChange(reloaded.monet)
+                                onUseDynamicColorChange(reloaded.useDynamicColor)
+                                onUseMonetChange(reloaded.useMonet)
                                 onPaletteStyleChange(reloaded.paletteStyle)
+                                onColorSpecChange(reloaded.colorSpec)
                                 onOledDarkChange(reloaded.oledDark)
                                 settingsCenter.reloadSignatures()
                                 repository.invalidate()
@@ -981,9 +1009,21 @@ fun MainScaffold(
         else labelOf(current.module)
     }
 
-    val backdrop = rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.background)
-    val miuixBehavior = MiuixScrollBehavior()
+    val topBarStates = remember { mutableMapOf<String, TopAppBarState>() }
+    val topBarState = topBarStates.getOrPut(navKeyOf(nav.page, nav.tab)) {
+        TopAppBarState(-Float.MAX_VALUE, 0f, 0f)
+    }
+    val miuixBehavior = MiuixScrollBehavior(state = topBarState)
     val scrollConnection = miuixBehavior.nestedScrollConnection
+    val liquidBottomBar = settings.bottomBarStyle == SettingsStore.BOTTOM_BAR_LIQUID
+    val contentBackdrop = if (liquidBottomBar) {
+        rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
+    } else {
+        rememberOs4Backdrop(settings.useBlur)
+    }
+    val glassBackdrop = contentBackdrop.takeIf { settings.useBlur }
+    val glassMenuHost = remember { GlassMenuHostState() }
+    LaunchedEffect(navFlowKey) { glassMenuHost.dismiss() }
 
     val openStorageSettings: () -> Unit = {
         PermissionCenter.openSettingsPage(context, PermissionCenter.Id.ALL_FILES) { message ->
@@ -1353,7 +1393,6 @@ fun MainScaffold(
         }
     }
 
-    val liquidBottomBar = settings.bottomBarStyle == SettingsStore.BOTTOM_BAR_LIQUID
     val showAddButton = nav.page is Page.Home && nav.tab == Tab.Home
     val moduleDownloadTask = downloadTasks.values.firstOrNull {
         it.kind == DownloadCenter.Kind.MODULE && it.failed == null && !it.done
@@ -1484,27 +1523,41 @@ fun MainScaffold(
                 settingsCenter.setCustomSeed(it)
                 onCustomSeedChange(it)
             },
-            onMonetChange = {
-                settingsCenter.setMonet(it)
-                onMonetChange(it)
+            onUseDynamicColorChange = {
+                settingsCenter.setUseDynamicColor(it)
+                onUseDynamicColorChange(it)
+            },
+            onUseMonetChange = {
+                settingsCenter.setUseMonet(it)
+                onUseMonetChange(it)
             },
             onPaletteStyleChange = {
                 settingsCenter.setPaletteStyle(it)
                 onPaletteStyleChange(it)
             },
+            onColorSpecChange = {
+                settingsCenter.setColorSpec(it)
+                onColorSpecChange(it)
+            },
+            onColorPickerStyleChange = {
+                settingsCenter.setColorPickerStyle(it)
+            },
             onOledDarkChange = {
                 settingsCenter.setOledDark(it)
                 onOledDarkChange(it)
             },
-            onShowSystemChange = {
-                settingsCenter.setShowSystemApps(it)
-                token++
+            onUseBlurChange = {
+                settingsCenter.setUseBlur(it)
             },
             onBottomBarChange = {
                 settingsCenter.setBottomBarStyle(it)
             },
             onLiquidGlassLevelChange = {
                 settingsCenter.setLiquidGlassLevel(it)
+            },
+            onShowSystemChange = {
+                settingsCenter.setShowSystemApps(it)
+                token++
             },
             onLanguageChange = {
                 settingsCenter.setLanguage(it)
@@ -1546,21 +1599,27 @@ fun MainScaffold(
         )
     }
 
+    CompositionLocalProvider(
+        LocalOs4Backdrop provides glassBackdrop,
+        LocalGlassMenuHost provides glassMenuHost,
+    ) {
+    Box(Modifier.fillMaxSize()) {
     MiuixScaffold(
         modifier = flight?.overlay ?: Modifier,
-        containerColor = MiuixTheme.colorScheme.background,
+        containerColor = MiuixTheme.colorScheme.surface,
         topBar = {
-            MiuixTopAppBar(
+            GlassTopAppBar(
                 title = title,
                 expandable = !(nav.page is Page.Home && nav.tab == Tab.Logs),
-                titleColor = MiuixTheme.colorScheme.onSurface,
-                largeTitleColor = MiuixTheme.colorScheme.onSurface,
                 scrollBehavior = miuixBehavior,
+                progressiveBlur = glassBackdrop != null,
+                backdrop = glassBackdrop,
+                style = GlassDefaults.style(LocalXpDark.current),
                 navigationIcon = {
                     if (nav.page !is Page.Home) {
-                        MiuixIconButton(onClick = { nav.back() }) {
+                        GlassIconButton(onClick = { nav.back() }) {
                             MiuixIcon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                imageVector = MiuixIcons.Symbol.ChevronBackward.toImageVector(),
                                 contentDescription = context.getString(R.string.cd_back),
                                 modifier = Modifier.size(IconSize.large),
                                 tint = MiuixTheme.colorScheme.onSurface,
@@ -1570,7 +1629,7 @@ fun MainScaffold(
                 },
                 actions = {
                     if (nav.page is Page.Home && nav.tab == Tab.Home) {
-                        MiuixIconButton(onClick = { nav.navigate(Page.PatchHistory) }) {
+                        GlassIconButton(onClick = { nav.navigate(Page.PatchHistory) }) {
                             MiuixIcon(
                                 imageVector = Icons.Rounded.History,
                                 contentDescription = context.getString(R.string.cd_patch_history),
@@ -1592,54 +1651,25 @@ fun MainScaffold(
         },
         floatingActionButton = {
             if (showAddButton) {
-                Box {
-                    MiuixFloatingActionButton(
-                        onClick = { showAddMenu = true },
-                        shape = xpShape(ControlHeight.primary / 2),
-                        minWidth = ControlHeight.primary,
-                        minHeight = ControlHeight.primary,
-                    ) {
-                        Row(
-                            Modifier.padding(horizontal = PagePad.content),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            MiuixIcon(
-                                Icons.Rounded.Add,
-                                contentDescription = context.getString(R.string.cd_add_app),
-                                modifier = Modifier.size(IconSize.large),
-                                tint = MiuixTheme.colorScheme.onPrimary,
-                            )
-                            Spacer(Modifier.width(Space.s))
-                            Text(
-                                context.getString(R.string.cd_add_app),
-                                style = MiuixTheme.textStyles.body1,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MiuixTheme.colorScheme.onPrimary,
-                                maxLines = 1,
-                            )
-                        }
-                    }
-                    WindowListPopup(
-                        show = showAddMenu,
-                        onDismissRequest = { showAddMenu = false },
-                    ) {
-                        ListPopupColumn {
-                            val options = listOf(
-                                DropdownItem(text = context.getString(R.string.add_app_choose_installed), summary = context.getString(R.string.add_app_choose_installed_summary)),
-                                DropdownItem(text = context.getString(R.string.add_app_choose_apk), summary = context.getString(R.string.add_app_choose_apk_summary)),
-                            )
-                            options.forEachIndexed { index, item ->
-                                DropdownImpl(
-                                    item = item,
-                                    optionSize = options.size,
-                                    isSelected = false,
-                                    index = index,
-                                    onSelectedIndexChange = {
-                                        showAddMenu = false
-                                        if (index == 0) {
-                                            nav.navigate(Page.Picker)
-                                            requestCatalogRefresh(true, false)
-                                        } else if (settings.filePickerMode == SettingsStore.PICKER_MODE_BUILTIN) {
+                Box(Modifier.glassMenuAnchor { addMenuBounds = it }) {
+                    GlassAddButton(
+                        onClick = {
+                            glassMenu.show(addMenuBounds) {
+                                GlassPopupItem(
+                                    text = context.getString(R.string.add_app_choose_installed),
+                                    summary = context.getString(R.string.add_app_choose_installed_summary),
+                                    onClick = {
+                                        glassMenu.dismiss()
+                                        nav.navigate(Page.Picker)
+                                        requestCatalogRefresh(true, false)
+                                    },
+                                )
+                                GlassPopupItem(
+                                    text = context.getString(R.string.add_app_choose_apk),
+                                    summary = context.getString(R.string.add_app_choose_apk_summary),
+                                    onClick = {
+                                        glassMenu.dismiss()
+                                        if (settings.filePickerMode == SettingsStore.PICKER_MODE_BUILTIN) {
                                             nav.navigate(Page.FileBrowser)
                                         } else {
                                             apkPicker.launch(
@@ -1649,23 +1679,43 @@ fun MainScaffold(
                                     },
                                 )
                             }
-                        }
+                        },
+                        backdrop = glassBackdrop,
+                    ) {
+                        MiuixIcon(
+                            MiuixIcons.Symbol.Add.toImageVector(),
+                            contentDescription = context.getString(R.string.cd_add_app),
+                            modifier = Modifier.size(IconSize.large),
+                            tint = MiuixTheme.colorScheme.onPrimary,
+                        )
+                        Spacer(Modifier.width(Space.s))
+                        Text(
+                            context.getString(R.string.cd_add_app),
+                            style = MiuixTheme.textStyles.body1,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MiuixTheme.colorScheme.onPrimary,
+                            maxLines = 1,
+                        )
                     }
                 }
             }
         },
         bottomBar = {
             if (nav.page is Page.Home) {
-                if (liquidBottomBar) {
+                if (liquidBottomBar && contentBackdrop != null) {
                     LiquidBottomTabs(
                         current = nav.tab,
-                        backdrop = backdrop,
+                        backdrop = contentBackdrop,
                         glassLevel = settings.liquidGlassLevel,
                         onSelect = { nav.select(it) },
                         scrollSignal = { miuixBehavior.state.visualContentOffset },
                     )
                 } else {
-                    StandardBottomBar(nav.tab) { nav.select(it) }
+                    GlassBottomBar(
+                        current = nav.tab,
+                        onSelect = { nav.select(it) },
+                        backdrop = glassBackdrop,
+                    )
                 }
             }
         },
@@ -1674,16 +1724,10 @@ fun MainScaffold(
             Modifier
                 .fillMaxSize()
                 .nestedScroll(scrollConnection)
-                .padding(
-                    PaddingValues(
-                        top = innerPadding.calculateTopPadding(),
-                        bottom = 0.dp,
-                    ),
-                )
                 .background(
-                    MiuixTheme.colorScheme.background,
+                    MiuixTheme.colorScheme.surface,
                 )
-                .then(if (liquidBottomBar) Modifier.layerBackdrop(backdrop) else Modifier),
+                .os4Backdrop(contentBackdrop),
         ) {
             AnimatedContent(
                 targetState = nav.page,
@@ -1711,6 +1755,7 @@ fun MainScaffold(
             }
             LaunchedEffect(liveKeys) {
                 scrollStore.retain(liveKeys)
+                topBarStates.keys.retainAll(liveKeys)
                 val stale = retainedKeys - liveKeys
                 stale.forEach { saveableStateHolder.removeState(it) }
                 retainedKeys.clear()
@@ -1720,6 +1765,7 @@ fun MainScaffold(
                 if (showAddButton) ControlHeight.primary + Space.l else 0.dp
             CompositionLocalProvider(
                 LocalPageKey provides pageKey,
+                LocalTopBarPadding provides innerPadding.calculateTopPadding(),
                 LocalBottomBarPadding provides bottomPadding,
                 LocalScrollStateStore provides scrollStore,
             ) {
@@ -1806,7 +1852,7 @@ fun MainScaffold(
                         },
                     )
 
-                    Tab.Logs -> Column(modifier = Modifier.fillMaxSize()) {
+                    Tab.Logs -> Column(modifier = Modifier.fillMaxSize().padding(top = LocalTopBarPadding.current)) {
                         if (diagLogUnwritable) {
                             XpBanner(
                                 icon = Icons.Rounded.Warning,
@@ -1993,6 +2039,7 @@ fun MainScaffold(
                         onlineCenter.bumpDownloadDone()
                     },
                     error = onlineState.entriesError,
+                    modifier = Modifier.padding(top = LocalTopBarPadding.current),
                 )
 
                 is Page.RepoDetail -> {
@@ -2487,7 +2534,6 @@ fun MainScaffold(
                     onOpenModule = { module ->
                         nav.navigate(Page.ModuleDetail(module, current.app))
                     },
-                    listState = scopeListState,
                     query = scopeQuery,
                     onQueryChange = { scopeQuery = it },
                     sort = scopeSort,
@@ -2531,6 +2577,9 @@ fun MainScaffold(
             }
             }
         }
+    }
+    }
+    GlassMenuHost(glassMenuHost, glassBackdrop, LocalXpDark.current)
     }
 
     onlineNotice?.let { notice ->
@@ -3094,7 +3143,7 @@ private fun DownloadAction(
     onClick: () -> Unit,
 ) {
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
-        MiuixIconButton(onClick = onClick) {
+        GlassIconButton(onClick = onClick) {
             MiuixIcon(
                 imageVector = Icons.Rounded.Download,
                 contentDescription = stringResource(R.string.page_downloads_title),
@@ -3118,6 +3167,69 @@ private fun DownloadAction(
                     .background(MiuixTheme.colorScheme.primary),
             )
         }
+    }
+}
+
+@Composable
+private fun GlassAddButton(
+    onClick: () -> Unit,
+    backdrop: LayerBackdrop?,
+    content: @Composable RowScope.() -> Unit,
+) {
+    val isDark = LocalXpDark.current
+    val shape = remember { GlassShape(ControlHeight.primary / 2) }
+    val style = remember(isDark) { GlassDefaults.style(isDark) }
+    val material = GlassFloatingActionButtonDefaults.material()
+    val stroke = GlassFloatingActionButtonDefaults.stroke()
+    val interaction = remember { MutableInteractionSource() }
+    Box(
+        modifier = Modifier
+            .glassPress(interaction)
+            .height(ControlHeight.primary)
+            .glassShadow(shape, GlassShadows.Regular, 1f)
+            .clip(shape)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick,
+            ),
+    ) {
+        Box(
+            Modifier
+                .matchParentSize()
+                .background(MiuixTheme.colorScheme.primary),
+        )
+        if (backdrop != null) {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .glass(
+                        backdrop = backdrop,
+                        shape = shape,
+                        style = style,
+                        material = material,
+                        stroke = stroke,
+                        shading = false,
+                    ),
+            )
+        } else {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .drawWithContent {
+                        drawContent()
+                        drawEdgeStroke(shape, stroke)
+                    },
+            )
+        }
+        Row(
+            Modifier
+                .fillMaxHeight()
+                .padding(horizontal = PagePad.content),
+            verticalAlignment = Alignment.CenterVertically,
+            content = content,
+        )
     }
 }
 

@@ -19,6 +19,7 @@ import io.xpatch.ui.theme.Space
 enum class WindowClass { COMPACT, MEDIUM, EXPANDED }
 
 internal val LocalBottomBarPadding = staticCompositionLocalOf { 0.dp }
+internal val LocalTopBarPadding = staticCompositionLocalOf { 0.dp }
 
 @Composable
 fun currentWindowClass(): WindowClass {

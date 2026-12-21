@@ -41,6 +41,7 @@ import io.xpatch.ui.format.formatVersion
 import io.xpatch.ui.format.tabularNumbers
 import io.xpatch.ui.theme.PagePad
 import io.xpatch.ui.theme.Space
+import io.xpatch.ui.util.LocalTopBarPadding
 import io.xpatch.ui.util.rememberListBottomPadding
 import io.xpatch.ui.util.rememberPageScrollState
 import top.yukonga.miuix.kmp.basic.Card as MiuixCard
@@ -77,7 +78,7 @@ internal fun ReleasesScreen(modifier: Modifier = Modifier) {
             state = rememberPageScrollState(),
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
-                top = Space.s,
+                top = LocalTopBarPadding.current + Space.s,
                 bottom = rememberListBottomPadding(false),
             ),
         ) {

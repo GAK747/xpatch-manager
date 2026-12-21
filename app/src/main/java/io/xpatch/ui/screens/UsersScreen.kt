@@ -32,6 +32,7 @@ import io.xpatch.ui.components.SettingGroup
 import io.xpatch.ui.theme.PagePad
 import io.xpatch.ui.theme.RowMetrics
 import io.xpatch.ui.theme.Space
+import io.xpatch.ui.util.LocalTopBarPadding
 import io.xpatch.ui.util.rememberListBottomPadding
 import io.xpatch.ui.util.rememberPageScrollState
 import top.yukonga.miuix.kmp.basic.Text
@@ -47,7 +48,10 @@ internal fun UsersScreen(
     val current = remember { UserDirectory.currentUserId() }
     LazyColumn(
         state = rememberPageScrollState(),
-        contentPadding = PaddingValues(top = Space.s, bottom = rememberListBottomPadding(true)),
+        contentPadding = PaddingValues(
+            top = LocalTopBarPadding.current + Space.s,
+            bottom = rememberListBottomPadding(true),
+        ),
     ) {
         item {
             SettingGroup(stringResource(R.string.users_group_title, users.size)) {

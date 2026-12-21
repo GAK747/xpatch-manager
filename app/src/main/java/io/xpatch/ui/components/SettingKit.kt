@@ -4,39 +4,36 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import io.xpatch.ui.theme.Alpha
 import io.xpatch.ui.theme.IconSize
+import io.xpatch.ui.theme.LocalOs4Backdrop
+import io.xpatch.ui.theme.LocalXpDark
 import io.xpatch.ui.theme.PagePad
 import io.xpatch.ui.theme.RowMetrics
 import io.xpatch.ui.theme.Space
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card as MiuixCard
-import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.Icon as MiuixIcon
 import top.yukonga.miuix.kmp.basic.SmallTitle
+import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.preference.WindowSpinnerPreference
+import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
+import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
+import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -116,15 +113,19 @@ internal fun SettingSelectRow(
     enabled: Boolean = true,
     onSelect: (Int) -> Unit,
 ) {
-    WindowSpinnerPreference(
-        title = title,
-        summary = subtitle,
-        modifier = Modifier.settingRowHeight(subtitle),
-        insideMargin = PaddingValues(horizontal = PagePad.content, vertical = Space.m),
-        items = options.map { DropdownItem(text = it) },
-        selectedIndex = selectedIndex.coerceIn(0, (options.size - 1).coerceAtLeast(0)),
-        enabled = enabled,
+    val backdrop = LocalOs4Backdrop.current
+    val isDark = LocalXpDark.current
+    GlassDropdownPreference(
         onSelectedIndexChange = { index -> if (index != selectedIndex) onSelect(index) },
+        items = options,
+        selectedIndex = selectedIndex.coerceIn(0, (options.size - 1).coerceAtLeast(0)),
+        title = title,
+        backdrop = backdrop,
+        modifier = Modifier.settingRowHeight(subtitle),
+        enabled = enabled,
+        summary = subtitle,
+        insideMargin = PaddingValues(horizontal = PagePad.content, vertical = Space.m),
+        visuals = GlassPopupDefaults.visuals(style = GlassDefaults.style(isDark)),
     )
 }
 
@@ -136,35 +137,19 @@ internal fun SettingSwitchItem(
     enabled: Boolean = true,
     onCheckedChange: (Boolean) -> Unit,
 ) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .alpha(if (enabled) 1f else Alpha.disabled)
-            .toggleable(
-                value = checked,
+    BasicComponent(
+        title = title,
+        summary = subtitle?.takeIf { it.isNotBlank() },
+        enabled = enabled,
+        insideMargin = PaddingValues(horizontal = PagePad.content, vertical = Space.m),
+        onClick = { if (enabled) onCheckedChange(!checked) },
+        endActions = {
+            Switch(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
                 enabled = enabled,
-                role = Role.Switch,
-                onValueChange = onCheckedChange,
             )
-            .settingRowHeight(subtitle)
-            .padding(horizontal = PagePad.content, vertical = Space.m),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) { SettingTitles(title, subtitle) }
-        Spacer(Modifier.width(Space.m))
-        JellySwitch(checked = checked, enabled = enabled, onCheckedChange = onCheckedChange)
-    }
-}
-
-@Composable
-private fun SettingTitles(title: String, subtitle: String?) {
-    Text(title, style = MiuixTheme.textStyles.body1)
-    if (!subtitle.isNullOrBlank()) {
-        Spacer(Modifier.height(Space.xxs))
-        Text(
-            subtitle,
-            style = MiuixTheme.textStyles.footnote1,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        )
-    }
+        },
+        modifier = Modifier.settingRowHeight(subtitle),
+    )
 }

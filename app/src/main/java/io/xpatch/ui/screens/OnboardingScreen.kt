@@ -117,7 +117,7 @@ internal fun OnboardingScreen(
         }
     }
 
-    val background = MiuixTheme.colorScheme.background
+    val background = MiuixTheme.colorScheme.surface
     Column(
         Modifier
             .fillMaxSize()
@@ -141,15 +141,13 @@ internal fun OnboardingScreen(
             )
         }
         Spacer(Modifier.height(2.dp))
-        Text(
-            if (step == 0) {
-                stringResource(R.string.onboarding_disclaimer_sub)
-            } else {
-                stringResource(R.string.onboarding_permission_sub)
-            },
-            style = MiuixTheme.textStyles.footnote1,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        )
+        if (step != 0) {
+            Text(
+                stringResource(R.string.onboarding_permission_sub),
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
+        }
         Spacer(Modifier.height(16.dp))
         Box(Modifier.weight(1f)) {
             if (step == 0) {

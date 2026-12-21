@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.BugReport
@@ -39,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
@@ -56,7 +56,6 @@ import io.xpatch.model.ModuleInfo
 import io.xpatch.ui.components.AppIcon
 import io.xpatch.ui.components.EmptyState
 import io.xpatch.ui.components.GroupHeader
-import io.xpatch.ui.components.JellySwitch
 import io.xpatch.ui.components.SearchField
 import io.xpatch.ui.components.SortMenu
 import io.xpatch.ui.components.SortOption
@@ -64,6 +63,8 @@ import io.xpatch.ui.components.SwitchableEntryRow
 import io.xpatch.ui.components.UserTabs
 import io.xpatch.ui.components.XpChip
 import io.xpatch.ui.components.XpTag
+import io.xpatch.ui.components.glassMenuAnchor
+import io.xpatch.ui.components.rememberGlassMenuController
 import io.xpatch.ui.theme.Alpha
 import io.xpatch.ui.theme.ControlHeight
 import io.xpatch.ui.theme.IconSize
@@ -72,19 +73,21 @@ import io.xpatch.ui.theme.Radius
 import io.xpatch.ui.theme.RowMetrics
 import io.xpatch.ui.theme.Space
 import io.xpatch.ui.theme.xpShape
+import io.xpatch.ui.util.LocalTopBarPadding
+import io.xpatch.ui.util.rememberPageScrollState
 import io.xpatch.ui.util.rememberShowMessage
 import java.text.Collator
 import java.util.Locale
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Card as MiuixCard
-import top.yukonga.miuix.kmp.basic.DropdownImpl
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.ListPopupColumn
+import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.glass.GlassPopupItem
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowListPopup
 
 @Composable
 internal fun ModuleScopeScreen(
@@ -104,7 +107,7 @@ internal fun ModuleScopeScreen(
                 .thenBy { it.label },
         )
     }
-    LazyColumn(contentPadding = PaddingValues(top = Space.s, bottom = Space.xl)) {
+    LazyColumn(contentPadding = PaddingValues(top = LocalTopBarPadding.current + Space.s, bottom = Space.xl)) {
         item {
             ModuleHeader(
                 module = module,
@@ -190,7 +193,6 @@ internal fun AppScopeScreen(
     inScope: (ModuleInfo) -> Boolean,
     onToggle: (ModuleInfo, Boolean) -> Unit,
     onOpenModule: (ModuleInfo) -> Unit,
-    listState: LazyListState,
     query: String,
     onQueryChange: (String) -> Unit,
     sort: Int,
@@ -202,7 +204,8 @@ internal fun AppScopeScreen(
     scopeReady: Boolean = true,
     dexoptBlockReason: String? = null,
 ) {
-    val background = MiuixTheme.colorScheme.background
+    val listState = rememberPageScrollState()
+    val background = MiuixTheme.colorScheme.surface
     val clipboard = LocalClipboard.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -273,7 +276,7 @@ internal fun AppScopeScreen(
 
     LazyColumn(
         state = listState,
-        contentPadding = PaddingValues(top = Space.s, bottom = Space.xl),
+        contentPadding = PaddingValues(top = LocalTopBarPadding.current + Space.s, bottom = Space.xl),
     ) {
         item(key = "app-overview") {
             MiuixCard(
@@ -389,16 +392,9 @@ internal fun AppScopeScreen(
 
                 AnimatedVisibility(visible = detailsExpanded) {
                     Column(Modifier.fillMaxWidth()) {
-                        DetailRow(stringResource(R.string.config_version_name), app.versionName.ifBlank { stringResource(R.string.scope_version_undeclared) } + "(${app.versionCode})")
                         DetailRow(stringResource(R.string.scope_install_time), meta?.installTime ?: stringResource(R.string.scope_unknown))
-                        DetailRow(stringResource(R.string.scope_size), meta?.apkSize ?: stringResource(R.string.scope_unknown))
-                        DetailRow(stringResource(R.string.scope_kernel), runtimeLabel(app))
-                        DetailRow(stringResource(R.string.scope_modules), stringResource(R.string.scope_module_effective_count, app.enabledModules))
                         if (users.size > 1) {
                             DetailRow(stringResource(R.string.scope_user), UserDirectory.labelOf(context, viewUser))
-                        }
-                        if (app.apkPath.isNotBlank()) {
-                            DetailRow(stringResource(R.string.scope_install_path), app.apkPath)
                         }
                         Spacer(Modifier.height(Space.s))
                         ActionRow(stringResource(R.string.scope_action_dexopt), onDexopt, dexoptBlockReason, enabled = dexoptBlockReason == null)
@@ -591,7 +587,9 @@ private fun ScopeModuleRow(
 ) {
     val levels = ModuleApiStore.supportedLevels(module.availableApiLevels)
     val selectedApi = ModuleApiStore.resolveApi(api.first, module.availableApiLevels, module.autoApiLevel)
-    var apiMenuOpen by remember(module.packageName) { mutableStateOf(false) }
+    val glassMenu = rememberGlassMenuController()
+    var apiMenuBounds by remember(module.packageName) { mutableStateOf(Rect.Zero) }
+    val scope = rememberCoroutineScope()
 
     Row(
         modifier = Modifier
@@ -648,13 +646,30 @@ private fun ScopeModuleRow(
                 )
             } else {
                 Spacer(Modifier.height(Space.s))
-                Box {
+                Box(Modifier.glassMenuAnchor { apiMenuBounds = it }) {
                     Row(
                         modifier = Modifier
                             .height(ControlHeight.tag)
                             .clip(xpShape(Radius.tag))
                             .background(MiuixTheme.colorScheme.surfaceContainerHigh)
-                            .clickable { apiMenuOpen = true }
+                            .clickable {
+                                glassMenu.show(apiMenuBounds) {
+                                    levels.forEach { level ->
+                                        GlassPopupItem(
+                                            text = if (level == levels.firstOrNull()) {
+                                                stringResource(R.string.scope_api_highest, level)
+                                            } else {
+                                                "API $level"
+                                            },
+                                            selected = level == selectedApi,
+                                            onClick = {
+                                                glassMenu.dismiss()
+                                                api.second(level)
+                                            },
+                                        )
+                                    }
+                                }
+                            }
                             .padding(horizontal = Space.s),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -673,37 +688,19 @@ private fun ScopeModuleRow(
                             modifier = Modifier.size(IconSize.small),
                         )
                     }
-                    WindowListPopup(
-                        show = apiMenuOpen,
-                        onDismissRequest = { apiMenuOpen = false },
-                    ) {
-                        ListPopupColumn {
-                            levels.forEachIndexed { index, level ->
-                                DropdownImpl(
-                                    text = if (level == levels.firstOrNull()) {
-                                        stringResource(R.string.scope_api_highest, level)
-                                    } else {
-                                        "API $level"
-                                    },
-                                    optionSize = levels.size,
-                                    isSelected = level == selectedApi,
-                                    index = index,
-                                    onSelectedIndexChange = {
-                                        apiMenuOpen = false
-                                        api.second(level)
-                                    },
-                                )
-                            }
-                        }
-                    }
                 }
             }
         }
         Spacer(Modifier.width(Space.m))
-        JellySwitch(
+        Switch(
             checked = checked,
-            onCheckedChange = onToggle,
-            onSettled = onSwitchSettled,
+            onCheckedChange = { value ->
+                onToggle(value)
+                scope.launch {
+                    delay(350L)
+                    onSwitchSettled()
+                }
+            },
         )
     }
 }

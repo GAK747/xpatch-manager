@@ -69,15 +69,19 @@ class MainActivity : ComponentActivity() {
             var themeMode by remember { mutableIntStateOf(initialSettings.themeMode) }
             var themeColor by remember { mutableStateOf(initialSettings.themeColor) }
             var customSeed by remember { mutableLongStateOf(initialSettings.customSeed) }
-            var monet by remember { mutableStateOf(initialSettings.monet) }
-            var paletteStyle by remember { mutableIntStateOf(initialSettings.paletteStyle) }
+            var useDynamicColor by remember { mutableStateOf(initialSettings.useDynamicColor) }
+            var useMonet by remember { mutableStateOf(initialSettings.useMonet) }
+            var paletteStyle by remember { mutableStateOf(initialSettings.paletteStyle) }
+            var colorSpec by remember { mutableStateOf(initialSettings.colorSpec) }
             var oledDark by remember { mutableStateOf(initialSettings.oledDark) }
             XPatchTheme(
                 themeMode = themeMode,
                 themeColor = themeColor,
                 customSeed = customSeed,
-                monet = monet,
+                useDynamicColor = useDynamicColor,
+                useMonet = useMonet,
                 paletteStyle = paletteStyle,
+                colorSpec = colorSpec,
                 oledDark = oledDark,
             ) {
                 MainScaffold(
@@ -93,11 +97,17 @@ class MainActivity : ComponentActivity() {
                     onCustomSeedChange = { seed ->
                         customSeed = seed
                     },
-                    onMonetChange = { enabled ->
-                        monet = enabled
+                    onUseDynamicColorChange = { enabled ->
+                        useDynamicColor = enabled
+                    },
+                    onUseMonetChange = { enabled ->
+                        useMonet = enabled
                     },
                     onPaletteStyleChange = { style ->
                         paletteStyle = style
+                    },
+                    onColorSpecChange = { spec ->
+                        colorSpec = spec
                     },
                     onOledDarkChange = { enabled ->
                         oledDark = enabled
@@ -178,7 +188,7 @@ private fun AllFilesAccessDialog(onOpenSettings: () -> Unit, onDismiss: () -> Un
         ),
     ) {
         MiuixText(
-            stringResource(R.string.perm_all_files_reason),
+            stringResource(R.string.permission_all_files_reason),
             style = MiuixTheme.textStyles.body2,
         )
     }

@@ -20,6 +20,7 @@ import io.xpatch.ui.components.SearchField
 import io.xpatch.ui.components.XpCompactButton
 import io.xpatch.ui.theme.PagePad
 import io.xpatch.ui.theme.Space
+import io.xpatch.ui.util.LocalTopBarPadding
 import io.xpatch.ui.util.rememberListBottomPadding
 import io.xpatch.ui.util.rememberPageScrollState
 import top.yukonga.miuix.kmp.basic.Card as MiuixCard
@@ -47,7 +48,10 @@ internal fun ModulesScreen(
     ) {
         LazyColumn(
             state = rememberPageScrollState(),
-            contentPadding = PaddingValues(bottom = rememberListBottomPadding(true)),
+            contentPadding = PaddingValues(
+                top = LocalTopBarPadding.current,
+                bottom = rememberListBottomPadding(true),
+            ),
         ) {
             item {
                 SearchField(
@@ -63,7 +67,6 @@ internal fun ModulesScreen(
                 ) {
                     ArrowPreference(
                         title = stringResource(R.string.page_repo_title),
-                        summary = stringResource(R.string.modules_repo_summary),
                         onClick = onOpenRepo,
                     )
                 }

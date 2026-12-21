@@ -30,17 +30,17 @@ XPatch 让应用在不 Root、不刷机、不安装 Magisk / LSPosed 的前提�
 
 ## ✨ 特性
 
-| | |
-|---|---|
-| **免 Root** | 注入发生在重打包后的应用内，不依赖任何提权组件；可选接入 Shizuku 作为安装通道 |
-| **基于 LSPlant** | ART Hook 由 LSPlant 提供，内联 Hook 由 Dobby 提供；原生层以 C++ 编写，在两者之上实现注入、过签与模块加载 |
-| **原位注入** | 采用 zip 原位替换（In-place patching），只改写受影响条目，不重建整个 APK；产物体积与原包基本一致 |
-| **覆盖安装** | 剥离 XPatch 自身的旧注入层后按同一签名重签，安装即覆盖，本地数据保留 |
-| **完整模块能力** | Java / Native 方法 Hook、deopt、模块自带原生库与资源 |
-| **模块 API 分级** | 按模块的 API 形态自动切换 Legacy 与 libxposed 封装层，兼容不同世代的模块 |
-| **多进程安全** | 主进程与子进程并发初始化互不破坏 |
-| **可验证** | 内置 ART 离线校验探针，安装前即可确认产物能被系统接受 |
-
+|                   |                                                                                                          |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               
+|-------------------|----------------------------------------------------------------------------------------------------------|
+| **免 Root**       | 注入到重打包后的应用内，不依赖任何提权组件                                                               |
+| **基于 LSPlant**  | ART Hook 由 LSPlant 提供，内联 Hook 由 Dobby 提供；原生层以 C++ 编写，在两者之上实现注入、过签与模块加载 |
+| **原位注入**      | 采用 zip 原位替换（In-place patching），只改写受影响条目，不重建整个 APK；产物体积与原包基本一致         |
+| **防冗余注入**    | 每次打包时自动剥离 XPatch 自身的旧注入层                                                                 |
+| **完整模块能力**  | Java / Native 方法 Hook、deopt、模块自带原生库与资源                                                     |
+| **模块 API 分级** | 按模块的 API 形态自动切换 Legacy 与 libxposed 封装层，兼容不同世代的模块                                 |
+| **多进程安全**    | 主进程与子进程并发初始化互不破坏                                                                         |
+| **崩溃捕获**      | 捕获 Java 异常、native 信号、ANR、进程退出与启动失败，可在管理器中查看与导出                             |
+ 
 ## 🔧 工作原理
 
 ```mermaid
@@ -56,24 +56,23 @@ flowchart LR
 
 ## 📱 兼容性
 
-| 项目 | 范围 |
-|---|---|
-| Android | 10 ~ 17 |
-| ABI | arm64-v8a / armeabi-v7a / x86_64 / x86 |
+| 项目     | 范围                                       |
+|----------|--------------------------------------------|
+| Android  | 10 ~ 17                                    |
+| ABI      | arm64-v8a / armeabi-v7a / x86_64 / x86     |
 | 模块 API | Legacy Xposed API · Modern API (libxposed) |
-| 安装通道 | 常规安装 · Shizuku |
 
 ## 🚀 快速开始
 
 1. 安装管理器（Manager）APK；
 2. 选择目标应用，按需配置模块作用域（Scope）；
-3. 注入并安装 —— 已由 XPatch 注入过的应用会自动剥离旧层后重签覆盖。
+3. 注入并安装 —— 已由 XPatch 注入过的应用会自动剥离旧层后重签覆盖
 
 ## 📂 仓库结构
 
 ```
 XPatch/
-├── hook/native-core/  # 原生内核（C++），第三方依赖以源码内置
+├── hook/native-core/  # 原生内核（C++）
 ├── core/runtime/      # 运行时内核源码（Java）
 ├── core/file_provider/ # 文件提供器 dex 源码
 ├── app/               # 管理器 Compose 应用
@@ -89,11 +88,10 @@ XPatch/
 
 ```powershell
 ./gradlew.bat :app:assembleRelease
-./gradlew.bat :app:testReleaseUnitTest
 ```
 
 需要 Android SDK、NDK、CMake/Ninja 与 JDK 21。
-Gradle 用仓库自带 wrapper（9.7.1）。发布包需要 `XP_RELEASE_*` 签名配置。
+Gradle 可以用仓库自带 wrapper（9.7.1）
 完整流程见 [`docs/build.md`](docs/build.md)。
 
 ## 🤝 参与贡献

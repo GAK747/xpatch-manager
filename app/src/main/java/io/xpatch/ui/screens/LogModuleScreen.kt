@@ -47,6 +47,7 @@ import io.xpatch.ui.theme.IconSize
 import io.xpatch.ui.theme.PagePad
 import io.xpatch.ui.theme.Radius
 import io.xpatch.ui.theme.Space
+import io.xpatch.ui.util.LocalTopBarPadding
 import io.xpatch.ui.util.rememberListBottomPadding
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -79,7 +80,7 @@ internal fun LogModuleScreen(
     }
     val days = remember(entries) { daysOf(entries) }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().padding(top = LocalTopBarPadding.current)) {
         Box(
             Modifier
                 .fillMaxWidth()

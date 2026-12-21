@@ -129,7 +129,7 @@ internal fun XPatchDialog(
 @Composable
 internal fun XpDiagnosticDialog(
     title: String,
-    summary: String,
+    summary: String = "",
     onDismiss: () -> Unit,
     code: String? = null,
     technicalDetail: String? = null,
@@ -170,11 +170,13 @@ internal fun XpDiagnosticDialog(
             )
             Spacer(Modifier.height(Space.s))
         }
-        Text(
-            text = summary,
-            style = MiuixTheme.textStyles.body2,
-            color = MiuixTheme.colorScheme.onSurface,
-        )
+        if (summary.isNotBlank()) {
+            Text(
+                text = summary,
+                style = MiuixTheme.textStyles.body2,
+                color = MiuixTheme.colorScheme.onSurface,
+            )
+        }
         if (!technicalDetail.isNullOrBlank()) {
             Spacer(Modifier.height(Space.m))
             Row(

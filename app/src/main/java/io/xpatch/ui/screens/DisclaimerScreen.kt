@@ -29,6 +29,7 @@ import io.xpatch.ui.theme.IconSize
 import io.xpatch.ui.theme.PagePad
 import io.xpatch.ui.theme.ShapeTokens
 import io.xpatch.ui.theme.Space
+import io.xpatch.ui.util.LocalTopBarPadding
 import io.xpatch.ui.util.rememberListBottomPadding
 import top.yukonga.miuix.kmp.basic.Card as MiuixCard
 import top.yukonga.miuix.kmp.basic.Icon
@@ -44,7 +45,7 @@ internal fun DisclaimerScreen(modifier: Modifier = Modifier) {
         contentPadding = PaddingValues(
             start = PagePad.gutter,
             end = PagePad.gutter,
-            top = Space.s,
+            top = LocalTopBarPadding.current + Space.s,
             bottom = rememberListBottomPadding(false),
         ),
     ) {
@@ -133,7 +134,7 @@ internal fun DisclaimerParagraphs(section: DisclaimerSection) {
         section.paragraphs.forEachIndexed { index, textRes ->
             val emphasized = section.highlight && index == section.paragraphs.lastIndex
             Text(
-                stringResource(textRes),
+                if (section.formatArg != null) stringResource(textRes, section.formatArg) else stringResource(textRes),
                 style = MiuixTheme.textStyles.body2,
                 color = bodyColor,
                 fontWeight = if (emphasized) FontWeight.SemiBold else FontWeight.Normal,

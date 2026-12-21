@@ -34,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -47,6 +48,8 @@ import io.xpatch.ui.components.DialogAction
 import io.xpatch.ui.components.GroupHeader
 import io.xpatch.ui.components.SettingGroup
 import io.xpatch.ui.components.XPatchDialog
+import io.xpatch.ui.components.glassMenuAnchor
+import io.xpatch.ui.components.rememberGlassMenuController
 import io.xpatch.ui.components.rememberSyncedTextFieldState
 import io.xpatch.ui.format.tabularNumbers
 import io.xpatch.ui.theme.Alpha
@@ -58,6 +61,7 @@ import io.xpatch.ui.theme.RowMetrics
 import io.xpatch.ui.theme.Space
 import io.xpatch.ui.theme.StrokeWidth
 import io.xpatch.ui.theme.xpShape
+import io.xpatch.ui.util.LocalTopBarPadding
 import io.xpatch.ui.util.rememberListBottomPadding
 import io.xpatch.ui.util.rememberPageScrollState
 import java.io.File
@@ -66,17 +70,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.DropdownImpl
-import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
-import top.yukonga.miuix.kmp.basic.ListPopupColumn
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton as MiuixTextButton
 import top.yukonga.miuix.kmp.basic.TextField as MiuixTextField
+import top.yukonga.miuix.kmp.glass.GlassPopupItem
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowListPopup
 
 private enum class ImportKind { Single, Pair }
 
@@ -116,7 +117,8 @@ internal fun SignaturesScreen(
     var importPassword by remember { mutableStateOf("") }
     var importError by remember { mutableStateOf<String?>(null) }
     var pickTarget by remember { mutableStateOf<Slot?>(null) }
-    var menuOpen by remember { mutableStateOf(false) }
+    val glassMenu = rememberGlassMenuController()
+    var menuBounds by remember { mutableStateOf(Rect.Zero) }
     var pendingDelete by remember { mutableStateOf<SignatureStore.Profile?>(null) }
 
     fun tmpCopy(uri: Uri): StagedFile? = runCatching {
@@ -225,11 +227,36 @@ internal fun SignaturesScreen(
         }
     }
 
+    val showImportMenu = {
+        glassMenu.show(menuBounds) {
+            GlassPopupItem(
+                text = stringResource(R.string.sig_import_keystore),
+                summary = "key / p12 / jks / bks",
+                onClick = {
+                    glassMenu.dismiss()
+                    resetImport()
+                    kind = ImportKind.Single
+                    launchPick(Slot.Keystore)
+                },
+            )
+            GlassPopupItem(
+                text = stringResource(R.string.sig_import_cert_key),
+                summary = "der / pem + pk8",
+                onClick = {
+                    glassMenu.dismiss()
+                    resetImport()
+                    kind = ImportKind.Pair
+                    launchPick(Slot.Cert)
+                },
+            )
+        }
+    }
+
     LazyColumn(
         Modifier.fillMaxSize(),
         state = rememberPageScrollState(),
         contentPadding = PaddingValues(
-            top = Space.s,
+            top = LocalTopBarPadding.current + Space.s,
             bottom = rememberListBottomPadding(false),
         ),
     ) {
@@ -252,11 +279,11 @@ internal fun SignaturesScreen(
                 }
             }
             SettingGroup {
-                Box {
+                Box(Modifier.glassMenuAnchor { menuBounds = it }) {
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .clickable { if (!dialogOpen) menuOpen = true }
+                            .clickable { if (!dialogOpen) showImportMenu() }
                             .heightIn(min = RowMetrics.singleLine)
                             .padding(horizontal = PagePad.content, vertical = Space.m),
                         verticalAlignment = Alignment.CenterVertically,
@@ -274,36 +301,6 @@ internal fun SignaturesScreen(
                             fontWeight = FontWeight.Medium,
                             color = MiuixTheme.colorScheme.primary,
                         )
-                    }
-                    WindowListPopup(
-                        show = menuOpen,
-                        onDismissRequest = { menuOpen = false },
-                    ) {
-                        ListPopupColumn {
-                            val options = listOf(
-                                DropdownItem(text = stringResource(R.string.sig_import_keystore), summary = "key / p12 / jks / bks"),
-                                DropdownItem(text = stringResource(R.string.sig_import_cert_key), summary = "der / pem + pk8"),
-                            )
-                            options.forEachIndexed { index, item ->
-                                DropdownImpl(
-                                    item = item,
-                                    optionSize = options.size,
-                                    isSelected = false,
-                                    index = index,
-                                    onSelectedIndexChange = {
-                                        menuOpen = false
-                                        resetImport()
-                                        if (index == 0) {
-                                            kind = ImportKind.Single
-                                            launchPick(Slot.Keystore)
-                                        } else {
-                                            kind = ImportKind.Pair
-                                            launchPick(Slot.Cert)
-                                        }
-                                    },
-                                )
-                            }
-                        }
                     }
                 }
             }
@@ -331,7 +328,7 @@ internal fun SignaturesScreen(
             is ImportPhase.Done -> listOf(
                 DialogAction(stringResource(R.string.sig_action_continue_import)) {
                     resetImport()
-                    menuOpen = true
+                    showImportMenu()
                 },
                 DialogAction(stringResource(R.string.online_action_done)) { resetImport() },
             )

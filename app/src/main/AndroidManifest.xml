@@ -27,7 +27,7 @@
         </intent>
     </queries>
 
-    <uses-sdk tools:overrideLibrary="top.yukonga.miuix.kmp.blur" />
+    <uses-sdk tools:overrideLibrary="top.yukonga.miuix.kmp.blur, top.yukonga.miuix.kmp.glass" />
 
     <application
         android:allowBackup="true"

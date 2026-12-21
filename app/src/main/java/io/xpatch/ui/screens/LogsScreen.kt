@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -45,7 +44,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BugReport
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.MoreVert
@@ -64,6 +62,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -103,6 +102,8 @@ import io.xpatch.ui.components.Spinner
 import io.xpatch.ui.components.XpCompactButton
 import io.xpatch.ui.components.XpDiagnosticDialog
 import io.xpatch.ui.components.XpTag
+import io.xpatch.ui.components.glassMenuAnchor
+import io.xpatch.ui.components.rememberGlassMenuController
 import io.xpatch.ui.format.tabularNumbers
 import io.xpatch.ui.theme.Alpha
 import io.xpatch.ui.theme.AnimationQuality
@@ -131,12 +132,10 @@ import top.yukonga.miuix.kmp.basic.Card as MiuixCard
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.ListPopupDefaults
-import top.yukonga.miuix.kmp.basic.PopupPositionProvider
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton as MiuixTextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowListPopup
+import top.yukonga.miuix.kmp.glass.GlassPopupItem
 
 private const val RUNTIME_HEADER_KEY = "state:runtime-header"
 
@@ -175,7 +174,6 @@ internal fun LogsScreen(
 
     var queryText by remember { mutableStateOf(state.query) }
     var crashQueryText by remember { mutableStateOf(state.crashQuery) }
-    var menuOpen by remember { mutableStateOf(false) }
     var filterOpen by remember { mutableStateOf(false) }
     var outcome by remember { mutableStateOf<ClearOutcome?>(null) }
     var clearSheetOpen by remember { mutableStateOf(false) }
@@ -374,15 +372,12 @@ internal fun LogsScreen(
             LogsTopBar(
                 tab = state.tab,
                 filterActive = state.panelChanged,
-                menuOpen = menuOpen,
-                onMenuOpenChange = { menuOpen = it },
                 exportOptions = exportOptions,
                 canClear = if (state.tab == LogsTab.Runtime) totalLoaded > 0 || runtime.snapshot != null
                 else crashes.isNotEmpty(),
                 onTabChange = { state.tab = it },
                 onOpenFilter = { filterOpen = true },
                 onExport = { option ->
-                    menuOpen = false
                     scope.launch {
                         if (option.archive != null) {
                             onExport(option.fileName, "", null, option.archive)
@@ -392,7 +387,6 @@ internal fun LogsScreen(
                     }
                 },
                 onOpenEnvDiag = {
-                    menuOpen = false
                     scope.launch {
                         diagDetail = withContext(Dispatchers.IO) {
                             val extras = buildMap {
@@ -434,7 +428,6 @@ internal fun LogsScreen(
                     }
                 },
                 onClear = {
-                    menuOpen = false
                     scope.launch {
                         if (state.tab == LogsTab.Runtime) {
                             val grouped = withContext(Dispatchers.IO) {
@@ -596,7 +589,6 @@ internal fun LogsScreen(
         diagDetail?.let { detail ->
             XpDiagnosticDialog(
                 title = stringResource(R.string.logs_env_diag_title),
-                summary = stringResource(R.string.logs_env_diag_summary),
                 code = if (runtime.snapshot?.failures?.isNotEmpty() == true) "LOG-PARTIAL" else "DIAG-OK",
                 technicalDetail = detail,
                 onDismiss = { diagDetail = null },
@@ -691,8 +683,6 @@ internal fun LogsScreen(
 private fun LogsTopBar(
     tab: LogsTab,
     filterActive: Boolean,
-    menuOpen: Boolean,
-    onMenuOpenChange: (Boolean) -> Unit,
     exportOptions: List<LogExportOption>,
     canClear: Boolean,
     onTabChange: (LogsTab) -> Unit,
@@ -703,6 +693,8 @@ private fun LogsTopBar(
     onDoubleTap: () -> Unit = {},
 ) {
     val tabLabels = LogsTab.entries.map { stringResource(it.labelRes) }
+    val glassMenu = rememberGlassMenuController()
+    var menuBounds by remember { mutableStateOf(Rect.Zero) }
     Row(
         Modifier
             .fillMaxWidth()
@@ -722,25 +714,42 @@ private fun LogsTopBar(
             highlighted = filterActive,
             onClick = onOpenFilter,
         )
-        Box {
+        Box(Modifier.glassMenuAnchor { menuBounds = it }) {
             TopBarIcon(
                 icon = Icons.Rounded.MoreVert,
                 description = stringResource(R.string.logs_more_actions_cd),
-                highlighted = menuOpen,
-                onClick = { onMenuOpenChange(true) },
+                highlighted = glassMenu.isOpen,
+                onClick = {
+                    glassMenu.show(menuBounds) {
+                        exportOptions.forEach { option ->
+                            GlassPopupItem(
+                                text = option.label,
+                                enabled = option.hasContent,
+                                onClick = {
+                                    glassMenu.dismiss()
+                                    onExport(option)
+                                },
+                            )
+                        }
+                        GlassPopupItem(
+                            text = stringResource(R.string.logs_env_diag_title),
+                            onClick = {
+                                glassMenu.dismiss()
+                                onOpenEnvDiag()
+                            },
+                        )
+                        GlassPopupItem(
+                            text = stringResource(if (tab == LogsTab.Runtime) R.string.logs_clear_runtime else R.string.logs_clear_crash),
+                            enabled = canClear,
+                            contentColor = MiuixTheme.colorScheme.error,
+                            onClick = {
+                                glassMenu.dismiss()
+                                onClear()
+                            },
+                        )
+                    }
+                },
             )
-            LogMenu(menuOpen, onDismiss = { onMenuOpenChange(false) }) {
-                exportOptions.forEach { option ->
-                    LogMenuAction(option.label, enabled = option.hasContent) { onExport(option) }
-                }
-                LogMenuAction(stringResource(R.string.logs_env_diag_title), onClick = onOpenEnvDiag)
-                LogMenuAction(
-                    text = stringResource(if (tab == LogsTab.Runtime) R.string.logs_clear_runtime else R.string.logs_clear_crash),
-                    enabled = canClear,
-                    destructive = true,
-                    onClick = onClear,
-                )
-            }
         }
     }
 }
@@ -753,18 +762,31 @@ private fun LogUserMenu(users: List<XpUser>, viewUser: Int, onSelect: (Int) -> U
     val expandedText = stringResource(R.string.logs_expanded)
     val collapsedText = stringResource(R.string.logs_collapsed)
     val keyboard = LocalSoftwareKeyboardController.current
-    var open by remember { mutableStateOf(false) }
+    val glassMenu = rememberGlassMenuController()
+    var menuBounds by remember { mutableStateOf(Rect.Zero) }
+    val open = glassMenu.isOpen
     val reduced = LocalAnimationQuality.current == AnimationQuality.REDUCED
     val arrow by animateFloatAsState(
         targetValue = if (open) 180f else 0f,
         animationSpec = if (reduced) snap() else Motion.control,
         label = "logUserArrow",
     )
-    Box {
+    Box(Modifier.glassMenuAnchor { menuBounds = it }) {
         MiuixButton(
             onClick = {
                 keyboard?.hide()
-                open = true
+                glassMenu.show(menuBounds) {
+                    users.forEach { user ->
+                        GlassPopupItem(
+                            text = stringResource(R.string.user_with_id, user.label(context), user.id),
+                            selected = user.id == viewUser,
+                            onClick = {
+                                glassMenu.dismiss()
+                                if (user.id != viewUser) onSelect(user.id)
+                            },
+                        )
+                    }
+                }
             },
             modifier = Modifier
                 .widthIn(max = 112.dp)
@@ -794,69 +816,6 @@ private fun LogUserMenu(users: List<XpUser>, viewUser: Int, onSelect: (Int) -> U
                 contentDescription = null,
                 tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 modifier = Modifier.size(IconSize.small).graphicsLayer { rotationZ = arrow },
-            )
-        }
-        LogMenu(open, onDismiss = { open = false }) {
-            users.forEach { user ->
-                LogMenuAction(stringResource(R.string.user_with_id, user.label(context), user.id), checked = user.id == viewUser) {
-                    open = false
-                    if (user.id != viewUser) onSelect(user.id)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun LogMenu(show: Boolean, onDismiss: () -> Unit, content: @Composable () -> Unit) {
-    WindowListPopup(
-        show = show,
-        popupPositionProvider = ListPopupDefaults.ContextMenuPositionProvider,
-        alignment = PopupPositionProvider.Align.TopEnd,
-        minWidth = 144.dp,
-        maxHeight = adaptiveDialogContentHeight(ListMetrics.logMaxHeightFraction),
-        onDismissRequest = onDismiss,
-    ) {
-        Column(
-            Modifier
-                .widthIn(max = 280.dp)
-                .width(IntrinsicSize.Max)
-                .verticalScroll(rememberScrollState())
-                .padding(Space.xs),
-        ) {
-            content()
-        }
-    }
-}
-
-@Composable
-private fun LogMenuAction(
-    text: String,
-    enabled: Boolean = true,
-    destructive: Boolean = false,
-    checked: Boolean? = null,
-    onClick: () -> Unit,
-) {
-    MiuixButton(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth().semantics { if (checked != null) selected = checked },
-        enabled = enabled,
-        cornerRadius = Radius.control,
-        colors = ButtonDefaults.buttonColors(
-            color = Color.Transparent,
-            contentColor = if (destructive) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.onSurface,
-            disabledColor = Color.Transparent,
-        ),
-        insideMargin = PaddingValues(horizontal = Space.m, vertical = Space.s),
-    ) {
-        Text(text, modifier = Modifier.weight(1f), style = MiuixTheme.textStyles.body2)
-        if (checked == true) {
-            Spacer(Modifier.width(Space.s))
-            Icon(
-                Icons.Rounded.Check,
-                contentDescription = null,
-                tint = MiuixTheme.colorScheme.primary,
-                modifier = Modifier.size(IconSize.medium),
             )
         }
     }
@@ -1225,6 +1184,7 @@ private fun RuntimeLogList(
         refreshing = runtime.refreshing,
         onRefresh = { if (!runtime.loading) onRefresh() },
         modifier = modifier.fillMaxSize(),
+        topPadding = 0.dp,
     ) {
         Box(Modifier.fillMaxSize()) {
             val bottom = rememberListBottomPadding(true)
@@ -1360,6 +1320,7 @@ private fun CrashList(
             onRefresh()
         },
         modifier = modifier.fillMaxSize(),
+        topPadding = 0.dp,
     ) {
         LazyColumn(
             state = listState,

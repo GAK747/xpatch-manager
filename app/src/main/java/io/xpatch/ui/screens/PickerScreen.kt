@@ -42,7 +42,6 @@ import io.xpatch.ui.components.AppListSkeleton
 import io.xpatch.ui.components.EmptyState
 import io.xpatch.ui.components.EntryRow
 import io.xpatch.ui.components.GroupHeader
-import io.xpatch.ui.components.JellySwitch
 import io.xpatch.ui.components.SortMenu
 import io.xpatch.ui.components.SortOption
 import io.xpatch.ui.components.StickySearchBar
@@ -58,10 +57,12 @@ import io.xpatch.ui.theme.ShapeTokens
 import io.xpatch.ui.theme.Space
 import io.xpatch.ui.theme.xpShape
 import io.xpatch.ui.util.PinyinIndex
+import io.xpatch.ui.util.LocalTopBarPadding
 import io.xpatch.ui.util.rememberListBottomPadding
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Card as MiuixCard
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.Text as MiuixText
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -77,7 +78,7 @@ internal fun PickerScreen(
     onToggleSystem: (Boolean) -> Unit,
     loading: Boolean = false,
 ) {
-    val background = MiuixTheme.colorScheme.background
+    val background = MiuixTheme.colorScheme.surface
     val context = LocalContext.current
     val settingsStore = remember(context) { SettingsStore(context) }
     var sortId by remember { mutableStateOf(settingsStore.pickerSort()) }
@@ -138,7 +139,7 @@ internal fun PickerScreen(
 
     val sortLabel = (options.firstOrNull { it.id == sortId }?.label ?: stringResource(R.string.repo_sort_cd)) + if (reversed) " ↓" else " ↑"
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().padding(top = LocalTopBarPadding.current)) {
         StickySearchBar(background, query, onQueryChange, stringResource(R.string.repo_search_app_placeholder))
         Row(
             Modifier
@@ -170,7 +171,7 @@ internal fun PickerScreen(
                             modifier = Modifier.weight(1f),
                             style = MiuixTheme.textStyles.body2,
                         )
-                        JellySwitch(
+                        Switch(
                             checked = includeSystem,
                             onCheckedChange = { checked ->
                                 onToggleSystem(checked)

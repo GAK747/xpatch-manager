@@ -14,4 +14,4 @@ refactor: 重构加载器链
 ## 分支与本地自测
 
 1. 从 `main` 切出 `feat/xxx` 或 `fix/xxx`；
-2. 修改后本地自测：`./gradlew.bat :app:assembleRelease :app:testReleaseUnitTest` 能从源码生成内核 dex 与两个 ABI 的 `hook_core.so`（都在 `build-app/generated/xp-assets/xp/`）。没有发布密钥也能跑，`:app:assembleRelease` 会产出未签名的 `app-release-unsigned.apk`；
+2. 修改后本地构建自测：`./gradlew.bat :app:assembleRelease`

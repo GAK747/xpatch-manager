@@ -26,14 +26,14 @@ Supports **Android 10 – 17**.
 
 | | |
 |---|---|
-| **No root** | Injection happens inside the repackaged app; Shizuku is optional for installation |
+| **No root** | Injection happens inside the repackaged app, without relying on any privilege component |
 | **In-house kernel** | Native layer written in C/C++; ART and inline hooking backed by the open-source LSPlant and Dobby |
 | **In-place patching** | Only the affected zip entries are rewritten — output size stays close to the original |
-| **Overwrite install** | Strips XPatch's own legacy injection layer, re-signs, and installs over the existing app |
+| **Anti-redundant injection** | Strips XPatch's own legacy injection layer on every patch |
 | **Full module support** | Java / native method hooks, deopt, module-bundled native libraries and resources |
 | **Module API tiers** | Automatically switches between the Legacy and libxposed wrapper layers to match each module's API generation |
 | **Multi-process safe** | Concurrent initialisation across the main and child processes |
-| **Verifiable** | Built-in offline ART verification probe to validate the output before installing |
+| **Crash capture** | Captures Java exceptions, native signals, ANR, process exits and startup failures; viewable and exportable in the manager |
 
 ## Architecture
 
@@ -52,22 +52,20 @@ and rebuilds the module class loader.
 | Android | 10 – 17 |
 | ABI | arm64-v8a / armeabi-v7a / x86_64 / x86 |
 | Module API | Legacy Xposed API · Modern API (libxposed) |
-| Install channel | Standard installer · Shizuku |
 
 ## Quick start
 
 1. Install the Manager APK.
 2. Pick a target app and configure the module scope.
-3. Patch and install — apps previously patched by XPatch are stripped and re-signed automatically.
+3. Patch and install — apps previously patched by XPatch are stripped and re-signed automatically
 
 ## Build
 
 ```powershell
 ./gradlew.bat :app:assembleRelease
-./gradlew.bat :app:testReleaseUnitTest
 ```
 
-Requires Android SDK, NDK, CMake/Ninja and JDK 21. Gradle uses the bundled wrapper (9.7.1). Release builds need `XP_RELEASE_*` signing configuration. See [`build.md`](build.md) for details.
+Requires Android SDK, NDK, CMake/Ninja and JDK 21. Gradle can use the bundled wrapper (9.7.1). See [`build.md`](build.md) for details.
 
 ## Contributing
 

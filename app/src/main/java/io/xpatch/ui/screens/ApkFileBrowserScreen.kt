@@ -71,6 +71,7 @@ import io.xpatch.ui.theme.Radius
 import io.xpatch.ui.theme.RowMetrics
 import io.xpatch.ui.theme.Space
 import io.xpatch.ui.theme.xpShape
+import io.xpatch.ui.util.LocalTopBarPadding
 import io.xpatch.ui.util.rememberListBottomPadding
 import java.io.File
 import top.yukonga.miuix.kmp.basic.Card as MiuixCard
@@ -130,7 +131,7 @@ internal fun ApkFileBrowserScreen(
     val snapshot = listing
     val keyword = query.trim()
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().padding(top = LocalTopBarPadding.current)) {
         PathCard(
             path = ApkFileCatalog.displayPath(context, current),
             canGoUp = current.parentFile != null,

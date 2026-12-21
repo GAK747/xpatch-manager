@@ -49,6 +49,7 @@ import io.xpatch.ui.theme.Alpha
 import io.xpatch.ui.theme.RowMetrics
 import io.xpatch.ui.theme.Space
 import io.xpatch.ui.theme.adaptiveDialogListHeight
+import io.xpatch.ui.util.LocalTopBarPadding
 import io.xpatch.ui.util.rememberListBottomPadding
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -120,7 +121,7 @@ internal fun AboutScreen(
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(
-            top = Space.s,
+            top = LocalTopBarPadding.current + Space.s,
             bottom = rememberListBottomPadding(false),
         ),
     ) {
@@ -178,7 +179,6 @@ internal fun AboutScreen(
                 )
                 SettingItem(
                     stringResource(R.string.about_acknowledgements),
-                    stringResource(R.string.about_acknowledgements_sub),
                     arrow = true,
                     onClick = { onOpenAcknowledgements() },
                 )

@@ -31,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
@@ -55,7 +56,9 @@ import io.xpatch.ui.components.XPatchDialog
 import io.xpatch.ui.components.XpCompactButton
 import io.xpatch.ui.components.XpDiagnosticDialog
 import io.xpatch.ui.components.XpPrimaryButton
+import io.xpatch.ui.components.glassMenuAnchor
 import io.xpatch.ui.components.rememberSyncedTextFieldState
+import io.xpatch.ui.components.rememberGlassMenuController
 import io.xpatch.ui.components.userTargetText
 import io.xpatch.ui.format.formatDateTime
 import io.xpatch.ui.format.readableSize
@@ -64,19 +67,17 @@ import io.xpatch.ui.theme.PagePad
 import io.xpatch.ui.theme.RowMetrics
 import io.xpatch.ui.theme.ShapeTokens
 import io.xpatch.ui.theme.Space
+import io.xpatch.ui.util.LocalTopBarPadding
 import io.xpatch.ui.util.rememberShowMessage
 import java.io.File
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Card as MiuixCard
-import top.yukonga.miuix.kmp.basic.DropdownImpl
-import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.ListPopupColumn
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.Text as MiuixText
 import top.yukonga.miuix.kmp.basic.TextField as MiuixTextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowListPopup
+import top.yukonga.miuix.kmp.glass.GlassPopupItem
 
 internal const val NO_SIGN_ID = "__no_sign__"
 
@@ -138,9 +139,10 @@ internal fun ConfigScreen(
     var injectObfuscate by remember { mutableStateOf(defaults.injectObfuscate) }
     var injectKeepCrashPermission by remember { mutableStateOf(defaults.injectKeepCrashPermission) }
     var forceOverwriteError by remember { mutableStateOf<String?>(null) }
-    var hookMenuOpen by remember { mutableStateOf(false) }
-    var bypassMenuOpen by remember { mutableStateOf(false) }
-    var userMenuOpen by remember { mutableStateOf(false) }
+    val glassMenu = rememberGlassMenuController()
+    var hookMenuBounds by remember { mutableStateOf(Rect.Zero) }
+    var bypassMenuBounds by remember { mutableStateOf(Rect.Zero) }
+    var userMenuBounds by remember { mutableStateOf(Rect.Zero) }
     var moreExpanded by remember { mutableStateOf(false) }
     var targetUsers by remember(defaults.installUsers) {
         mutableStateOf(
@@ -209,7 +211,7 @@ internal fun ConfigScreen(
     val reusable = findReusable(options)
     var reuseConfirm by remember { mutableStateOf<PatchRecord?>(null) }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().padding(top = LocalTopBarPadding.current)) {
         if (onlineCapsule != null && onlineCapsule != OnlineCapsuleState.HIDDEN) {
             Box(
                 Modifier
@@ -285,93 +287,78 @@ internal fun ConfigScreen(
             item {
                 SettingGroup {
                     if (users.size > 1) {
-                        Box {
+                        Box(Modifier.glassMenuAnchor { userMenuBounds = it }) {
                             SettingItem(
                                 title = stringResource(R.string.config_install_to),
                                 value = userTargetText(targetUsers),
                                 arrow = true,
-                                onClick = { userMenuOpen = true },
-                            )
-                            WindowListPopup(
-                                show = userMenuOpen,
-                                onDismissRequest = { userMenuOpen = false },
-                            ) {
-                                ListPopupColumn {
-                                    users.forEachIndexed { index, user ->
-                                        val selected = user.id in targetUsers
-                                        DropdownImpl(
-                                            item = DropdownItem(text = user.label(context), summary = user.subtitle(context)),
-                                            optionSize = users.size,
-                                            isSelected = selected,
-                                            index = index,
-                                            onSelectedIndexChange = {
-                                                targetUsers = if (selected && targetUsers.size > 1) {
-                                                    targetUsers - user.id
-                                                } else {
-                                                    targetUsers + user.id
-                                                }
-                                            },
-                                        )
+                                onClick = {
+                                    glassMenu.show(userMenuBounds) {
+                                        users.forEach { user ->
+                                            val selected = user.id in targetUsers
+                                            GlassPopupItem(
+                                                text = user.label(context),
+                                                summary = user.subtitle(context),
+                                                selected = selected,
+                                                onClick = {
+                                                    targetUsers = if (selected && targetUsers.size > 1) {
+                                                        targetUsers - user.id
+                                                    } else {
+                                                        targetUsers + user.id
+                                                    }
+                                                },
+                                            )
+                                        }
                                     }
-                                }
-                            }
+                                },
+                            )
                         }
                     }
-                    Box {
+                    Box(Modifier.glassMenuAnchor { hookMenuBounds = it }) {
                         SettingItem(
                             title = stringResource(R.string.config_hook_core_title),
                             value = hookCore.label,
                             arrow = true,
-                            onClick = { hookMenuOpen = true },
-                        )
-                        WindowListPopup(
-                            show = hookMenuOpen,
-                            onDismissRequest = { hookMenuOpen = false },
-                        ) {
-                            ListPopupColumn {
-                                HookCore.entries.forEachIndexed { index, entry ->
-                                    DropdownImpl(
-                                        item = DropdownItem(text = entry.label, summary = hookCoreDesc(context, entry)),
-                                        optionSize = HookCore.entries.size,
-                                        isSelected = entry == hookCore,
-                                        index = index,
-                                        onSelectedIndexChange = {
-                                            hookCore = entry
-                                            hookMenuOpen = false
-                                        },
-                                    )
+                            onClick = {
+                                glassMenu.show(hookMenuBounds) {
+                                    HookCore.entries.forEach { entry ->
+                                        GlassPopupItem(
+                                            text = entry.label,
+                                            summary = hookCoreDesc(context, entry),
+                                            selected = entry == hookCore,
+                                            onClick = {
+                                                glassMenu.dismiss()
+                                                hookCore = entry
+                                            },
+                                        )
+                                    }
                                 }
-                            }
-                        }
+                            },
+                        )
                     }
-                    Box {
+                    Box(Modifier.glassMenuAnchor { bypassMenuBounds = it }) {
                         SettingItem(
                             title = stringResource(R.string.config_sign_bypass_title),
                             value = bypassTitle,
                             arrow = true,
-                            onClick = { bypassMenuOpen = true },
-                        )
-                        WindowListPopup(
-                            show = bypassMenuOpen,
-                            onDismissRequest = { bypassMenuOpen = false },
-                        ) {
-                            ListPopupColumn {
-                                BYPASS_MODES.forEachIndexed { index, mode ->
-                                    DropdownImpl(
-                                    item = DropdownItem(text = stringResource(mode.nameKey), summary = stringResource(mode.descKey)),
-                                    optionSize = BYPASS_MODES.size,
-                                        isSelected = mode.key == bypassKey,
-                                        index = index,
-                                        onSelectedIndexChange = {
-                                            sigMode = mode.sigMode
-                                            bypass = mode.bypassLevel
-                                            onSignatureModeChange(mode.sigMode, mode.bypassLevel)
-                                            bypassMenuOpen = false
-                                        },
-                                    )
+                            onClick = {
+                                glassMenu.show(bypassMenuBounds) {
+                                    BYPASS_MODES.forEach { mode ->
+                                        GlassPopupItem(
+                                            text = stringResource(mode.nameKey),
+                                            summary = stringResource(mode.descKey),
+                                            selected = mode.key == bypassKey,
+                                            onClick = {
+                                                glassMenu.dismiss()
+                                                sigMode = mode.sigMode
+                                                bypass = mode.bypassLevel
+                                                onSignatureModeChange(mode.sigMode, mode.bypassLevel)
+                                            },
+                                        )
+                                    }
                                 }
-                            }
-                        }
+                            },
+                        )
                     }
                     SignatureRow(
                         signatures = signatures,
@@ -563,10 +550,10 @@ private fun SignatureRow(
     allowNoSign: Boolean = true,
     onSelect: (SignatureStore.Profile?) -> Unit,
 ) {
-    var expanded by remember { mutableStateOf(false) }
+    val glassMenu = rememberGlassMenuController()
+    var menuBounds by remember { mutableStateOf(Rect.Zero) }
     val selectedIsNone = selectedId == NO_SIGN_ID
     val current = signatures.firstOrNull { it.id == selectedId }
-    val offset = if (allowNoSign) 1 else 0
     val displayValue = when {
         selectedIsNone || current == null -> stringResource(R.string.config_nosign_profile_name)
         else -> current.name
@@ -576,48 +563,43 @@ private fun SignatureRow(
         current.kind == SignatureStore.Kind.BUILTIN -> stringResource(R.string.config_builtin_cert)
         else -> stringResource(R.string.config_custom_cert)
     }
-    Box {
+    Box(Modifier.glassMenuAnchor { menuBounds = it }) {
         SettingItem(
             title = stringResource(R.string.config_cert_title),
             subtitle = subtitle,
             value = displayValue,
             arrow = true,
-            onClick = { expanded = true },
-        )
-        val noSignLabel = stringResource(R.string.config_nosign_profile_name)
-        val options = if (allowNoSign) listOf(noSignLabel) + signatures.map { it.name } else signatures.map { it.name }
-        WindowListPopup(
-            show = expanded,
-            onDismissRequest = { expanded = false },
-        ) {
-            ListPopupColumn {
-                options.forEachIndexed { index, label ->
-                    val summary = when {
-                        index < offset -> stringResource(R.string.config_keep_original_signature)
-                        signatures.getOrNull(index - offset)?.kind == SignatureStore.Kind.BUILTIN -> stringResource(R.string.config_builtin_cert)
-                        else -> stringResource(R.string.config_custom_cert)
-                    }
-                    DropdownImpl(
-                        item = DropdownItem(text = label, summary = summary),
-                        optionSize = options.size,
-                        isSelected = if (index < offset) {
-                            selectedIsNone
-                        } else {
-                            signatures.getOrNull(index - offset)?.id == selectedId
-                        },
-                        index = index,
-                        onSelectedIndexChange = {
-                            expanded = false
-                            if (index < offset) {
+            onClick = {
+                glassMenu.show(menuBounds) {
+                    if (allowNoSign) {
+                        GlassPopupItem(
+                            text = stringResource(R.string.config_nosign_profile_name),
+                            summary = stringResource(R.string.config_keep_original_signature),
+                            selected = selectedIsNone,
+                            onClick = {
+                                glassMenu.dismiss()
                                 onSelect(null)
+                            },
+                        )
+                    }
+                    signatures.forEach { profile ->
+                        GlassPopupItem(
+                            text = profile.name,
+                            summary = if (profile.kind == SignatureStore.Kind.BUILTIN) {
+                                stringResource(R.string.config_builtin_cert)
                             } else {
-                                signatures.getOrNull(index - offset)?.let(onSelect)
-                            }
-                        },
-                    )
+                                stringResource(R.string.config_custom_cert)
+                            },
+                            selected = profile.id == selectedId,
+                            onClick = {
+                                glassMenu.dismiss()
+                                onSelect(profile)
+                            },
+                        )
+                    }
                 }
-            }
-        }
+            },
+        )
     }
 }
 

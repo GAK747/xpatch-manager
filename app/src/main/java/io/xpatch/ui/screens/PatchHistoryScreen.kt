@@ -33,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
@@ -41,6 +42,7 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import io.xpatch.R
 import io.xpatch.data.PatchExportRef
 import io.xpatch.data.PatchRecord
@@ -51,6 +53,8 @@ import io.xpatch.ui.components.SegmentedControl
 import io.xpatch.ui.components.XPatchDialog
 import io.xpatch.ui.components.XpCompactButton
 import io.xpatch.ui.components.XpTag
+import io.xpatch.ui.components.glassMenuAnchor
+import io.xpatch.ui.components.rememberGlassMenuController
 import io.xpatch.ui.format.formatDateTime
 import io.xpatch.ui.format.readableSize
 import io.xpatch.ui.format.tabularNumbers
@@ -61,6 +65,7 @@ import io.xpatch.ui.theme.PagePad
 import io.xpatch.ui.theme.Radius
 import io.xpatch.ui.theme.Space
 import io.xpatch.ui.theme.xpShape
+import io.xpatch.ui.util.LocalTopBarPadding
 import io.xpatch.ui.util.rememberListBottomPadding
 import io.xpatch.ui.util.rememberPageScrollState
 import io.xpatch.ui.util.rememberShowMessage
@@ -68,15 +73,12 @@ import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card as MiuixCard
 import top.yukonga.miuix.kmp.basic.Checkbox
-import top.yukonga.miuix.kmp.basic.DropdownImpl
-import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.ListPopupColumn
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton as MiuixTextButton
+import top.yukonga.miuix.kmp.glass.GlassPopupItem
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowListPopup
 
 @Composable
 internal fun PatchHistoryScreen(
@@ -103,7 +105,7 @@ internal fun PatchHistoryScreen(
         add(stringResource(R.string.history_tab_history))
         if (originalsContent != null) add(stringResource(R.string.history_tab_original) + if (originalsBadge > 0) " " + originalsBadge else "")
     }
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().padding(top = LocalTopBarPadding.current)) {
         if (originalsContent != null) {
             SegmentedControl(
                 options = tabs,
@@ -185,6 +187,7 @@ private fun PatchHistoryPanel(
             refreshing = refreshing,
             onRefresh = onRefresh,
             modifier = Modifier.fillMaxSize(),
+            topPadding = 0.dp,
         ) {
             LazyColumn(
                 state = rememberPageScrollState(),
@@ -294,7 +297,8 @@ private fun HistoryEntryBody(
     val showMessage = rememberShowMessage()
     val artifactPathCopiedText = stringResource(R.string.history_artifact_path_copied)
     var exportsOpen by remember(record.id) { mutableStateOf(false) }
-    var menuOpen by remember(record.id) { mutableStateOf(false) }
+    val glassMenu = rememberGlassMenuController()
+    var menuBounds by remember(record.id) { mutableStateOf(Rect.Zero) }
 
     Column(
         Modifier
@@ -344,57 +348,52 @@ private fun HistoryEntryBody(
                     onClick = { onInstall(record) },
                 )
             }
-            Box {
-                IconButton(onClick = { menuOpen = true }) {
+            Box(Modifier.glassMenuAnchor { menuBounds = it }) {
+                IconButton(onClick = {
+                    glassMenu.show(menuBounds) {
+                        if (artifact) {
+                            GlassPopupItem(
+                                text = stringResource(R.string.history_action_share),
+                                onClick = {
+                                    glassMenu.dismiss()
+                                    onShare(record)
+                                },
+                            )
+                            GlassPopupItem(
+                                text = stringResource(R.string.dialog_export),
+                                onClick = {
+                                    glassMenu.dismiss()
+                                    onExport(record)
+                                },
+                            )
+                            GlassPopupItem(
+                                text = stringResource(R.string.history_action_copy_path),
+                                onClick = {
+                                    glassMenu.dismiss()
+                                    scope.launch {
+                                        clipboard.setClipEntry(
+                                            ClipEntry(ClipData.newPlainText("XPatch", record.apkPath)),
+                                        )
+                                    }
+                                    showMessage(artifactPathCopiedText)
+                                },
+                            )
+                        }
+                        GlassPopupItem(
+                            text = stringResource(R.string.history_action_delete_record),
+                            onClick = {
+                                glassMenu.dismiss()
+                                onDelete(record)
+                            },
+                        )
+                    }
+                }) {
                     Icon(
                         imageVector = Icons.Rounded.MoreVert,
                         contentDescription = stringResource(R.string.logs_more_actions_cd),
                         tint = secondary,
                         modifier = Modifier.size(IconSize.medium),
                     )
-                }
-                WindowListPopup(
-                    show = menuOpen,
-                    onDismissRequest = { menuOpen = false },
-                ) {
-                    ListPopupColumn {
-                        val items = buildList {
-                            if (artifact) {
-                                add(DropdownItem(stringResource(R.string.history_action_share)))
-                                add(DropdownItem(stringResource(R.string.dialog_export)))
-                                add(DropdownItem(stringResource(R.string.history_action_copy_path)))
-                            }
-                            add(DropdownItem(stringResource(R.string.history_action_delete_record)))
-                        }
-                        items.forEachIndexed { index, item ->
-                            DropdownImpl(
-                                item = item,
-                                optionSize = items.size,
-                                isSelected = false,
-                                index = index,
-                                onSelectedIndexChange = {
-                                    menuOpen = false
-                                    if (artifact) {
-                                        when (index) {
-                                            0 -> onShare(record)
-                                            1 -> onExport(record)
-                                            2 -> {
-                                                scope.launch {
-                                                    clipboard.setClipEntry(
-                                                        ClipEntry(ClipData.newPlainText("XPatch", record.apkPath)),
-                                                    )
-                                                }
-                                                showMessage(artifactPathCopiedText)
-                                            }
-                                            else -> onDelete(record)
-                                        }
-                                    } else {
-                                        onDelete(record)
-                                    }
-                                },
-                            )
-                        }
-                    }
                 }
             }
         }

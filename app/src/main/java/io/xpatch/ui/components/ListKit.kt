@@ -9,13 +9,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
-import top.yukonga.miuix.kmp.basic.DropdownImpl
-import top.yukonga.miuix.kmp.basic.ListPopupColumn
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.glass.GlassPopupItem
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowListPopup
 data class SortOption(val id: String, val label: String)
 
 @Composable
@@ -29,33 +28,28 @@ fun SortMenu(
     extra: (@Composable (dismiss: () -> Unit) -> Unit)? = null,
     trigger: @Composable (open: () -> Unit) -> Unit,
 ) {
-    var expanded by remember { mutableStateOf(false) }
-    Box(modifier) {
-        trigger { expanded = true }
-        WindowListPopup(
-            show = expanded,
-            onDismissRequest = { expanded = false },
-        ) {
-            ListPopupColumn {
-                options.forEachIndexed { index, option ->
+    val glassMenu = rememberGlassMenuController()
+    var menuBounds by remember { mutableStateOf(Rect.Zero) }
+    Box(modifier.glassMenuAnchor { menuBounds = it }) {
+        trigger {
+            glassMenu.show(menuBounds) {
+                options.forEach { option ->
                     val active = option.id == selectedId
-                    DropdownImpl(
+                    GlassPopupItem(
                         text = if (active) {
                             option.label + " " + (if (reversed) "↓" else "↑")
                         } else {
                             option.label
                         },
-                        optionSize = options.size,
-                        isSelected = active,
-                        index = index,
-                        onSelectedIndexChange = {
-                            expanded = false
+                        selected = active,
+                        onClick = {
+                            glassMenu.dismiss()
                             if (active) onReverse() else onSelect(option.id)
                         },
                     )
                 }
                 if (extra != null) {
-                    extra { expanded = false }
+                    extra { glassMenu.dismiss() }
                 }
             }
         }

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -19,8 +20,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text as MiuixText
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+private const val SwitchSettleDelayMs = 350L
+
 @Composable
 fun SwitchableEntryRow(
     icon: Drawable?,
@@ -36,6 +43,7 @@ fun SwitchableEntryRow(
     minHeight: Dp = 56.dp,
     onSwitchSettled: (() -> Unit)? = null,
 ) {
+    val scope = rememberCoroutineScope()
     val rowModifier = if (onClick != null) {
         modifier
             .fillMaxWidth()
@@ -96,10 +104,17 @@ fun SwitchableEntryRow(
             endExtra()
         }
         Spacer(Modifier.width(8.dp))
-        JellySwitch(
+        Switch(
             checked = checked,
-            onCheckedChange = onCheckedChange,
-            onSettled = onSwitchSettled,
+            onCheckedChange = { value ->
+                onCheckedChange(value)
+                if (onSwitchSettled != null) {
+                    scope.launch {
+                        delay(SwitchSettleDelayMs)
+                        onSwitchSettled()
+                    }
+                }
+            },
         )
     }
 }

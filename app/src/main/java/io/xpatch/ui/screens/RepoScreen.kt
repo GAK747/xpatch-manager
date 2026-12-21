@@ -40,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
@@ -73,6 +74,8 @@ import io.xpatch.ui.components.XpPrimaryButton
 import io.xpatch.ui.components.XpTag
 import io.xpatch.ui.components.centerInRoot
 import io.xpatch.ui.components.markdownItems
+import io.xpatch.ui.components.glassMenuAnchor
+import io.xpatch.ui.components.rememberGlassMenuController
 import io.xpatch.ui.components.rememberMarkdownBlocks
 import io.xpatch.ui.format.formatTime
 import io.xpatch.ui.format.formatVersion
@@ -90,6 +93,7 @@ import io.xpatch.ui.theme.Space
 import io.xpatch.ui.theme.StrokeWidth
 import io.xpatch.ui.theme.adaptiveDialogListHeight
 import io.xpatch.ui.theme.xpShape
+import io.xpatch.ui.util.LocalTopBarPadding
 import io.xpatch.ui.util.rememberListBottomPadding
 import io.xpatch.ui.util.rememberPageScrollState
 import io.xpatch.ui.util.rememberShowMessage
@@ -101,14 +105,12 @@ import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card as MiuixCard
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
-import top.yukonga.miuix.kmp.basic.DropdownImpl
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.ListPopupColumn
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton as MiuixTextButton
+import top.yukonga.miuix.kmp.glass.GlassPopupItem
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowListPopup
 private const val SCOPE_SYSTEM = "system"
 private const val SCOPE_FRAMEWORK = "android"
 
@@ -282,7 +284,8 @@ internal fun RepoPageScreen(
     var broadSearch by rememberSaveable { mutableStateOf(false) }
     var sort by rememberSaveable { mutableIntStateOf(0) }
     var descending by rememberSaveable { mutableStateOf(false) }
-    var sortMenu by remember { mutableStateOf(false) }
+    val glassMenu = rememberGlassMenuController()
+    var sortMenuBounds by remember { mutableStateOf(Rect.Zero) }
     var chip89 by rememberSaveable { mutableStateOf(false) }
     var chip100 by rememberSaveable { mutableStateOf(false) }
     var chipLsp by rememberSaveable { mutableStateOf(false) }
@@ -325,7 +328,7 @@ internal fun RepoPageScreen(
         authorFilter != null || scopeTarget != null || broadSearch
     val sortActive = sort != 0 || descending
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().padding(top = LocalTopBarPadding.current)) {
         Row(
             Modifier
                 .fillMaxWidth()
@@ -360,9 +363,27 @@ internal fun RepoPageScreen(
                     },
                 )
             }
-            Box {
+            Box(Modifier.glassMenuAnchor { sortMenuBounds = it }) {
                 IconButton(
-                    onClick = { sortMenu = true },
+                    onClick = {
+                        glassMenu.show(sortMenuBounds) {
+                            RepoSortLabelRes.forEachIndexed { index, labelRes ->
+                                GlassPopupItem(
+                                    text = stringResource(labelRes),
+                                    selected = index == sort,
+                                    onClick = {
+                                        glassMenu.dismiss()
+                                        sort = index
+                                    },
+                                )
+                            }
+                            GlassPopupItem(
+                                text = stringResource(R.string.repo_sort_descending),
+                                selected = descending,
+                                onClick = { descending = !descending },
+                            )
+                        }
+                    },
                     backgroundColor = if (sortActive) {
                         MiuixTheme.colorScheme.primaryContainer
                     } else {
@@ -380,33 +401,6 @@ internal fun RepoPageScreen(
                             MiuixTheme.colorScheme.onSurfaceVariantActions
                         },
                     )
-                }
-                WindowListPopup(
-                    show = sortMenu,
-                    onDismissRequest = { sortMenu = false },
-                ) {
-                    ListPopupColumn {
-                        RepoSortLabelRes.forEachIndexed { index, labelRes ->
-                            val label = stringResource(labelRes)
-                            DropdownImpl(
-                                text = label,
-                                optionSize = RepoSortLabelRes.size + 1,
-                                isSelected = index == sort,
-                                index = index,
-                                onSelectedIndexChange = {
-                                    sort = index
-                                    sortMenu = false
-                                },
-                            )
-                        }
-                        DropdownImpl(
-                            text = stringResource(R.string.repo_sort_descending),
-                            optionSize = RepoSortLabelRes.size + 1,
-                            isSelected = descending,
-                            index = RepoSortLabelRes.size,
-                            onSelectedIndexChange = { descending = !descending },
-                        )
-                    }
                 }
             }
         }
@@ -444,6 +438,7 @@ internal fun RepoPageScreen(
             refreshing = busy,
             onRefresh = onRefresh,
             modifier = Modifier.fillMaxSize(),
+            topPadding = 0.dp,
         ) {
             LazyColumn(
                 state = rememberPageScrollState(),
@@ -942,7 +937,7 @@ internal fun DownloadsScreen(
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().padding(top = LocalTopBarPadding.current)) {
         Row(
             Modifier
                 .fillMaxWidth()
@@ -1108,7 +1103,7 @@ internal fun RepoDetailScreen(
         )
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().padding(top = LocalTopBarPadding.current)) {
         LazyColumn(
             modifier = Modifier
                 .weight(1f)

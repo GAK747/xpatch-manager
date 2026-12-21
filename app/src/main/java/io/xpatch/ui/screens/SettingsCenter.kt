@@ -1,12 +1,15 @@
 package io.xpatch.ui.screens
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import io.xpatch.data.ColorPickerStyle
 import io.xpatch.data.LiquidGlassLevel
 import io.xpatch.data.ManagerServices
 import io.xpatch.data.ManagerSettings
+import io.xpatch.data.PaletteStyle
 import io.xpatch.data.SignatureStore
 import io.xpatch.data.SoftwareSource
 import io.xpatch.data.ThemeColor
+import io.xpatch.data.ThemeColorSpec
 import io.xpatch.patch.PatchLog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -76,14 +79,29 @@ internal class SettingsCenter(
         update { it.copy(customSeed = seed) }
     }
 
-    fun setMonet(enabled: Boolean) {
-        store.setMonet(enabled)
-        update { it.copy(monet = enabled) }
+    fun setUseDynamicColor(enabled: Boolean) {
+        store.setUseDynamicColor(enabled)
+        update { it.copy(useDynamicColor = enabled) }
     }
 
-    fun setPaletteStyle(style: Int) {
+    fun setUseMonet(enabled: Boolean) {
+        store.setUseMonet(enabled)
+        update { it.copy(useMonet = enabled) }
+    }
+
+    fun setPaletteStyle(style: PaletteStyle) {
         store.setPaletteStyle(style)
         update { it.copy(paletteStyle = style) }
+    }
+
+    fun setColorSpec(spec: ThemeColorSpec) {
+        store.setColorSpec(spec)
+        update { it.copy(colorSpec = spec) }
+    }
+
+    fun setColorPickerStyle(style: ColorPickerStyle) {
+        store.setColorPickerStyle(style)
+        update { it.copy(colorPickerStyle = style) }
     }
 
     fun setOledDark(enabled: Boolean) {
@@ -91,9 +109,9 @@ internal class SettingsCenter(
         update { it.copy(oledDark = enabled) }
     }
 
-    fun setShowSystemApps(show: Boolean) {
-        store.setShowSystemApps(show)
-        update { it.copy(showSystemApps = show) }
+    fun setUseBlur(enabled: Boolean) {
+        store.setUseBlur(enabled)
+        update { it.copy(useBlur = enabled) }
     }
 
     fun setBottomBarStyle(style: Int) {
@@ -104,6 +122,11 @@ internal class SettingsCenter(
     fun setLiquidGlassLevel(level: LiquidGlassLevel) {
         store.setLiquidGlassLevel(level)
         update { it.copy(liquidGlassLevel = level) }
+    }
+
+    fun setShowSystemApps(show: Boolean) {
+        store.setShowSystemApps(show)
+        update { it.copy(showSystemApps = show) }
     }
 
     fun setInstallerPackage(packageName: String) {

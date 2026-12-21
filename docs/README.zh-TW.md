@@ -26,14 +26,14 @@ Xposed 風格的模組：將模組入口注入目標應用，並在內核啟動�
 
 | | |
 |---|---|
-| **免 Root** | 注入發生於重打包後的應用內，不依賴任何提權元件；可選用 Shizuku 作為安裝通道 |
+| **免 Root** | 注入於重打包後的應用內，不依賴任何提權元件 |
 | **基於 LSPlant** | ART Hook 由 LSPlant 提供，內聯 Hook 由 Dobby 提供；原生層以 C++ 撰寫，於兩者之上實作注入、過簽與模組載入 |
 | **原位注入** | 只改寫受影響的 zip 條目，不重建整個 APK，產物大小與原包接近 |
-| **覆蓋安裝** | 剝離 XPatch 自身的舊注入層，重新簽名後直接覆蓋安裝 |
+| **防冗餘注入** | 每次打包時自動剝離 XPatch 自身的舊注入層 |
 | **完整模組能力** | Java / Native 方法 Hook、deopt、模組自帶原生庫與資源 |
 | **模組 API 分級** | 依模組的 API 形態自動切換 Legacy 與 libxposed 封裝層 |
 | **多程序安全** | 主程序與子程序並行初始化互不干擾 |
-| **可驗證** | 內建 ART 離線校驗探針，安裝前即可確認產物可被系統接受 |
+| **崩潰捕獲** | 擷取 Java 例外、native 訊號、ANR、行程結束與啟動失敗，可在管理器中檢視與匯出 |
 
 ## 架構
 
@@ -51,22 +51,20 @@ Xposed 風格的模組：將模組入口注入目標應用，並在內核啟動�
 | Android | 10 – 17 |
 | ABI | arm64-v8a / armeabi-v7a / x86_64 / x86 |
 | 模組 API | Legacy Xposed API · Modern API (libxposed) |
-| 安裝通道 | 一般安裝 · Shizuku |
 
 ## 快速開始
 
 1. 安裝管理器（Manager）APK；
 2. 選擇目標應用，視需要設定模組作用域（Scope）；
-3. 注入並安裝 —— 曾被 XPatch 注入過的應用會自動剝離舊層後重新簽名覆蓋。
+3. 注入並安裝 —— 曾被 XPatch 注入過的應用會自動剝離舊層後重新簽名覆蓋
 
 ## 建置
 
 ```powershell
 ./gradlew.bat :app:assembleRelease
-./gradlew.bat :app:testReleaseUnitTest
 ```
 
-需要 Android SDK、NDK、CMake/Ninja 與 JDK 21。Gradle 用倉庫內建的 wrapper（9.7.1）。發佈包需要 `XP_RELEASE_*` 簽名設定。詳見 [`build.md`](build.md)。
+需要 Android SDK、NDK、CMake/Ninja 與 JDK 21。Gradle 可以用倉庫內建的 wrapper（9.7.1）。詳見 [`build.md`](build.md)。
 
 ## 參與貢獻
 

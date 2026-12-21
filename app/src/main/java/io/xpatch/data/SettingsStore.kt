@@ -14,21 +14,41 @@ enum class ThemeColor(
     val labelRes: Int,
     val seed: Long,
 ) {
-    GREEN("green", R.string.theme_color_green, 0xFF4CAF50),
-    TEAL("teal", R.string.theme_color_teal, 0xFF009688),
-    BLUE("blue", R.string.theme_color_blue, 0xFF2196F3),
-    INDIGO("indigo", R.string.theme_color_indigo, 0xFF3F51B5),
-    VIOLET("violet", R.string.theme_color_violet, 0xFF6750A4),
-    PINK("pink", R.string.theme_color_pink, 0xFFE91E63),
-    YELLOW("yellow", R.string.theme_color_yellow, 0xFFFFEB3B),
-    ORANGE("orange", R.string.theme_color_orange, 0xFFFF9800),
-    DEEP_ORANGE("deep_orange", R.string.theme_color_deep_orange, 0xFFFF5722),
+    DEFAULT("default", R.string.theme_color_default, 0xFF4A672D),
+    PINK("pink", R.string.theme_color_pink, 0xFFB94073),
+    RED("red", R.string.theme_color_red, 0xFFBA1A1A),
+    ORANGE("orange", R.string.theme_color_orange, 0xFF944A00),
+    AMBER("amber", R.string.theme_color_amber, 0xFF8C5300),
+    YELLOW("yellow", R.string.theme_color_yellow, 0xFF795900),
+    LIME("lime", R.string.theme_color_lime, 0xFF5E6400),
+    GREEN("green", R.string.theme_color_green, 0xFF006D39),
+    CYAN("cyan", R.string.theme_color_cyan, 0xFF006A64),
+    TEAL("teal", R.string.theme_color_teal, 0xFF006874),
+    LIGHT_BLUE("light_blue", R.string.theme_color_light_blue, 0xFF00639B),
+    BLUE("blue", R.string.theme_color_blue, 0xFF335BBC),
+    INDIGO("indigo", R.string.theme_color_indigo, 0xFF5355A9),
+    PURPLE("purple", R.string.theme_color_purple, 0xFF6750A4),
+    DEEP_PURPLE("deep_purple", R.string.theme_color_deep_purple, 0xFF7E42A4),
+    BLUE_GREY("blue_grey", R.string.theme_color_blue_grey, 0xFF575D7E),
+    BROWN("brown", R.string.theme_color_brown, 0xFF7D524A),
+    GREY("grey", R.string.theme_color_grey, 0xFF5F6162),
     ;
 
     companion object {
-        fun of(key: String): ThemeColor = entries.firstOrNull { it.key == key } ?: GREEN
+        fun of(key: String): ThemeColor = entries.firstOrNull { it.key == key } ?: DEFAULT
 
         fun seedOf(key: String): Long = of(key).seed
+    }
+}
+
+enum class ThemeColorSpec(val key: String, val labelRes: Int) {
+    SPEC_2021("spec_2021", R.string.color_spec_2021),
+    SPEC_2025("spec_2025", R.string.color_spec_2025),
+    SPEC_2026("spec_2026", R.string.color_spec_2026),
+    ;
+
+    companion object {
+        fun of(key: String): ThemeColorSpec = entries.firstOrNull { it.key == key } ?: SPEC_2025
     }
 }
 
@@ -41,6 +61,47 @@ enum class LiquidGlassLevel(val index: Int, val labelRes: Int) {
     companion object {
         fun of(index: Int): LiquidGlassLevel =
             entries.firstOrNull { it.index == index } ?: ENHANCED
+    }
+}
+
+enum class ColorPickerStyle(val key: String, val labelRes: Int) {
+    HSV("hsv", R.string.color_picker_style_hsv),
+    OKHSV("okhsv", R.string.color_picker_style_okhsv),
+    OKLAB("oklab", R.string.color_picker_style_oklab),
+    OKLCH("oklch", R.string.color_picker_style_oklch),
+    ;
+
+    companion object {
+        fun of(key: String): ColorPickerStyle = entries.firstOrNull { it.key == key } ?: HSV
+    }
+}
+
+enum class PaletteStyle(val key: String, val labelRes: Int) {
+    TONAL_SPOT("tonal_spot", R.string.palette_tonal_spot),
+    NEUTRAL("neutral", R.string.palette_neutral),
+    VIBRANT("vibrant", R.string.palette_vibrant),
+    EXPRESSIVE("expressive", R.string.palette_expressive),
+    RAINBOW("rainbow", R.string.palette_rainbow),
+    FRUIT_SALAD("fruit_salad", R.string.palette_fruit_salad),
+    MONOCHROME("monochrome", R.string.palette_monochrome),
+    FIDELITY("fidelity", R.string.palette_fidelity),
+    CONTENT("content", R.string.palette_content),
+    CMF("cmf", R.string.palette_cmf),
+    ;
+
+    val supportedSpecs: List<ThemeColorSpec>
+        get() = when (this) {
+            TONAL_SPOT, NEUTRAL, VIBRANT, EXPRESSIVE ->
+                listOf(ThemeColorSpec.SPEC_2021, ThemeColorSpec.SPEC_2025)
+            CMF -> listOf(ThemeColorSpec.SPEC_2026)
+            else -> listOf(ThemeColorSpec.SPEC_2021)
+        }
+
+    fun effectiveSpec(preferred: ThemeColorSpec): ThemeColorSpec =
+        preferred.takeIf { it in supportedSpecs } ?: supportedSpecs.last()
+
+    companion object {
+        fun of(key: String): PaletteStyle = entries.firstOrNull { it.key == key } ?: TONAL_SPOT
     }
 }
 
@@ -57,18 +118,22 @@ enum class SoftwareSource(val key: String, val labelRes: Int) {
 
 data class ManagerSettings(
     val themeMode: Int,
-    val themeColor: ThemeColor = ThemeColor.GREEN,
+    val themeColor: ThemeColor = ThemeColor.DEFAULT,
     val customSeed: Long = 0L,
-    val monet: Boolean = true,
-    val paletteStyle: Int = SettingsStore.PALETTE_TONAL_SPOT,
+    val useDynamicColor: Boolean = true,
+    val useMonet: Boolean = true,
+    val paletteStyle: PaletteStyle = PaletteStyle.TONAL_SPOT,
+    val colorSpec: ThemeColorSpec = ThemeColorSpec.SPEC_2025,
+    val colorPickerStyle: ColorPickerStyle = ColorPickerStyle.HSV,
     val oledDark: Boolean = false,
+    val useBlur: Boolean = true,
+    val bottomBarStyle: Int = SettingsStore.BOTTOM_BAR_STANDARD,
+    val liquidGlassLevel: LiquidGlassLevel = LiquidGlassLevel.ENHANCED,
     val signatureBypassLevel: Int,
     val hookCore: HookCore,
     val showSystemApps: Boolean,
     val injectSignature: Boolean,
     val fileProvider: Boolean = false,
-    val bottomBarStyle: Int = SettingsStore.BOTTOM_BAR_STANDARD,
-    val liquidGlassLevel: LiquidGlassLevel = LiquidGlassLevel.ENHANCED,
     val exportTreeUri: String = "",
     val exportTreeLabel: String = "",
     val patchHistoryLimit: Int = SettingsStore.HISTORY_LIMIT_DEFAULT,
@@ -100,28 +165,35 @@ class SettingsStore(context: Context) {
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     init {
-        prefs.edit().remove("dynamic_color").remove("ui_style").apply()
+        prefs.edit()
+            .remove("dynamic_color")
+            .remove("ui_style")
+            .remove("theme_palette_style")
+            .remove("theme_monet")
+            .remove("theme_use_color")
+            .apply()
     }
 
     fun load(): ManagerSettings = ManagerSettings(
         themeMode = prefs.getInt(KEY_THEME, THEME_SYSTEM).coerceIn(THEME_SYSTEM, THEME_DARK),
         themeColor = ThemeColor.of(prefs.getString(KEY_THEME_COLOR, "").orEmpty()),
         customSeed = prefs.getLong(KEY_CUSTOM_SEED, 0L),
-        monet = prefs.getBoolean(KEY_MONET, true),
-        paletteStyle = prefs.getInt(KEY_PALETTE_STYLE, PALETTE_TONAL_SPOT)
-            .takeIf { style -> PALETTE_OPTIONS.any { it.first == style } } ?: PALETTE_TONAL_SPOT,
+        useDynamicColor = prefs.getBoolean(KEY_USE_DYNAMIC_COLOR, true),
+        useMonet = prefs.getBoolean(KEY_USE_MONET, true),
+        paletteStyle = PaletteStyle.of(prefs.getString(KEY_PALETTE_STYLE, "").orEmpty()),
+        colorSpec = ThemeColorSpec.of(prefs.getString(KEY_COLOR_SPEC, "").orEmpty()),
+        colorPickerStyle = ColorPickerStyle.of(prefs.getString(KEY_COLOR_PICKER_STYLE, "").orEmpty()),
         oledDark = prefs.getBoolean(KEY_OLED_DARK, false),
+        useBlur = prefs.getBoolean(KEY_USE_BLUR, true),
+        bottomBarStyle = prefs.getInt(KEY_BOTTOM_BAR, BOTTOM_BAR_STANDARD)
+            .coerceIn(BOTTOM_BAR_STANDARD, BOTTOM_BAR_LIQUID),
+        liquidGlassLevel = LiquidGlassLevel.of(prefs.getInt(KEY_LIQUID_GLASS, LIQUID_GLASS_ENHANCED)),
         signatureBypassLevel = prefs.getInt(KEY_BYPASS_LEVEL, 3),
         hookCore = HookCore.entries.firstOrNull { it.index == prefs.getInt(KEY_HOOK_CORE, 0) }
             ?: HookCore.XPLANT,
         showSystemApps = prefs.getBoolean(KEY_SHOW_SYSTEM, false),
         injectSignature = prefs.getBoolean(KEY_INJECT_SIGNATURE, true),
         fileProvider = prefs.getBoolean(KEY_FILE_PROVIDER, false),
-        bottomBarStyle = prefs.getInt(KEY_BOTTOM_BAR, SettingsStore.BOTTOM_BAR_STANDARD)
-            .coerceIn(SettingsStore.BOTTOM_BAR_STANDARD, SettingsStore.BOTTOM_BAR_LIQUID),
-        liquidGlassLevel = LiquidGlassLevel.of(
-            prefs.getInt(KEY_LIQUID_GLASS, SettingsStore.LIQUID_GLASS_ENHANCED),
-        ),
         exportTreeUri = prefs.getString(KEY_EXPORT_TREE, "").orEmpty(),
         exportTreeLabel = prefs.getString(KEY_EXPORT_LABEL, "").orEmpty(),
         patchHistoryLimit = prefs.getInt(KEY_HISTORY_LIMIT, HISTORY_LIMIT_DEFAULT)
@@ -165,12 +237,31 @@ class SettingsStore(context: Context) {
     fun setCustomSeed(seed: Long) =
         prefs.edit().putLong(KEY_CUSTOM_SEED, seed and 0xFFFFFFFFL).apply()
 
-    fun setMonet(enabled: Boolean) = prefs.edit().putBoolean(KEY_MONET, enabled).apply()
+    fun setUseDynamicColor(enabled: Boolean) =
+        prefs.edit().putBoolean(KEY_USE_DYNAMIC_COLOR, enabled).apply()
 
-    fun setPaletteStyle(style: Int) = prefs.edit().putInt(KEY_PALETTE_STYLE, style).apply()
+    fun setUseMonet(enabled: Boolean) = prefs.edit().putBoolean(KEY_USE_MONET, enabled).apply()
+
+    fun setPaletteStyle(style: PaletteStyle) =
+        prefs.edit().putString(KEY_PALETTE_STYLE, style.key).apply()
+
+    fun setColorSpec(spec: ThemeColorSpec) =
+        prefs.edit().putString(KEY_COLOR_SPEC, spec.key).apply()
+
+    fun setColorPickerStyle(style: ColorPickerStyle) =
+        prefs.edit().putString(KEY_COLOR_PICKER_STYLE, style.key).apply()
 
     fun setOledDark(enabled: Boolean) =
         prefs.edit().putBoolean(KEY_OLED_DARK, enabled).apply()
+
+    fun setUseBlur(enabled: Boolean) =
+        prefs.edit().putBoolean(KEY_USE_BLUR, enabled).apply()
+
+    fun setBottomBarStyle(style: Int) =
+        prefs.edit().putInt(KEY_BOTTOM_BAR, style).apply()
+
+    fun setLiquidGlassLevel(level: LiquidGlassLevel) =
+        prefs.edit().putInt(KEY_LIQUID_GLASS, level.index).apply()
 
     fun setSignatureBypassLevel(level: Int) =
         prefs.edit().putInt(KEY_BYPASS_LEVEL, level).apply()
@@ -184,12 +275,6 @@ class SettingsStore(context: Context) {
 
     fun setFileProvider(enabled: Boolean) =
         prefs.edit().putBoolean(KEY_FILE_PROVIDER, enabled).apply()
-
-    fun setBottomBarStyle(style: Int) =
-        prefs.edit().putInt(KEY_BOTTOM_BAR, style).apply()
-
-    fun setLiquidGlassLevel(level: LiquidGlassLevel) =
-        prefs.edit().putInt(KEY_LIQUID_GLASS, level.index).apply()
 
     fun setExportTree(uri: String, label: String) =
         prefs.edit().putString(KEY_EXPORT_TREE, uri).putString(KEY_EXPORT_LABEL, label).apply()
@@ -331,16 +416,20 @@ class SettingsStore(context: Context) {
         private const val KEY_THEME = "theme_mode"
         private const val KEY_THEME_COLOR = "theme_color"
         private const val KEY_CUSTOM_SEED = "theme_custom_seed"
-        private const val KEY_MONET = "theme_monet"
-        private const val KEY_PALETTE_STYLE = "theme_palette_style"
+        private const val KEY_USE_DYNAMIC_COLOR = "theme_use_dynamic_color"
+        private const val KEY_USE_MONET = "theme_use_monet"
+        private const val KEY_PALETTE_STYLE = "theme_palette"
+        private const val KEY_COLOR_SPEC = "theme_color_spec"
+        private const val KEY_COLOR_PICKER_STYLE = "theme_color_picker_style"
         private const val KEY_OLED_DARK = "oled_dark"
+        private const val KEY_USE_BLUR = "ui_use_blur"
+        private const val KEY_BOTTOM_BAR = "bottom_bar_style"
+        private const val KEY_LIQUID_GLASS = "liquid_glass_level"
         private const val KEY_BYPASS_LEVEL = "bypass_level"
         private const val KEY_HOOK_CORE = "hook_core"
         private const val KEY_SHOW_SYSTEM = "show_system"
         private const val KEY_INJECT_SIGNATURE = "inject_signature"
         private const val KEY_FILE_PROVIDER = "file_provider"
-        private const val KEY_BOTTOM_BAR = "bottom_bar_style"
-        private const val KEY_LIQUID_GLASS = "liquid_glass_level"
         private const val KEY_EXPORT_TREE = "export_tree_uri"
         private const val KEY_EXPORT_LABEL = "export_tree_label"
         private const val KEY_HISTORY_LIMIT = "patch_history_limit"
@@ -374,30 +463,5 @@ class SettingsStore(context: Context) {
         const val LIQUID_GLASS_STANDARD = 0
         const val LIQUID_GLASS_ENHANCED = 1
         const val LIQUID_GLASS_HIGH_TRANSPARENCY = 2
-
-        const val PALETTE_TONAL_SPOT = 0
-        const val PALETTE_VIBRANT = 1
-        const val PALETTE_EXPRESSIVE = 2
-        const val PALETTE_NEUTRAL = 3
-        const val PALETTE_FIDELITY = 4
-        const val PALETTE_RAINBOW = 5
-        const val PALETTE_FRUIT_SALAD = 6
-        const val PALETTE_MONOCHROME = 7
-        const val PALETTE_CONTENT = 8
-
-        val PALETTE_OPTIONS: List<Pair<Int, Int>> = listOf(
-            PALETTE_TONAL_SPOT to R.string.palette_tonal_spot,
-            PALETTE_VIBRANT to R.string.palette_vibrant,
-            PALETTE_EXPRESSIVE to R.string.palette_expressive,
-            PALETTE_NEUTRAL to R.string.palette_neutral,
-            PALETTE_FIDELITY to R.string.palette_fidelity,
-            PALETTE_RAINBOW to R.string.palette_rainbow,
-            PALETTE_FRUIT_SALAD to R.string.palette_fruit_salad,
-            PALETTE_MONOCHROME to R.string.palette_monochrome,
-            PALETTE_CONTENT to R.string.palette_content,
-        )
-
-        fun paletteLabelRes(index: Int): Int =
-            PALETTE_OPTIONS.firstOrNull { it.first == index }?.second ?: PALETTE_OPTIONS[0].second
     }
 }

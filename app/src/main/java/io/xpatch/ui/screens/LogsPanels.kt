@@ -392,7 +392,7 @@ internal data class ClearScope(
 internal fun clearScope(context: Context, usage: CrashCatalog.Usage): ClearScope = ClearScope(
     listOf(
         context.getString(R.string.logspanel_clear_scope_summary, countText(usage.count), countText(usage.ownCount), countText(usage.hostCount)),
-        context.getString(R.string.logspanel_clear_scope_shizuku_note),
+        context.getString(R.string.logs_private_dir_needs_shizuku),
         context.getString(R.string.logspanel_clear_scope_irreversible_note),
     ),
 )

@@ -38,6 +38,7 @@ import io.xpatch.ui.theme.RowMetrics
 import io.xpatch.ui.theme.ShapeTokens
 import io.xpatch.ui.theme.Space
 import io.xpatch.ui.theme.xpShape
+import io.xpatch.ui.util.LocalTopBarPadding
 import io.xpatch.ui.util.rememberListBottomPadding
 import top.yukonga.miuix.kmp.basic.Card as MiuixCard
 import top.yukonga.miuix.kmp.basic.Icon
@@ -52,7 +53,7 @@ internal fun AcknowledgementsScreen(modifier: Modifier = Modifier) {
         contentPadding = PaddingValues(
             start = PagePad.gutter,
             end = PagePad.gutter,
-            top = Space.s,
+            top = LocalTopBarPadding.current + Space.s,
             bottom = rememberListBottomPadding(false),
         ),
         verticalArrangement = Arrangement.spacedBy(Space.m),

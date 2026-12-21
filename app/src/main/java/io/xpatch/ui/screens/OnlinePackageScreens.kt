@@ -41,7 +41,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
@@ -71,6 +74,7 @@ import io.xpatch.ui.theme.AnimationQuality
 import io.xpatch.ui.theme.ControlHeight
 import io.xpatch.ui.theme.IconSize
 import io.xpatch.ui.theme.LocalAnimationQuality
+import io.xpatch.ui.theme.LocalXpDark
 import io.xpatch.ui.theme.Motion
 import io.xpatch.ui.theme.PagePad
 import io.xpatch.ui.theme.Radius
@@ -84,15 +88,16 @@ import io.xpatch.ui.util.rememberShowMessage
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card as MiuixCard
-import top.yukonga.miuix.kmp.basic.DropdownImpl
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
-import top.yukonga.miuix.kmp.basic.ListPopupColumn
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton as MiuixTextButton
 import top.yukonga.miuix.kmp.basic.TextField as MiuixTextField
+import top.yukonga.miuix.kmp.glass.GlassDropdownPopup
+import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
+import top.yukonga.miuix.kmp.glass.GlassPopupItem
+import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowListPopup
 
 internal data class OnlinePrompt(
     val app: OnlinePackageStore.OnlineApp,
@@ -127,6 +132,7 @@ internal fun OnlinePromptDialog(
     }
     var query by remember(prompt.app.packageName) { mutableStateOf("") }
     var sourceMenu by remember(prompt.app.packageName) { mutableStateOf(false) }
+    var sourceBounds by remember(prompt.app.packageName) { mutableStateOf(Rect.Zero) }
     val filtered = remember(prompt.versions, query) {
         if (query.isBlank()) {
             prompt.versions
@@ -179,7 +185,8 @@ internal fun OnlinePromptDialog(
                         indication = null,
                         role = Role.Button,
                         onClick = { sourceMenu = true },
-                    ),
+                    )
+                    .onGloballyPositioned { sourceBounds = it.boundsInWindow() },
                 contentAlignment = Alignment.Center,
             ) {
                 Row(
@@ -206,25 +213,24 @@ internal fun OnlinePromptDialog(
                         modifier = Modifier.size(IconSize.small),
                     )
                 }
-                WindowListPopup(
+                GlassDropdownPopup(
                     show = sourceMenu,
                     onDismissRequest = { sourceMenu = false },
+                    anchorBounds = sourceBounds,
+                    backdrop = null,
+                    visuals = GlassPopupDefaults.visuals(style = GlassDefaults.style(LocalXpDark.current)),
                 ) {
-                    ListPopupColumn {
-                        val sources = SoftwareSource.entries
-                        val activeIndex = sources.indexOf(source)
-                        sources.forEachIndexed { index, entry ->
-                            DropdownImpl(
-                                text = stringResource(entry.labelRes),
-                                optionSize = sources.size,
-                                isSelected = index == activeIndex,
-                                index = index,
-                                onSelectedIndexChange = {
-                                    sourceMenu = false
-                                    onSourceChange(entry)
-                                },
-                            )
-                        }
+                    val sources = SoftwareSource.entries
+                    val activeIndex = sources.indexOf(source)
+                    sources.forEachIndexed { index, entry ->
+                        GlassPopupItem(
+                            text = stringResource(entry.labelRes),
+                            selected = index == activeIndex,
+                            onClick = {
+                                sourceMenu = false
+                                onSourceChange(entry)
+                            },
+                        )
                     }
                 }
             }
@@ -421,8 +427,9 @@ internal fun OriginalsPanel(
     onOpen: (OnlinePackageStore.OnlineEntry) -> Unit,
     onDelete: (OnlinePackageStore.OnlineEntry) -> Unit,
     error: String? = null,
+    modifier: Modifier = Modifier,
 ) {
-    Column(Modifier.fillMaxSize()) {
+    Column(modifier.fillMaxSize()) {
         Row(
             Modifier
                 .fillMaxWidth()
