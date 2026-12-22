@@ -276,7 +276,6 @@ fun MainScaffold(
     var scopeSort by remember { mutableIntStateOf(0) }
     var scopeReversed by remember { mutableStateOf(false) }
     val includeSystem = catalogState.includeSystem
-    val glassMenu = rememberGlassMenuController()
     var addMenuBounds by remember { mutableStateOf(Rect.Zero) }
     val patchState by patchCenter.state.collectAsState()
     val busyText = patchState.busyText
@@ -1604,6 +1603,7 @@ fun MainScaffold(
         LocalOs4Backdrop provides glassBackdrop,
         LocalGlassMenuHost provides glassMenuHost,
     ) {
+        val glassMenu = rememberGlassMenuController()
     Box(Modifier.fillMaxSize()) {
     MiuixScaffold(
         modifier = flight?.overlay ?: Modifier,
