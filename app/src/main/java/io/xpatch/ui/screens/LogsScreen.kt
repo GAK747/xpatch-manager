@@ -59,6 +59,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -126,6 +127,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.collect
 import top.yukonga.miuix.kmp.basic.Button as MiuixButton
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card as MiuixCard
@@ -165,6 +167,7 @@ internal fun LogsScreen(
     viewUser: Int = 0,
     onViewUserChange: (Int) -> Unit = {},
     fullSearchStore: RuntimeLogStore? = null,
+    onOpenLogSettings: () -> Unit,
 ) {
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
@@ -377,6 +380,7 @@ internal fun LogsScreen(
                 else crashes.isNotEmpty(),
                 onTabChange = { state.tab = it },
                 onOpenFilter = { filterOpen = true },
+                onOpenLogSettings = onOpenLogSettings,
                 onExport = { option ->
                     scope.launch {
                         if (option.archive != null) {
@@ -687,6 +691,7 @@ private fun LogsTopBar(
     canClear: Boolean,
     onTabChange: (LogsTab) -> Unit,
     onOpenFilter: () -> Unit,
+    onOpenLogSettings: () -> Unit,
     onExport: (LogExportOption) -> Unit,
     onOpenEnvDiag: () -> Unit,
     onClear: () -> Unit,
@@ -731,6 +736,13 @@ private fun LogsTopBar(
                                 },
                             )
                         }
+                        GlassPopupItem(
+                            text = stringResource(R.string.logs_settings_title),
+                            onClick = {
+                                glassMenu.dismiss()
+                                onOpenLogSettings()
+                            },
+                        )
                         GlassPopupItem(
                             text = stringResource(R.string.logs_env_diag_title),
                             onClick = {
@@ -1100,7 +1112,6 @@ internal fun LoadMoreFooter(
     loadingMore: Boolean,
     hasMore: Boolean,
     pendingFiles: Int,
-    onLoadMore: () -> Unit,
 ) {
     Row(
         Modifier
@@ -1120,15 +1131,15 @@ internal fun LoadMoreFooter(
                 )
             }
 
-            hasMore -> MiuixTextButton(
-                text = stringResource(R.string.logs_load_remaining, countText(pendingFiles)),
-                onClick = onLoadMore,
-                colors = ButtonDefaults.textButtonColors(
-                    color = Color.Transparent,
-                    textColor = MiuixTheme.colorScheme.primary,
-                ),
-                textStyle = MiuixTheme.textStyles.footnote1.tabularNumbers(),
-            )
+            hasMore -> {
+                CircularProgressIndicator(Modifier.size(Space.m), strokeWidth = IconSize.stroke)
+                Spacer(Modifier.width(Space.s))
+                Text(
+                    stringResource(R.string.logs_load_remaining, countText(pendingFiles)),
+                    style = MiuixTheme.textStyles.footnote2.tabularNumbers(),
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+            }
 
             else -> Text(
                 stringResource(R.string.logs_all_loaded),
@@ -1188,6 +1199,15 @@ private fun RuntimeLogList(
     ) {
         Box(Modifier.fillMaxSize()) {
             val bottom = rememberListBottomPadding(true)
+            LaunchedEffect(listState, runtime.hasMore, runtime.loadingMore, runtime.loading, runtime.entries.size) {
+                snapshotFlow {
+                    val info = listState.layoutInfo
+                    info.totalItemsCount > 0 &&
+                        (info.visibleItemsInfo.lastOrNull()?.index ?: -1) >= info.totalItemsCount - 3
+                }.collect { nearEnd ->
+                    if (nearEnd && runtime.hasMore && !runtime.loadingMore && !runtime.loading) onLoadMore()
+                }
+            }
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize().padding(bottom = if (scrollingHeader != null) bottom else 0.dp),
@@ -1279,7 +1299,6 @@ private fun RuntimeLogList(
                             loadingMore = runtime.loadingMore,
                             hasMore = runtime.pendingFiles > 0,
                             pendingFiles = runtime.pendingFiles,
-                            onLoadMore = onLoadMore,
                         )
                     }
                 }

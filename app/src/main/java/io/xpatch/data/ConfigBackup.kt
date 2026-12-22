@@ -27,6 +27,13 @@ class ConfigBackup(private val context: Context) {
             put("liquidGlassLevel", settings.liquidGlassLevel.index)
             put("showSystemApps", settings.showSystemApps)
             put("patchLogLevel", settings.patchLogLevel)
+            put("logEnabled", settings.logEnabled)
+            put("logLevelFilter", settings.logLevelFilter.index)
+            put("logFileSizeLimitMb", settings.logFileSizeLimitMb)
+            put("logLimitMode", settings.logLimitMode.index)
+            put("logTotalSizeLimitMb", settings.logTotalSizeLimitMb)
+            put("logEntryLimit", settings.logEntryLimit)
+            put("logFileCountLimit", settings.logFileCountLimit)
             put("bypassLevel", settings.signatureBypassLevel)
             put("hookCore", settings.hookCore.index)
             put("injectSignature", settings.injectSignature)
@@ -108,6 +115,34 @@ class ConfigBackup(private val context: Context) {
         }
         if (json.has("patchLogLevel")) {
             settingsStore.setPatchLogLevel(json.optInt("patchLogLevel", SettingsStore.LOG_LEVEL_DEFAULT))
+            applied++
+        }
+        if (json.has("logEnabled")) {
+            settingsStore.setLogEnabled(json.optBoolean("logEnabled", true))
+            applied++
+        }
+        if (json.has("logLevelFilter")) {
+            settingsStore.setLogLevelFilter(LogFilterLevel.of(json.optInt("logLevelFilter", 0)))
+            applied++
+        }
+        if (json.has("logFileSizeLimitMb")) {
+            settingsStore.setLogFileSizeLimitMb(json.optInt("logFileSizeLimitMb", SettingsStore.LOG_FILE_SIZE_DEFAULT))
+            applied++
+        }
+        if (json.has("logLimitMode")) {
+            settingsStore.setLogLimitMode(LogLimitMode.of(json.optInt("logLimitMode", 0)))
+            applied++
+        }
+        if (json.has("logTotalSizeLimitMb")) {
+            settingsStore.setLogTotalSizeLimitMb(json.optInt("logTotalSizeLimitMb", SettingsStore.LOG_TOTAL_SIZE_DEFAULT))
+            applied++
+        }
+        if (json.has("logEntryLimit")) {
+            settingsStore.setLogEntryLimit(json.optInt("logEntryLimit", SettingsStore.LOG_ENTRY_LIMIT_DEFAULT))
+            applied++
+        }
+        if (json.has("logFileCountLimit")) {
+            settingsStore.setLogFileCountLimit(json.optInt("logFileCountLimit", SettingsStore.LOG_FILE_COUNT_DEFAULT))
             applied++
         }
         if (json.has("bypassLevel")) {

@@ -987,6 +987,7 @@ fun MainScaffold(
         is Page.FileBrowser -> stringResource(R.string.page_file_browser_title)
         is Page.Signatures -> stringResource(R.string.page_signatures_title)
         is Page.AppearanceSettings -> stringResource(R.string.page_appearance_title)
+        is Page.LogSettings -> stringResource(R.string.logs_settings_title)
         is Page.Users -> stringResource(R.string.page_users_title)
         is Page.Releases -> stringResource(R.string.page_releases_title)
         is Page.Config -> stringResource(R.string.page_config_title)
@@ -1966,6 +1967,7 @@ fun MainScaffold(
                             }
                         },
                         fullSearchStore = activeLogStore,
+                        onOpenLogSettings = { nav.navigate(Page.LogSettings) },
                         )
                     }
 
@@ -2329,6 +2331,10 @@ fun MainScaffold(
                 )
 
                 is Page.AppearanceSettings -> renderSettings(true)
+                is Page.LogSettings -> LogSettingsScreen(
+                    settings = settings,
+                    onSettingsChange = settingsCenter::setLogSettings,
+                )
                 is Page.Users -> UsersScreen(
                     users = users,
                     installedIn = usersInstalledIn,

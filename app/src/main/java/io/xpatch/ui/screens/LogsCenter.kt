@@ -71,9 +71,9 @@ internal class LogsCenter(
                         null
                     }
                     val firstPage = merged ?: store.loadFirstPage(targets)
-                    capLogSnapshot(firstPage)
+                    firstPage
                 }
-                val (snapshot, truncated) = loaded
+                val snapshot = loaded
                 if (_state.value.runtime.userId != requestUser) return@launch
                 _state.update { previous ->
                     previous.copy(
@@ -82,7 +82,7 @@ internal class LogsCenter(
                             loading = false,
                             loadingMore = false,
                             error = null,
-                            truncated = truncated,
+                            truncated = false,
                             hasAccess = true,
                             userId = requestUser,
                         ),
@@ -122,14 +122,13 @@ internal class LogsCenter(
                 }
                 if (_state.value.runtime.userId != userId) return@launch
                 _state.update { previous ->
-                    val (capped, truncated) = capLogSnapshot(next)
                     previous.copy(
                         loadingMore = false,
                         runtime = previous.runtime.copy(
-                            snapshot = capped,
+                            snapshot = next,
                             loadingMore = false,
                             error = null,
-                            truncated = truncated,
+                            truncated = false,
                         ),
                     )
                 }
@@ -206,26 +205,3 @@ internal class LogsCenter(
         }
     }
 }
-
-internal fun capLogSnapshot(
-    snapshot: RuntimeLogStore.Snapshot,
-): Pair<RuntimeLogStore.Snapshot, Boolean> {
-    var chars = 0L
-    var keep = 0
-    for (entry in snapshot.entries) {
-        val cost = (entry.message.length + entry.detail.length + LOG_ENTRY_OVERHEAD_CHARS).toLong()
-        if (keep >= MAX_LOG_ENTRIES || chars + cost > MAX_LOG_CHARS) break
-        chars += cost
-        keep++
-    }
-    if (keep >= snapshot.entries.size) return snapshot to false
-    return snapshot.copy(
-        entries = snapshot.entries.subList(0, keep).toList(),
-    ) to true
-}
-
-private const val MAX_LOG_ENTRIES = 20_000
-
-private const val MAX_LOG_CHARS = 16L * 1024 * 1024
-
-private const val LOG_ENTRY_OVERHEAD_CHARS = 160

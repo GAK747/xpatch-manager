@@ -40,6 +40,7 @@ internal sealed interface Page {
     data object FileBrowser : Page
     data object Signatures : Page
     data object AppearanceSettings : Page
+    data object LogSettings : Page
     data object Users : Page
     data object Releases : Page
     data class Config(val target: PatchTarget) : Page
@@ -155,6 +156,7 @@ internal fun navKeyOf(page: Page, tab: Tab): String = when (page) {
     is Page.FileBrowser -> "fileBrowser"
     is Page.Signatures -> "signatures"
     is Page.AppearanceSettings -> "appearanceSettings"
+    is Page.LogSettings -> "logSettings"
     is Page.Users -> "users"
     is Page.Releases -> "releases"
     is Page.PatchHistory -> "history"

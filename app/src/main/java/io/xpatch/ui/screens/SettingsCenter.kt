@@ -3,6 +3,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.xpatch.data.ColorPickerStyle
 import io.xpatch.data.LiquidGlassLevel
+import io.xpatch.data.LogLimitCleaner
 import io.xpatch.data.ManagerServices
 import io.xpatch.data.ManagerSettings
 import io.xpatch.data.PaletteStyle
@@ -143,6 +144,28 @@ internal class SettingsCenter(
         val normalized = PatchLog.normalize(level)
         store.setPatchLogLevel(normalized)
         update { it.copy(patchLogLevel = normalized) }
+    }
+
+    fun setLogSettings(settings: ManagerSettings) {
+        store.setLogEnabled(settings.logEnabled)
+        store.setLogLevelFilter(settings.logLevelFilter)
+        store.setLogFileSizeLimitMb(settings.logFileSizeLimitMb)
+        store.setLogLimitMode(settings.logLimitMode)
+        store.setLogTotalSizeLimitMb(settings.logTotalSizeLimitMb)
+        store.setLogEntryLimit(settings.logEntryLimit)
+        store.setLogFileCountLimit(settings.logFileCountLimit)
+        update {
+            it.copy(
+                logEnabled = settings.logEnabled,
+                logLevelFilter = settings.logLevelFilter,
+                logFileSizeLimitMb = settings.logFileSizeLimitMb,
+                logLimitMode = settings.logLimitMode,
+                logTotalSizeLimitMb = settings.logTotalSizeLimitMb,
+                logEntryLimit = settings.logEntryLimit,
+                logFileCountLimit = settings.logFileCountLimit,
+            )
+        }
+        viewModelScope.launch(Dispatchers.IO) { LogLimitCleaner.enforce(services.context) }
     }
 
     fun setSoftwareSource(source: SoftwareSource) {

@@ -116,6 +116,31 @@ enum class SoftwareSource(val key: String, val labelRes: Int) {
     }
 }
 
+enum class LogFilterLevel(val index: Int, val labelRes: Int) {
+    ALL(0, R.string.log_filter_level_all),
+    DEBUG(1, R.string.log_filter_level_debug),
+    INFO(2, R.string.log_filter_level_info),
+    WARN(3, R.string.log_filter_level_warn),
+    ERROR(4, R.string.log_filter_level_error),
+    ;
+
+    companion object {
+        fun of(index: Int): LogFilterLevel = entries.firstOrNull { it.index == index } ?: ALL
+    }
+}
+
+enum class LogLimitMode(val index: Int, val labelRes: Int) {
+    UNLIMITED(0, R.string.log_limit_mode_unlimited),
+    TOTAL_SIZE(1, R.string.log_limit_mode_total_size),
+    ENTRY_COUNT(2, R.string.log_limit_mode_entry_count),
+    FILE_COUNT(3, R.string.log_limit_mode_file_count),
+    ;
+
+    companion object {
+        fun of(index: Int): LogLimitMode = entries.firstOrNull { it.index == index } ?: UNLIMITED
+    }
+}
+
 data class ManagerSettings(
     val themeMode: Int,
     val themeColor: ThemeColor = ThemeColor.DEFAULT,
@@ -152,6 +177,13 @@ data class ManagerSettings(
     val injectObfuscate: Boolean = false,
     val injectKeepCrashPermission: Boolean = false,
     val patchLogLevel: Int = SettingsStore.LOG_LEVEL_DEFAULT,
+    val logEnabled: Boolean = true,
+    val logLevelFilter: LogFilterLevel = LogFilterLevel.ALL,
+    val logFileSizeLimitMb: Int = SettingsStore.LOG_FILE_SIZE_DEFAULT,
+    val logLimitMode: LogLimitMode = LogLimitMode.UNLIMITED,
+    val logTotalSizeLimitMb: Int = SettingsStore.LOG_TOTAL_SIZE_DEFAULT,
+    val logEntryLimit: Int = SettingsStore.LOG_ENTRY_LIMIT_DEFAULT,
+    val logFileCountLimit: Int = SettingsStore.LOG_FILE_COUNT_DEFAULT,
     val softwareSource: SoftwareSource = SoftwareSource.AUTO,
     val installUsers: Set<Int> = emptySet(),
     val filePickerMode: String = SettingsStore.PICKER_MODE_SYSTEM,
@@ -213,6 +245,17 @@ class SettingsStore(context: Context) {
         injectObfuscate = prefs.getBoolean(KEY_INJECT_OBFUSCATE, false),
         injectKeepCrashPermission = prefs.getBoolean(KEY_INJECT_KEEP_CRASH_PERMISSION, false),
         patchLogLevel = PatchLog.normalize(prefs.getInt(KEY_LOG_LEVEL, LOG_LEVEL_DEFAULT)),
+        logEnabled = prefs.getBoolean(KEY_LOG_ENABLED, true),
+        logLevelFilter = LogFilterLevel.of(prefs.getInt(KEY_LOG_FILTER_LEVEL, 0)),
+        logFileSizeLimitMb = prefs.getInt(KEY_LOG_FILE_SIZE_LIMIT_MB, LOG_FILE_SIZE_DEFAULT)
+            .coerceIn(LOG_FILE_SIZE_MIN, LOG_FILE_SIZE_MAX),
+        logLimitMode = LogLimitMode.of(prefs.getInt(KEY_LOG_LIMIT_MODE, 0)),
+        logTotalSizeLimitMb = prefs.getInt(KEY_LOG_TOTAL_SIZE_LIMIT_MB, LOG_TOTAL_SIZE_DEFAULT)
+            .coerceIn(LOG_TOTAL_SIZE_MIN, LOG_TOTAL_SIZE_MAX),
+        logEntryLimit = prefs.getInt(KEY_LOG_ENTRY_LIMIT, LOG_ENTRY_LIMIT_DEFAULT)
+            .coerceIn(LOG_ENTRY_LIMIT_MIN, LOG_ENTRY_LIMIT_MAX),
+        logFileCountLimit = prefs.getInt(KEY_LOG_FILE_COUNT_LIMIT, LOG_FILE_COUNT_DEFAULT)
+            .coerceIn(LOG_FILE_COUNT_MIN, LOG_FILE_COUNT_MAX),
         softwareSource = SoftwareSource.of(prefs.getString(KEY_SOFTWARE_SOURCE, "").orEmpty()),
         installUsers = parseUsers(prefs.getString(KEY_INSTALL_USERS, "").orEmpty()),
         filePickerMode = normalizedPickerMode(prefs.getString(KEY_PICKER_MODE, "").orEmpty()),
@@ -326,6 +369,27 @@ class SettingsStore(context: Context) {
 
     fun setPatchLogLevel(level: Int) =
         prefs.edit().putInt(KEY_LOG_LEVEL, PatchLog.normalize(level)).apply()
+
+    fun setLogEnabled(enabled: Boolean) =
+        prefs.edit().putBoolean(KEY_LOG_ENABLED, enabled).apply()
+
+    fun setLogLevelFilter(level: LogFilterLevel) =
+        prefs.edit().putInt(KEY_LOG_FILTER_LEVEL, level.index).apply()
+
+    fun setLogFileSizeLimitMb(mb: Int) =
+        prefs.edit().putInt(KEY_LOG_FILE_SIZE_LIMIT_MB, mb.coerceIn(LOG_FILE_SIZE_MIN, LOG_FILE_SIZE_MAX)).apply()
+
+    fun setLogLimitMode(mode: LogLimitMode) =
+        prefs.edit().putInt(KEY_LOG_LIMIT_MODE, mode.index).apply()
+
+    fun setLogTotalSizeLimitMb(mb: Int) =
+        prefs.edit().putInt(KEY_LOG_TOTAL_SIZE_LIMIT_MB, mb.coerceIn(LOG_TOTAL_SIZE_MIN, LOG_TOTAL_SIZE_MAX)).apply()
+
+    fun setLogEntryLimit(limit: Int) =
+        prefs.edit().putInt(KEY_LOG_ENTRY_LIMIT, limit.coerceIn(LOG_ENTRY_LIMIT_MIN, LOG_ENTRY_LIMIT_MAX)).apply()
+
+    fun setLogFileCountLimit(limit: Int) =
+        prefs.edit().putInt(KEY_LOG_FILE_COUNT_LIMIT, limit.coerceIn(LOG_FILE_COUNT_MIN, LOG_FILE_COUNT_MAX)).apply()
 
     fun setSoftwareSource(source: SoftwareSource) =
         prefs.edit().putString(KEY_SOFTWARE_SOURCE, source.key).apply()
@@ -450,6 +514,13 @@ class SettingsStore(context: Context) {
         private const val KEY_INJECT_OBFUSCATE = "inject_obfuscate"
         private const val KEY_INJECT_KEEP_CRASH_PERMISSION = "inject_keep_crash_permission"
         private const val KEY_LOG_LEVEL = "patch_log_level"
+        private const val KEY_LOG_ENABLED = "log_enabled"
+        private const val KEY_LOG_FILTER_LEVEL = "log_level_filter"
+        private const val KEY_LOG_FILE_SIZE_LIMIT_MB = "log_file_size_limit_mb"
+        private const val KEY_LOG_LIMIT_MODE = "log_limit_mode"
+        private const val KEY_LOG_TOTAL_SIZE_LIMIT_MB = "log_total_size_limit_mb"
+        private const val KEY_LOG_ENTRY_LIMIT = "log_entry_limit"
+        private const val KEY_LOG_FILE_COUNT_LIMIT = "log_file_count_limit"
         private const val KEY_SOFTWARE_SOURCE = "software_source"
         private const val KEY_INSTALL_USERS = "install_users"
         private const val KEY_PICKER_MODE = "file_picker_mode"
@@ -457,6 +528,18 @@ class SettingsStore(context: Context) {
         private const val KEY_PICKER_SORT = "picker_sort_id"
         private const val KEY_PICKER_SORT_REVERSED = "picker_sort_reversed"
         const val LOG_LEVEL_DEFAULT = PatchLog.LEVEL_NORMAL
+        const val LOG_FILE_SIZE_DEFAULT = 16
+        const val LOG_FILE_SIZE_MIN = 1
+        const val LOG_FILE_SIZE_MAX = 1024
+        const val LOG_TOTAL_SIZE_DEFAULT = 256
+        const val LOG_TOTAL_SIZE_MIN = 16
+        const val LOG_TOTAL_SIZE_MAX = 4096
+        const val LOG_ENTRY_LIMIT_DEFAULT = 50000
+        const val LOG_ENTRY_LIMIT_MIN = 1000
+        const val LOG_ENTRY_LIMIT_MAX = 1000000
+        const val LOG_FILE_COUNT_DEFAULT = 500
+        const val LOG_FILE_COUNT_MIN = 10
+        const val LOG_FILE_COUNT_MAX = 10000
         const val PREFS_NAME = "settings"
         const val BOTTOM_BAR_STANDARD = 0
         const val BOTTOM_BAR_LIQUID = 1
