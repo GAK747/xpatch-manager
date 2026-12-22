@@ -38,7 +38,6 @@ import io.xpatch.data.RuntimeLogStore
 import io.xpatch.ui.components.BottomSheet
 import io.xpatch.ui.components.EmptyState
 import io.xpatch.ui.components.SearchField
-import io.xpatch.ui.components.SheetHeader
 import io.xpatch.ui.components.XpChip
 import io.xpatch.ui.components.XpTag
 import io.xpatch.ui.format.tabularNumbers
@@ -286,7 +285,8 @@ internal fun LogDetailFilterPanel(
 ) {
     BottomSheet(
         onDismiss = onDismiss,
-        header = { SheetHeader(title = stringResource(R.string.logmod_filter_title), onReset = onReset, onDismiss = onDismiss) },
+        title = stringResource(R.string.logmod_filter_title),
+        onReset = onReset,
     ) {
         Spacer(Modifier.height(Space.s))
         FilterLabel(stringResource(R.string.logmod_filter_time_order))

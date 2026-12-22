@@ -65,7 +65,6 @@ import io.xpatch.ui.components.GroupHeader
 import io.xpatch.ui.components.PullRefreshBox
 import io.xpatch.ui.components.SearchField
 import io.xpatch.ui.components.SegmentedControl
-import io.xpatch.ui.components.SheetHeader
 import io.xpatch.ui.components.Spinner
 import io.xpatch.ui.components.XPatchDialog
 import io.xpatch.ui.components.XpChip
@@ -767,7 +766,8 @@ private fun RepoFilterSheet(
 ) {
     BottomSheet(
         onDismiss = onDismiss,
-        header = { SheetHeader(title = stringResource(R.string.repo_filter_title), onReset = onReset, onDismiss = onDismiss) },
+        title = stringResource(R.string.repo_filter_title),
+        onReset = onReset,
     ) {
         PanelRow(stringResource(R.string.repo_filter_framework_support)) {
             FlowRow(
@@ -1260,7 +1260,7 @@ private fun RepoVersionsSheet(
 ) {
     BottomSheet(
         onDismiss = onDismiss,
-        header = { SheetHeader(title = stringResource(R.string.repo_versions_title), onDismiss = onDismiss) },
+        title = stringResource(R.string.repo_versions_title),
     ) {
         Spacer(Modifier.height(Space.s))
         when {

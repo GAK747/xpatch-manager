@@ -1,8 +1,8 @@
+-dontobfuscate
 -keep class com.android.apksig.** { *; }
 -keep class io.xpatch.data.SignatureStore$Profile { *; }
 -keep class io.xpatch.model.** { *; }
 -keep class io.xpatch.data.HookCore { *; }
--keep class top.yukonga.miuix.kmp.** { *; }
 -keep class io.xpatch.patch.XPatchUserService { *; }
 -keep interface io.xpatch.IXPatchService { *; }
 -keep class io.xpatch.IXPatchService$Stub { *; }

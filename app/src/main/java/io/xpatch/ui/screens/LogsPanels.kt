@@ -43,7 +43,6 @@ import io.xpatch.ui.components.BottomSheet
 import io.xpatch.ui.components.DialogAction
 import io.xpatch.ui.components.LocalSheetDismiss
 import io.xpatch.ui.components.SegmentedControl
-import io.xpatch.ui.components.SheetHeader
 import io.xpatch.ui.components.XPatchDialog
 import io.xpatch.ui.components.XpCompactButton
 import io.xpatch.ui.format.readableSize
@@ -81,7 +80,8 @@ internal fun FilterPanel(
     val timeOrderLabels = TimeOrder.entries.map { stringResource(it.labelRes) }
     BottomSheet(
         onDismiss = onDismiss,
-        header = { SheetHeader(title = stringResource(R.string.logspanel_filter_sort_title), onReset = onReset, onDismiss = onDismiss) },
+        title = stringResource(R.string.logspanel_filter_sort_title),
+        onReset = onReset,
     ) {
         PanelRow(stringResource(R.string.logspanel_layer)) {
             SegmentedControl(
@@ -442,7 +442,7 @@ internal fun ClearLogsSheet(
 
     BottomSheet(
         onDismiss = onDismiss,
-        header = { SheetHeader(title = stringResource(R.string.logspanel_clear_logs_title), onDismiss = onDismiss) },
+        title = stringResource(R.string.logspanel_clear_logs_title),
     ) {
         val close = LocalSheetDismiss.current ?: onDismiss
         Column(Modifier.fillMaxWidth()) {
